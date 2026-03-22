@@ -1670,6 +1670,64 @@ The scheduler runs entirely in the browser with no server-side cron. Tasks are p
 
 ---
 
+## Observability, Run History & Replay
+
+### Observability Model
+
+All runtime activity is captured as structured events (32 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
+
+Event categories:
+- **Run lifecycle**: `run.created`, `run.status`, `run.completed`, `run.failed`, `run.paused`, `run.resumed`
+- **Thinking**: `thinking.started`, `thinking.updated` (safe summaries only), `thinking.completed`
+- **Tool/Skill execution**: started, progress, completed, failed events for both tools and skills
+- **Marketplace**: search started/completed, install started/completed, generate started/completed
+- **Approvals**: created, requested, resolved
+- **Assistant messaging**: started, delta (streaming chunks), completed
+- **Memory/Conversation**: `memory.persisted`, `conversation.compacted`
+- **Documents/Voice**: `document.changed`, `document.rolledback`, `voice.state.changed`
+
+### Run History
+
+Run history is automatically persisted for every agent execution. The observability service layer (`src/lib/observability/observability-service.ts`) provides query APIs:
+
+- `getRunHistory(deps, sessionId?)` — all runs sorted by start time, with step/event counts
+- `getRunDetail(deps, runId)` — single run with steps sorted by step number
+- `getStepDetail(deps, runId, stepNumber)` — step decision, result, and related events within the step time window
+- `getRunEvents(deps, runId)` — all events for a run sorted by timestamp
+
+The `/history` page shows a two-column layout: run list on the left, detail/replay on the right.
+
+### Replay Behavior
+
+Replay is **read-only inspection/reconstruction**, not re-execution. The replay builder (`src/lib/observability/replay-builder.ts`) constructs a `ReplayTimeline` on-demand from persisted `RuntimeEventLogRecord` entries — no separate replay storage is needed.
+
+The replay viewer reconstructs the following activity states from event data:
+- Thinking summaries (safe, no raw chain-of-thought)
+- Tool activity (tool name, args, result, duration)
+- Skill activity (skill name, progress, result)
+- Marketplace activity (search queries, install results)
+- Approval states (requested, resolved decisions)
+- Assistant message progression (where stored via delta events)
+- Completion/failure status
+
+Replay controls: step backward, play/pause (timer-based auto-play), step forward, seek slider, speed selector (1x/2x/4x). The UI clearly shows a "Viewing History" banner to distinguish replay from live run activity.
+
+### Debugging Usage
+
+1. Navigate to `/history` in the sidebar
+2. Select a run from the history list to see its details (status, trigger, duration, decisions, steps)
+3. Click any step to inspect its decision, result, and related events
+4. Click "Replay" to step through the full event timeline of a completed or failed run
+5. Use auto-play or step-by-step to trace exactly what the agent did
+
+Key files:
+- `src/lib/observability/observability-service.ts` — query/aggregation service
+- `src/lib/observability/replay-builder.ts` — replay timeline builder
+- `src/stores/observability-store.ts` — Zustand store (run history, selection, replay state)
+- `src/components/observability/` — UI components (history view, run detail, step detail, timeline, replay viewer)
+
+---
+
 ## Project Status
 
 Phase 1 complete: application skeleton, shell layout, tooling, and test foundation.
@@ -1688,4 +1746,5 @@ Phase 13 complete: skills and marketplace frontend UI (skill builder with draft 
 Phase 14 complete: skills and marketplace product surfaces hardening (single-page detail modes for draft/package/marketplace, structured validation issue targeting, marketplace detail/install panel, fork-to-local from package detail, setup/configuration flow with configured transition, lifecycle visibility tightening — 221 skills tests across 23 test files).
 Phase 17 complete: voice interaction system (voice session entity/repository, 8-state machine with exhaustive validation, voice session service, voice-runtime bridge, voice flow orchestrator with STT/TTS capability usage, Zustand voice store, continuous mode — schema v6, 110 tests across 7 test files).
 Phase 19 complete: browser-local scheduler system (scheduled task CRUD, reconciliation engine, missed-run policies catch_up/replay/skip, retry with fixed/exponential backoff, runtime integration via executeRun, scheduler UI with task list/form/run history/policy badges — schema v7, 59 tests across 6 test files).
+Phase 20 complete: observability, run history, execution viewer & replay system (observability service, replay builder, observability store, run history list, run detail view, step detail view, activity timeline, replay viewer with controls, history page — 38 tests across 6 test files).
 Architecture documentation is locked.

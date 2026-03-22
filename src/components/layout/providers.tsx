@@ -52,6 +52,8 @@ import {
 import { createSchedulerStore } from '@/stores/scheduler-store';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
 import { createSchedulerRuntimeRunner } from '@/lib/scheduler/scheduler-runtime-runner';
+import { createObservabilityStore } from '@/stores/observability-store';
+import { ObservabilityStoreContext } from '@/stores/observability-store-context';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -70,7 +72,7 @@ function RuntimeEventConnector() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, settingsStore, approvalStore, schedulerStore, eventBus } = useMemo(() => {
+  const { chatStore, skillStore, settingsStore, approvalStore, schedulerStore, observabilityStore, eventBus } = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -195,7 +197,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, schedulerStore: scheduler, eventBus: bus };
+    const observability = createObservabilityStore({
+      runRepo,
+      runStepRepo,
+      eventLogRepo,
+    });
+
+    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, schedulerStore: scheduler, observabilityStore: observability, eventBus: bus };
   }, []);
 
   useEffect(() => {
@@ -218,10 +226,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <SettingsStoreContext.Provider value={settingsStore}>
           <ApprovalStoreContext.Provider value={approvalStore}>
             <SchedulerStoreContext.Provider value={schedulerStore}>
-              <EventBusContext.Provider value={eventBus}>
-                <RuntimeEventConnector />
-                {children}
-              </EventBusContext.Provider>
+              <ObservabilityStoreContext.Provider value={observabilityStore}>
+                <EventBusContext.Provider value={eventBus}>
+                  <RuntimeEventConnector />
+                  {children}
+                </EventBusContext.Provider>
+              </ObservabilityStoreContext.Provider>
             </SchedulerStoreContext.Provider>
           </ApprovalStoreContext.Provider>
         </SettingsStoreContext.Provider>
