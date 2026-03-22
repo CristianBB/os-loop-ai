@@ -21,6 +21,7 @@ import type {
   ScheduledRun,
   SyncOperation,
   DeviceRecord,
+  VoiceSession,
 } from '@/types';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
@@ -47,6 +48,7 @@ export class AppDatabase extends Dexie {
   scheduledRuns!: Table<ScheduledRun, string>;
   syncOperations!: Table<SyncOperation, string>;
   deviceRecords!: Table<DeviceRecord, string>;
+  voiceSessions!: Table<VoiceSession, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

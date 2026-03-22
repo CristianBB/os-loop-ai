@@ -236,7 +236,7 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('assistant.message.completed', { messageId: 'm1', finalContent: 'Hello world' }),
     makeEvent('memory.persisted', { memoryId: 'm1', category: 'episodic', summary: 'test' }),
     makeEvent('conversation.compacted', { checkpointId: 'c1', messagesCompacted: 20 }),
-    makeEvent('voice.state.changed', { state: 'listening', metadata: null }),
+    makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'listening', metadata: null }),
   ];
 
   it('covers all 29 event types', () => {

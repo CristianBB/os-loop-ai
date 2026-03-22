@@ -235,7 +235,7 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('assistant.message.completed', { messageId: '', finalContent: '' }),
     makeEvent('memory.persisted', { memoryId: '', category: '', summary: '' }),
     makeEvent('conversation.compacted', { checkpointId: '', messagesCompacted: 0 }),
-    makeEvent('voice.state.changed', { state: 'idle', metadata: null }),
+    makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'idle', metadata: null }),
   ];
 
   it('handles all 29 event types without throwing', () => {

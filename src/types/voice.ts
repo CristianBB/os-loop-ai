@@ -1,12 +1,22 @@
 import type { IsoDateString, UUIDv7 } from './common';
 
-export type VoiceSessionState = 'idle' | 'listening' | 'processing' | 'speaking' | 'error';
+export type VoiceSessionState =
+  | 'idle'
+  | 'listening'
+  | 'transcribing'
+  | 'thinking'
+  | 'tool_activity'
+  | 'speaking'
+  | 'interrupted'
+  | 'failed';
 
 export interface VoiceSession {
   readonly id: UUIDv7;
+  readonly conversationSessionId: UUIDv7;
   status: VoiceSessionState;
   startedAt: IsoDateString;
   endedAt: IsoDateString | null;
+  error: string | null;
   config: Record<string, unknown>;
 }
 

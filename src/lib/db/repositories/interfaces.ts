@@ -30,6 +30,8 @@ import type {
   SyncOperation,
   SyncStatus,
   DeviceRecord,
+  VoiceSession,
+  VoiceSessionState,
 } from '@/types';
 
 export interface Repository<T, K = string> {
@@ -139,3 +141,8 @@ export interface SyncOperationRepository extends Repository<SyncOperation> {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface DeviceRecordRepository extends Repository<DeviceRecord> {}
+
+export interface VoiceSessionRepository extends Repository<VoiceSession> {
+  getByConversationSessionId(sessionId: UUIDv7): Promise<VoiceSession[]>;
+  getByStatus(status: VoiceSessionState): Promise<VoiceSession[]>;
+}

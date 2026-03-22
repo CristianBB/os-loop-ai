@@ -521,7 +521,7 @@ describe('Marketplace contract serialization', () => {
 
 describe('Voice contract serialization', () => {
   it('VoiceSession round-trips', () => {
-    const session: VoiceSession = { id, status: 'idle', startedAt: ts, endedAt: null, config: {} };
+    const session: VoiceSession = { id, conversationSessionId: id, status: 'idle', startedAt: ts, endedAt: null, error: null, config: {} };
     expect(roundTrip(session).status).toBe('idle');
   });
 

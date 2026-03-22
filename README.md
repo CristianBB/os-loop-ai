@@ -309,7 +309,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v4 — 20 tables)
+### Schema (v6 — 22 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -324,6 +324,7 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `skillPackages` | `id` | Installed and local skills |
 | `skillDrafts` | `id` | In-progress skill drafts |
 | `installedSkillRecords` | `skillId` | Marketplace install tracking |
+| `skillUpdateRecords` | `id` | Skill version update records |
 | `marketplaceCachedMeta` | `marketplaceId` | Cached marketplace metadata |
 | `secretRecords` | `id` | Encrypted secrets (ArrayBuffer + Uint8Array) |
 | `credentialBindings` | `id` | Secret-to-tool/skill bindings |
@@ -333,6 +334,7 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `scheduledRuns` | `id` | Scheduled task execution records |
 | `syncOperations` | `id` | Sync operation tracking |
 | `deviceRecords` | `id` | Device registration for sync |
+| `voiceSessions` | `id` | Voice interaction sessions |
 
 ### Repository Pattern
 
@@ -1386,6 +1388,109 @@ Installed/package detail surfaces show:
 
 ---
 
+## Voice Interaction System
+
+Voice interactions run through the same normalized event-driven runtime as text chat. Voice is an input/output modality layer — transcribed speech feeds into the chat runtime runner as a normal user message, and TTS synthesizes the response. The runtime engine is unmodified; voice state is tracked separately and synchronized via the event bus.
+
+### Voice Architecture
+
+```
+Browser Microphone
+       │
+       ▼
+  VoiceFlowOrchestrator
+       │
+       ├─── VoiceSessionService (state machine + persistence)
+       │         │
+       │         ├── VoiceSession entity (IndexedDB via Dexie)
+       │         └── voice.state.changed events (RuntimeEventBus)
+       │
+       ├─── Provider capabilities (VoiceInputCapability / VoiceOutputCapability)
+       │         │
+       │         ├── transcribe(audio) → text  (speech-to-text)
+       │         └── synthesize(text) → audio  (text-to-speech)
+       │
+       ├─── ChatRuntimeRunner.run()  ← same path as typed messages
+       │         │
+       │         └── executeRun() → runtime events
+       │
+       └─── VoiceRuntimeBridge
+                 │
+                 └── subscribes to runtime events → maps to voice states
+```
+
+### Voice Session States (8)
+
+| State | Description |
+|---|---|
+| `idle` | No active voice interaction |
+| `listening` | Microphone active, capturing audio |
+| `transcribing` | Audio captured, running speech-to-text |
+| `thinking` | Transcription sent to runtime, LLM processing |
+| `tool_activity` | Runtime is executing a tool or skill |
+| `speaking` | TTS synthesizing or playing assistant response |
+| `interrupted` | User interrupted during listening/thinking/speaking |
+| `failed` | Error occurred (microphone denied, transcription failed, etc.) |
+
+### State Transitions
+
+```
+idle ──────────► listening ──────► transcribing ──────► thinking
+  ▲                 │                   │                  │
+  │                 ▼                   ▼                  ▼
+  │            interrupted          idle/failed      tool_activity
+  │                 │                                     │
+  │                 ▼                                     ▼
+  │          idle / listening                        thinking / speaking
+  │                                                       │
+  │◄───────────── speaking ◄──────────────────────────────┘
+  │                 │
+  │                 ▼
+  │            interrupted / idle
+  │                 │
+  └─────────────────┘
+```
+
+All transitions are validated by a pure state machine (`src/lib/voice/voice-state-machine.ts`). Invalid transitions throw.
+
+### Capability Usage
+
+Voice capabilities are modeled as optional properties on `LlmProviderCapabilities`:
+
+- **`voiceInput?: VoiceInputCapability`** — speech-to-text. The orchestrator calls `transcribe(audio)` to convert captured audio to text.
+- **`voiceOutput?: VoiceOutputCapability`** — text-to-speech. The orchestrator calls `synthesize(text, voice)` after the runtime completes.
+- **`realtimeConversation?: RealtimeConversationCapability`** — direct streaming voice (future). Bypasses the standard transcribe→run→synthesize flow.
+
+Vendor logic stays inside provider adapters. The voice service, store, and bridge never reference vendor-specific types.
+
+### Voice UI Behavior
+
+The voice store (`src/stores/voice-store.ts`) tracks:
+- `activeVoiceSessionId` — current voice session
+- `voiceState` — one of the 8 states above
+- `transcriptionText` — latest transcription result
+- `error` — error message when in `failed` state
+
+State is updated via `voice.state.changed` events from the event bus (single source of truth). The voice store subscribes to these events and filters by `voiceSessionId` to ignore unrelated sessions.
+
+The voice store and chat store operate independently — voice state transitions do not interfere with chat `runStatus`, `messages`, or `pendingAssistantText`.
+
+### Key Implementation Files
+
+| File | Purpose |
+|---|---|
+| `src/types/voice.ts` | `VoiceSession`, `VoiceSessionState`, `VoiceTranscriptChunk`, `VoiceOutputChunk` |
+| `src/types/events.ts` | `VoiceStateChangedPayload` with `voiceSessionId` |
+| `src/lib/voice/voice-state-machine.ts` | Pure state transition map + validation |
+| `src/lib/voice/voice-session-service.ts` | Session creation, state transitions, persistence, event emission |
+| `src/lib/voice/voice-runtime-bridge.ts` | Maps runtime events to voice state transitions |
+| `src/lib/voice/voice-flow-orchestrator.ts` | Full voice flow: transcribe → run → synthesize |
+| `src/lib/db/repositories/voice.repository.ts` | `DexieVoiceSessionRepository` |
+| `src/stores/voice-store.ts` | Zustand store for voice UI state |
+| `src/stores/voice-store-context.ts` | React context for voice store |
+
+---
+
 ## Project Status
 
 Phase 1 complete: application skeleton, shell layout, tooling, and test foundation.
@@ -1402,4 +1507,5 @@ Phase 11 complete: local skill authoring and execution system (draft/edit/versio
 Phase 12 complete: marketplace model and runtime integration (search/install/update/disable/fork/publish, reuse-before-generate policy, trust and compatibility evaluation, remote adapter boundary, decision handler integration — schema v5, 36 tests).
 Phase 13 complete: skills and marketplace frontend UI (skill builder with draft editor/manifest/steps/config schema, validation panel, execution panel, import/export, installed skills list, marketplace browser, Zustand skill store with DI, noop marketplace adapter — 210 tests across 22 test files).
 Phase 14 complete: skills and marketplace product surfaces hardening (single-page detail modes for draft/package/marketplace, structured validation issue targeting, marketplace detail/install panel, fork-to-local from package detail, setup/configuration flow with configured transition, lifecycle visibility tightening — 221 skills tests across 23 test files).
+Phase 17 complete: voice interaction system (voice session entity/repository, 8-state machine with exhaustive validation, voice session service, voice-runtime bridge, voice flow orchestrator with STT/TTS capability usage, Zustand voice store, continuous mode — schema v6, 110 tests across 7 test files).
 Architecture documentation is locked.

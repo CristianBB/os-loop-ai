@@ -181,6 +181,7 @@ export interface ConversationCompactedPayload {
 }
 
 export interface VoiceStateChangedPayload {
+  voiceSessionId: string;
   state: VoiceSessionState;
   metadata: Record<string, unknown> | null;
 }
