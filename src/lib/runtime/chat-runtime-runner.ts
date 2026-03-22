@@ -1,0 +1,330 @@
+import type { UUIDv7, IsoDateString, AgentDecision, LlmTextChunk, PlannerContext } from '@/types';
+import type {
+  AgentDocumentRepository,
+  AgentRunRepository,
+  AgentRunStepRepository,
+  ConversationSessionRepository,
+  ConversationMessageRepository,
+  CheckpointSummaryRepository,
+  MemoryEntryRepository,
+  SkillPackageRepository,
+  SkillDraftRepository,
+  InstalledSkillRepository,
+  SkillUpdateRecordRepository,
+  MarketplaceCachedMetaRepository,
+} from '@/lib/db/repositories/interfaces';
+import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import { getSessionWithDetails } from '@/lib/conversations/session-service';
+import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
+import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { createToolRegistry } from '@/lib/tools/tool-registry';
+import {
+  createLocalDatetimeHandler,
+  createLocalStorageInspectorHandler,
+} from '@/lib/tools';
+import { executeRun } from '@/lib/runtime/agent-runtime-engine';
+import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
+import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
+
+export interface ChatRuntimeRunInput {
+  sessionId: UUIDv7;
+  userMessage: string;
+}
+
+export interface ChatRuntimeRunner {
+  run(input: ChatRuntimeRunInput): Promise<void>;
+}
+
+export interface ChatRuntimeRunnerDeps {
+  agentId: UUIDv7;
+  eventBus: RuntimeEventBus;
+  agentDocumentRepo: AgentDocumentRepository;
+  runRepo: AgentRunRepository;
+  runStepRepo: AgentRunStepRepository;
+  sessionRepo: ConversationSessionRepository;
+  messageRepo: ConversationMessageRepository;
+  checkpointRepo: CheckpointSummaryRepository;
+  memoryRepo: MemoryEntryRepository;
+  packageRepo: SkillPackageRepository;
+  draftRepo: SkillDraftRepository;
+  installedSkillRepo: InstalledSkillRepository;
+  updateRecordRepo: SkillUpdateRecordRepository;
+  cachedMetaRepo: MarketplaceCachedMetaRepository;
+  idGen: () => UUIDv7;
+  tsGen: () => IsoDateString;
+}
+
+export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntimeRunner {
+  const embeddingProvider = new BrowserTransformersEmbeddingProvider();
+
+  return {
+    async run(input: ChatRuntimeRunInput): Promise<void> {
+      const details = await getSessionWithDetails(
+        deps.sessionRepo,
+        deps.messageRepo,
+        deps.checkpointRepo,
+        input.sessionId,
+      );
+      if (!details) {
+        throw new Error(`Session not found: ${input.sessionId}`);
+      }
+
+      const agentState = await loadAgentStateBundle(deps.agentDocumentRepo);
+      const llmProvider = new LocalFallbackProvider();
+      const toolRegistry = createToolRegistry();
+      const skillRegistry = createSkillRegistry();
+
+      registerDefaultTools(toolRegistry, deps);
+      await registerInstalledSkills(skillRegistry, deps.packageRepo);
+
+      const marketplaceDecisionHandler = createMarketplaceDecisionHandler({
+        marketplaceServiceDeps: {
+          remoteAdapter: createNoopMarketplaceAdapter(),
+          installedSkillRepo: deps.installedSkillRepo,
+          updateRecordRepo: deps.updateRecordRepo,
+          cachedMetaRepo: deps.cachedMetaRepo,
+          packageRepo: deps.packageRepo,
+          draftRepo: deps.draftRepo,
+          skillRegistry,
+          toolRegistry,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        },
+      });
+
+      const decisionHandler: DecisionHandler = {
+        async handleTool(decision) {
+          const registration = toolRegistry.resolve(decision.toolId);
+          const started = performance.now();
+          if (!registration) {
+            return {
+              type: 'tool',
+              toolId: decision.toolId,
+              result: null,
+              error: `Tool not found: ${decision.toolId}`,
+              duration: 0,
+            };
+          }
+          const result = await registration.handler.execute(decision.args, {
+            runId: deps.idGen(),
+            executionId: deps.idGen(),
+            policySet: agentState.policySet,
+          });
+
+          return {
+            type: 'tool' as const,
+            toolId: decision.toolId,
+            result,
+            error: null,
+            duration: performance.now() - started,
+          };
+        },
+
+        async handleSkill(decision) {
+          const skill = skillRegistry.resolve(decision.skillId);
+          if (!skill) {
+            return {
+              type: 'skill' as const,
+              skillId: decision.skillId,
+              result: null,
+              error: `Skill not found: ${decision.skillId}`,
+              duration: 0,
+            };
+          }
+
+          return {
+            type: 'skill' as const,
+            skillId: decision.skillId,
+            result: {
+              skillName: skill.package.name,
+              args: decision.args,
+            },
+            error: null,
+            duration: 0,
+          };
+        },
+
+        async handleMarketplaceSearch(decision) {
+          return marketplaceDecisionHandler.handleMarketplaceSearch(decision);
+        },
+
+        async handleSkillInstall(decision) {
+          return marketplaceDecisionHandler.handleSkillInstall(decision);
+        },
+
+        async handleSkillGenerateLocal() {
+          return {
+            type: 'skill_generate_local',
+            skillId: deps.idGen(),
+            skillName: 'Generated skill',
+          };
+        },
+
+        async handleSkillUpdateLocal(decision) {
+          return {
+            type: 'skill_update_local',
+            skillId: decision.skillId,
+            newVersion: '1.0.1',
+          };
+        },
+
+        async handleSelfModifyDocument(decision) {
+          return {
+            type: 'self_modify_document',
+            documentType: decision.documentType,
+            newVersion: 1,
+          };
+        },
+      };
+
+      await executeRun(
+        {
+          runRepo: deps.runRepo,
+          runStepRepo: deps.runStepRepo,
+          messageRepo: deps.messageRepo,
+          checkpointRepo: deps.checkpointRepo,
+          memoryRepo: deps.memoryRepo,
+          llmProvider,
+          embeddingProvider,
+          eventBus: deps.eventBus,
+          decisionHandler,
+          agentState,
+          agentId: deps.agentId,
+          toolSummaries: toolRegistry.summaries(),
+          skillSummaries: skillRegistry.summaries(),
+          compactionConfig: {
+            maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
+            preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,
+          },
+          summarizer: async (messages) => {
+            const summary = messages
+              .map((message) =>
+                message.contentBlocks
+                  .filter((block) => block.type === 'text')
+                  .map((block) => block.text)
+                  .join(' ')
+                  .trim(),
+              )
+              .filter(Boolean)
+              .join(' ')
+              .slice(0, 600);
+
+            return {
+              turnRangeStart: 0,
+              turnRangeEnd: Math.max(messages.length - 1, 0),
+              summary: summary || 'Conversation summary',
+              goals: [],
+              unresolvedItems: [],
+              learnedPreferences: [],
+              referencedTools: [],
+              referencedSkills: [],
+              extractedMemoryCandidates: [],
+            };
+          },
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        },
+        input.sessionId,
+        'user_message',
+        input.userMessage,
+        details.messages,
+        details.checkpoints,
+        [],
+      );
+    },
+  };
+}
+
+function registerDefaultTools(
+  toolRegistry: ReturnType<typeof createToolRegistry>,
+  deps: ChatRuntimeRunnerDeps,
+): void {
+  toolRegistry.register(createLocalDatetimeHandler());
+  toolRegistry.register(
+    createLocalStorageInspectorHandler({
+      async getSessionCount() {
+        return deps.sessionRepo.count();
+      },
+      async getRecentSessionTitles(limit: number) {
+        const sessions = await deps.sessionRepo.listByLastMessageAt('active');
+        return sessions.slice(0, limit).map((session) => session.title ?? 'New conversation');
+      },
+      async getMemoryCount() {
+        return deps.memoryRepo.count();
+      },
+      async getMemoryCategoryCounts() {
+        const entries = await deps.memoryRepo.getAll();
+        return entries.reduce<Record<string, number>>((acc, entry) => {
+          acc[entry.category] = (acc[entry.category] ?? 0) + 1;
+          return acc;
+        }, {});
+      },
+      async getSettingsSummary() {
+        const bundle = await loadAgentStateBundle(deps.agentDocumentRepo);
+        return {
+          defaultProvider: bundle.settings?.defaultProvider ?? 'local',
+          model: bundle.settings?.model ?? 'local-fallback',
+          temperature: bundle.settings?.temperature ?? 0,
+          maxTokens: bundle.settings?.maxTokens ?? 0,
+        };
+      },
+    }),
+  );
+}
+
+async function registerInstalledSkills(
+  skillRegistry: ReturnType<typeof createSkillRegistry>,
+  packageRepo: SkillPackageRepository,
+): Promise<void> {
+  const packages = await packageRepo.getAll();
+  for (const pkg of packages) {
+    try {
+      skillRegistry.register(pkg);
+    } catch {
+      continue;
+    }
+  }
+}
+
+class LocalFallbackProvider {
+  readonly id = 'local-fallback';
+  readonly name = 'Local fallback';
+  readonly capabilities = {
+    streaming: true,
+    functionCalling: false,
+    vision: false,
+    maxContextTokens: 8192,
+  };
+
+  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
+    yield { content: this.buildResponse(context), done: true };
+  }
+
+  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
+    return [
+      {
+        type: 'respond',
+        content: this.buildResponse(context),
+      },
+      {
+        type: 'finalize_run',
+      },
+    ];
+  }
+
+  private buildResponse(context: PlannerContext): string {
+    const lastUserMessage =
+      [...context.recentRawTurns]
+        .reverse()
+        .find((turn) => turn.role === 'user')
+        ?.contentBlocks.find((block) => block.type === 'text' && block.text.trim())?.text ?? '';
+
+    if (!lastUserMessage) {
+      return 'Ready when you are.';
+    }
+
+    return `I received: ${lastUserMessage}`;
+  }
+}

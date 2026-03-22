@@ -1,0 +1,116 @@
+import type {
+  PlannerContext,
+  ConversationMessage,
+  ConversationCheckpointSummary,
+  MemoryCategory,
+} from '@/types';
+import type { AgentStateBundle } from '@/lib/agent/types';
+
+export interface PlannerContextBuilderInput {
+  agentState: AgentStateBundle;
+  recentRawMessages: ConversationMessage[];
+  checkpointSummaries: ConversationCheckpointSummary[];
+  retrievedMemories: Array<{ content: string; category: MemoryCategory; score: number }>;
+  toolSummaries: Array<{ id: string; name: string; description: string }>;
+  skillSummaries: Array<{
+    id: string;
+    name: string;
+    description: string;
+    capabilities: string[];
+  }>;
+  activeObjective: string;
+  maxRecentTurns?: number;
+}
+
+const DEFAULT_MAX_RECENT_TURNS = 15;
+
+function buildSystemPreamble(agentState: AgentStateBundle): string {
+  const parts: string[] = [];
+
+  if (agentState.bootDefinition?.systemPromptPreamble) {
+    parts.push(agentState.bootDefinition.systemPromptPreamble);
+  }
+
+  if (agentState.profile) {
+    const bio = agentState.profile.bio ? ` ${agentState.profile.bio}` : '';
+    parts.push(`You are ${agentState.profile.name}.${bio}`);
+  }
+
+  if (agentState.identity) {
+    const traits = agentState.identity.traits.join(', ');
+    const anchors = agentState.identity.behavioralAnchors.join(', ');
+    parts.push(
+      `Role: ${agentState.identity.roleDefinition}. Traits: ${traits}. Behavioral anchors: ${anchors}.`,
+    );
+  }
+
+  if (agentState.soul) {
+    const principles = agentState.soul.principles.join(', ');
+    const values = agentState.soul.values.join(', ');
+    const tone = agentState.soul.toneGuidelines.join(', ');
+    parts.push(`Principles: ${principles}. Values: ${values}. Tone: ${tone}.`);
+  }
+
+  return parts.join('\n\n');
+}
+
+function buildPoliciesString(agentState: AgentStateBundle): string {
+  if (!agentState.policySet) return '';
+
+  const ps = agentState.policySet;
+  const parts: string[] = [];
+
+  if (Object.keys(ps.memoryAcceptanceThresholds).length > 0) {
+    parts.push(`Memory acceptance thresholds: ${JSON.stringify(ps.memoryAcceptanceThresholds)}`);
+  }
+  if (Object.keys(ps.toolApprovalRequirements).length > 0) {
+    parts.push(`Tool approval requirements: ${JSON.stringify(ps.toolApprovalRequirements)}`);
+  }
+  if (Object.keys(ps.autonomyLimits).length > 0) {
+    parts.push(`Autonomy limits: ${JSON.stringify(ps.autonomyLimits)}`);
+  }
+
+  return parts.join('\n');
+}
+
+function buildUserModelString(agentState: AgentStateBundle): string {
+  if (!agentState.userModel) return '';
+
+  const um = agentState.userModel;
+  const parts: string[] = [];
+
+  if (Object.keys(um.preferences).length > 0) {
+    parts.push(`Preferences: ${JSON.stringify(um.preferences)}`);
+  }
+  if (Object.keys(um.context).length > 0) {
+    parts.push(`Context: ${JSON.stringify(um.context)}`);
+  }
+  if (um.communicationPatterns.length > 0) {
+    parts.push(`Communication patterns: ${um.communicationPatterns.join(', ')}`);
+  }
+  if (um.expertiseAreas.length > 0) {
+    parts.push(`Expertise areas: ${um.expertiseAreas.join(', ')}`);
+  }
+
+  return parts.join('\n');
+}
+
+export function buildPlannerContext(input: PlannerContextBuilderInput): PlannerContext {
+  const maxTurns = input.maxRecentTurns ?? DEFAULT_MAX_RECENT_TURNS;
+  const recentRawTurns =
+    input.recentRawMessages.length > maxTurns
+      ? input.recentRawMessages.slice(-maxTurns)
+      : input.recentRawMessages;
+
+  return {
+    systemPreamble: buildSystemPreamble(input.agentState),
+    policies: buildPoliciesString(input.agentState),
+    userModel: buildUserModelString(input.agentState),
+    toolSummaries: input.toolSummaries,
+    skillSummaries: input.skillSummaries,
+    checkpointSummaries: input.checkpointSummaries,
+    retrievedMemories: input.retrievedMemories,
+    recentRawTurns,
+    activeObjective: input.activeObjective,
+  };
+}

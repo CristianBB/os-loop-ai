@@ -1,0 +1,145 @@
+'use client';
+
+import { useEffect, useMemo } from 'react';
+import { getDatabase } from '@/lib/db/database';
+import {
+  DexieConversationSessionRepository,
+  DexieConversationMessageRepository,
+  DexieCheckpointSummaryRepository,
+} from '@/lib/db/repositories/conversation.repository';
+import { DexieAgentDocumentRepository } from '@/lib/db/repositories/agent-document.repository';
+import { DexieMemoryEntryRepository } from '@/lib/db/repositories/memory.repository';
+import {
+  DexieAgentRunRepository,
+  DexieAgentRunStepRepository,
+  DexieRuntimeEventLogRepository,
+} from '@/lib/db/repositories/runtime.repository';
+import {
+  DexieSkillDraftRepository,
+  DexieSkillPackageRepository,
+} from '@/lib/db/repositories/skill.repository';
+import {
+  DexieInstalledSkillRepository,
+  DexieSkillUpdateRecordRepository,
+  DexieMarketplaceCachedMetaRepository,
+} from '@/lib/db/repositories/marketplace.repository';
+import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { createToolRegistry } from '@/lib/tools/tool-registry';
+import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import { createChatStore } from '@/stores/chat-store';
+import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
+import { createSkillStore } from '@/stores/skill-store';
+import { SkillStoreContext } from '@/stores/skill-store-context';
+import { useRuntimeEvents } from '@/hooks/use-runtime-events';
+import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
+import type { UUIDv7, IsoDateString } from '@/types';
+
+function generateId(): UUIDv7 {
+  return crypto.randomUUID() as UUIDv7;
+}
+
+function generateTimestamp(): IsoDateString {
+  return new Date().toISOString() as IsoDateString;
+}
+
+const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
+
+function RuntimeEventConnector() {
+  useRuntimeEvents();
+  return null;
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  const { chatStore, skillStore, eventBus } = useMemo(() => {
+    const db = getDatabase();
+
+    const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
+    const messageRepo = new DexieConversationMessageRepository(db.conversationMessages);
+    const checkpointRepo = new DexieCheckpointSummaryRepository(db.checkpointSummaries);
+    const agentDocumentRepo = new DexieAgentDocumentRepository(db.agentDocuments);
+    const memoryRepo = new DexieMemoryEntryRepository(db.memoryEntries);
+    const runRepo = new DexieAgentRunRepository(db.agentRuns);
+    const runStepRepo = new DexieAgentRunStepRepository(db.agentRunSteps);
+    const eventLogRepo = new DexieRuntimeEventLogRepository(db.runtimeEventLogs);
+
+    const draftRepo = new DexieSkillDraftRepository(db.skillDrafts);
+    const packageRepo = new DexieSkillPackageRepository(db.skillPackages);
+    const installedSkillRepo = new DexieInstalledSkillRepository(db.installedSkillRecords);
+    const updateRecordRepo = new DexieSkillUpdateRecordRepository(db.skillUpdateRecords);
+    const cachedMetaRepo = new DexieMarketplaceCachedMetaRepository(db.marketplaceCachedMeta);
+
+    const bus = createRuntimeEventBus({
+      idGen: generateId,
+      tsGen: generateTimestamp,
+      eventLogRepo,
+    });
+
+    const skillRegistry = createSkillRegistry();
+    const toolRegistry = createToolRegistry();
+    const marketplaceAdapter = createNoopMarketplaceAdapter();
+    const runtimeRunner = createChatRuntimeRunner({
+      agentId: DEFAULT_AGENT_ID,
+      eventBus: bus,
+      agentDocumentRepo,
+      runRepo,
+      runStepRepo,
+      sessionRepo,
+      messageRepo,
+      checkpointRepo,
+      memoryRepo,
+      packageRepo,
+      draftRepo,
+      installedSkillRepo,
+      updateRecordRepo,
+      cachedMetaRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const chat = createChatStore({
+      sessionRepo,
+      messageRepo,
+      checkpointRepo,
+      eventBus: bus,
+      runtimeRunner,
+      agentId: DEFAULT_AGENT_ID,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const skill = createSkillStore({
+      draftRepo,
+      packageRepo,
+      installedSkillRepo,
+      updateRecordRepo,
+      cachedMetaRepo,
+      marketplaceRemoteAdapter: marketplaceAdapter,
+      skillRegistry,
+      toolRegistry,
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return { chatStore: chat, skillStore: skill, eventBus: bus };
+  }, []);
+
+  useEffect(() => {
+    chatStore.getState().loadSessions();
+    skillStore.getState().loadDrafts();
+    skillStore.getState().loadPackages();
+    skillStore.getState().loadInstalledRecords();
+  }, [chatStore, skillStore]);
+
+  return (
+    <ChatStoreContext.Provider value={chatStore}>
+      <SkillStoreContext.Provider value={skillStore}>
+        <EventBusContext.Provider value={eventBus}>
+          <RuntimeEventConnector />
+          {children}
+        </EventBusContext.Provider>
+      </SkillStoreContext.Provider>
+    </ChatStoreContext.Provider>
+  );
+}

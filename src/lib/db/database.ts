@@ -1,0 +1,75 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  AgentDocument,
+  ConversationSession,
+  ConversationMessage,
+  ConversationCheckpointSummary,
+  MemoryEntry,
+  AgentRun,
+  AgentRunStep,
+  RuntimeEventLogRecord,
+  SkillPackage,
+  SkillDraft,
+  InstalledSkillRecord,
+  SkillUpdateRecord,
+  MarketplaceSkillRef,
+  SecretRecord,
+  CredentialBinding,
+  ApprovalRequest,
+  ApprovalDecisionRecord,
+  ScheduledTask,
+  ScheduledRun,
+  SyncOperation,
+  DeviceRecord,
+} from '@/types';
+import { SCHEMA_VERSIONS } from './schema';
+import { MIGRATIONS } from './migrations';
+
+export class AppDatabase extends Dexie {
+  agentDocuments!: Table<AgentDocument, string>;
+  conversationSessions!: Table<ConversationSession, string>;
+  conversationMessages!: Table<ConversationMessage, string>;
+  checkpointSummaries!: Table<ConversationCheckpointSummary, string>;
+  memoryEntries!: Table<MemoryEntry, string>;
+  agentRuns!: Table<AgentRun, string>;
+  agentRunSteps!: Table<AgentRunStep, string>;
+  runtimeEventLogs!: Table<RuntimeEventLogRecord, string>;
+  skillPackages!: Table<SkillPackage, string>;
+  skillDrafts!: Table<SkillDraft, string>;
+  installedSkillRecords!: Table<InstalledSkillRecord, string>;
+  skillUpdateRecords!: Table<SkillUpdateRecord, string>;
+  marketplaceCachedMeta!: Table<MarketplaceSkillRef, string>;
+  secretRecords!: Table<SecretRecord, string>;
+  credentialBindings!: Table<CredentialBinding, string>;
+  approvalRequests!: Table<ApprovalRequest, string>;
+  approvalDecisions!: Table<ApprovalDecisionRecord, string>;
+  scheduledTasks!: Table<ScheduledTask, string>;
+  scheduledRuns!: Table<ScheduledRun, string>;
+  syncOperations!: Table<SyncOperation, string>;
+  deviceRecords!: Table<DeviceRecord, string>;
+
+  constructor(name = 'os-loop-ai') {
+    super(name);
+
+    for (const [versionNum, tables] of Object.entries(SCHEMA_VERSIONS)) {
+      const v = Number(versionNum);
+      const schema = this.version(v).stores(tables);
+      if (MIGRATIONS[v]) {
+        schema.upgrade(MIGRATIONS[v]);
+      }
+    }
+  }
+}
+
+let instance: AppDatabase | null = null;
+
+export function getDatabase(name?: string): AppDatabase {
+  if (!instance) {
+    instance = new AppDatabase(name);
+  }
+  return instance;
+}
+
+export function resetDatabase(): void {
+  instance = null;
+}
