@@ -27,10 +27,16 @@ import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import {
+  DexieSecretRecordRepository,
+  DexieCredentialBindingRepository,
+} from '@/lib/db/repositories/vault.repository';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
+import { createSettingsStore } from '@/stores/settings-store';
+import { SettingsStoreContext } from '@/stores/settings-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import type { UUIDv7, IsoDateString } from '@/types';
@@ -51,7 +57,7 @@ function RuntimeEventConnector() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, eventBus } = useMemo(() => {
+  const { chatStore, skillStore, settingsStore, eventBus } = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -122,7 +128,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, eventBus: bus };
+    const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
+    const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
+
+    const settings = createSettingsStore({
+      agentDocumentRepo,
+      secretRepo,
+      bindingRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return { chatStore: chat, skillStore: skill, settingsStore: settings, eventBus: bus };
   }, []);
 
   useEffect(() => {
@@ -130,15 +147,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
     skillStore.getState().loadDrafts();
     skillStore.getState().loadPackages();
     skillStore.getState().loadInstalledRecords();
-  }, [chatStore, skillStore]);
+    settingsStore.getState().loadSettings();
+  }, [chatStore, skillStore, settingsStore]);
 
   return (
     <ChatStoreContext.Provider value={chatStore}>
       <SkillStoreContext.Provider value={skillStore}>
-        <EventBusContext.Provider value={eventBus}>
-          <RuntimeEventConnector />
-          {children}
-        </EventBusContext.Provider>
+        <SettingsStoreContext.Provider value={settingsStore}>
+          <EventBusContext.Provider value={eventBus}>
+            <RuntimeEventConnector />
+            {children}
+          </EventBusContext.Provider>
+        </SettingsStoreContext.Provider>
       </SkillStoreContext.Provider>
     </ChatStoreContext.Provider>
   );

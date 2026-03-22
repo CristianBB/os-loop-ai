@@ -772,6 +772,67 @@ All three paths converge on `parseDecisionsFromJson()`, which validates the resp
 
 ---
 
+## Settings & Provider Configuration
+
+The settings system provides user-facing configuration for the agent, LLM providers, compaction, memory, UI preferences, sync, and marketplace behavior. All settings are persisted locally as an `AgentSettings` document in IndexedDB.
+
+### Settings Model
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `defaultProvider` | `string` | `'openai'` | Active LLM provider (`openai`, `gemini`, `claude`) |
+| `model` | `string` | `'gpt-4o'` | Active model ID |
+| `defaultModelPerProvider` | `Record<string, string>` | Per-vendor defaults | Preferred model per provider |
+| `preferredLanguage` | `string` | `'en'` | User's preferred language |
+| `compactionThresholds` | `object` | `{ maxTurns: 50, maxTokenBudget: 8000, preserveRecentTurns: 10 }` | Conversation compaction triggers |
+| `memoryRetrievalLimits` | `object` | `{ maxResults: 10, minRelevanceScore: 0.5 }` | Memory search constraints |
+| `uiPreferences` | `object` | `{ theme: 'system', compactMode: false }` | UI display preferences |
+| `syncPreferences` | `object` | `{ enabled: false }` | Sync on/off (local-only default) |
+| `marketplacePreferences` | `object` | `{ autoUpdateInstalled: true, allowPrerelease: false }` | Marketplace behavior flags |
+
+### Provider Setup Flow
+
+1. User navigates to **Settings > Providers**
+2. Selects a provider (OpenAI, Gemini, or Claude)
+3. Enters API key in a password field
+4. Clicks **Save key** — key is encrypted via the vault and stored as a `SecretRecord`
+5. The input field is cleared immediately; the key value never persists in React state
+6. A **Configured** badge appears next to the provider
+
+### Vault-Linked Credential Flow
+
+```
+User enters API key
+       │
+       ▼
+saveProviderApiKey()
+       │
+       ▼
+Vault encrypt (AES-GCM) → SecretRecord in IndexedDB
+       │
+       ▼
+providerKeyStatus[vendor] = true (boolean only, no key value in store)
+```
+
+- Secret name convention: `provider_{vendor}_api_key`
+- Keys are never exposed in UI state, logs, or planner context
+- The runtime resolves keys at execution time through the vault binding system
+
+### Key Files
+
+| File | Purpose |
+|---|---|
+| `src/types/agent.ts` | `AgentSettings` type definition |
+| `src/lib/settings/settings-validation-service.ts` | Pure validation functions |
+| `src/lib/settings/settings-service.ts` | Load, save, update settings via repository |
+| `src/lib/settings/provider-config-service.ts` | Provider API key management via vault |
+| `src/stores/settings-store.ts` | Zustand vanilla store for settings state |
+| `src/stores/settings-store-context.ts` | React context + hooks |
+| `src/components/settings/settings-view.tsx` | Tabbed settings UI |
+| `src/app/settings/page.tsx` | Next.js route |
+
+---
+
 ## Agent Runtime Architecture
 
 The agent runtime is the core execution engine that ties together all subsystems. It runs entirely in the browser and processes user messages through an agentic loop.

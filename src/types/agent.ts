@@ -68,6 +68,23 @@ export interface AgentSettings extends Timestamped, Versioned {
     maxTokenBudget: number;
     preserveRecentTurns: number;
   };
+  defaultModelPerProvider: Record<string, string>;
+  preferredLanguage: string;
+  memoryRetrievalLimits: {
+    maxResults: number;
+    minRelevanceScore: number;
+  };
+  uiPreferences: {
+    theme: 'light' | 'dark' | 'system';
+    compactMode: boolean;
+  };
+  syncPreferences: {
+    enabled: boolean;
+  };
+  marketplacePreferences: {
+    autoUpdateInstalled: boolean;
+    allowPrerelease: boolean;
+  };
 }
 
 export interface BootDefinition extends Timestamped, Versioned {
