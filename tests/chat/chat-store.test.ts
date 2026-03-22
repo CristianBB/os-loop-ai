@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createChatStore } from '@/stores/chat-store';
 import type { ChatStoreDeps } from '@/stores/chat-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { UUIDv7, IsoDateString } from '@/types';
+import type { UUIDv7 } from '@/types';
 import {
   makeSession,
   makeMessage,
@@ -107,6 +107,26 @@ describe('ChatStore', () => {
     expect(state.messages[0].role).toBe('user');
     expect(state.messages[0].contentBlocks[0]).toEqual({ type: 'text', text: 'Hello world' });
     expect(state.runStatus).toBe('running');
+  });
+
+  it('sendMessage triggers runtime execution for active session', async () => {
+    const run = vi.fn(async () => undefined);
+    const store = createChatStore({
+      ...deps,
+      runtimeRunner: {
+        run,
+      },
+    });
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+
+    await store.getState().sendMessage('Hello runtime');
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith({
+      sessionId,
+      userMessage: 'Hello runtime',
+    });
   });
 
   it('appendDelta accumulates pending assistant text', () => {

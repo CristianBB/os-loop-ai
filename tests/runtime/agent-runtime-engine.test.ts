@@ -154,8 +154,10 @@ describe('AgentRuntimeEngine', () => {
 
     // Check events
     const msgStarted = events.filter((e) => e.type === 'assistant.message.started');
+    const msgDelta = events.filter((e) => e.type === 'assistant.message.delta');
     const msgCompleted = events.filter((e) => e.type === 'assistant.message.completed');
     expect(msgStarted).toHaveLength(1);
+    expect(msgDelta.length).toBeGreaterThan(0);
     expect(msgCompleted).toHaveLength(1);
 
     // Check persistence

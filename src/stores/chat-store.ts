@@ -21,12 +21,15 @@ import {
   archiveSession,
 } from '@/lib/conversations/session-service';
 import { persistUserMessage } from '@/lib/conversations/message-service';
+import { maybeGenerateTitle } from '@/lib/conversations/title-service';
+import type { ChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 
 export interface ChatStoreDeps {
   sessionRepo: ConversationSessionRepository;
   messageRepo: ConversationMessageRepository;
   checkpointRepo: CheckpointSummaryRepository;
   eventBus: RuntimeEventBus;
+  runtimeRunner?: ChatRuntimeRunner;
   agentId: UUIDv7;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -40,6 +43,7 @@ export interface ChatStoreState {
   runStatus: 'idle' | 'running' | 'completed' | 'failed';
   runError: string | null;
   activeRunId: UUIDv7 | null;
+  runSessionById: Record<string, UUIDv7>;
   activeEvents: RuntimeEvent[];
 
   loadSessions: () => Promise<void>;
@@ -48,7 +52,10 @@ export interface ChatStoreState {
   renameChat: (sessionId: UUIDv7, title: string) => Promise<void>;
   archiveChat: (sessionId: UUIDv7) => Promise<void>;
   sendMessage: (text: string) => Promise<void>;
+  reloadActiveSessionHistory: () => Promise<void>;
+  maybeAutoTitleActiveSession: () => Promise<void>;
   appendDelta: (content: string) => void;
+  registerRunSession: (runId: UUIDv7, sessionId: UUIDv7) => void;
   finalizeRun: (summary: string) => void;
   failRun: (error: string) => void;
   pushEvent: (event: RuntimeEvent) => void;
@@ -56,7 +63,8 @@ export interface ChatStoreState {
 }
 
 export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
-  const { sessionRepo, messageRepo, checkpointRepo, agentId, idGen, tsGen } = deps;
+  const { sessionRepo, messageRepo, checkpointRepo, runtimeRunner, agentId, idGen, tsGen } = deps;
+  const MAX_ACTIVE_EVENTS = 120;
 
   return createStore<ChatStoreState>((set, get) => ({
     sessions: [],
@@ -66,6 +74,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
     runStatus: 'idle',
     runError: null,
     activeRunId: null,
+    runSessionById: {},
     activeEvents: [],
 
     async loadSessions() {
@@ -83,6 +92,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         runStatus: 'idle' as const,
         runError: null,
         activeRunId: null,
+        runSessionById: {},
         activeEvents: [],
       }));
       return session.id;
@@ -102,6 +112,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         runStatus: 'idle',
         runError: null,
         activeRunId: null,
+        runSessionById: {},
         activeEvents: [],
       });
     },
@@ -125,6 +136,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         newState.runStatus = 'idle';
         newState.runError = null;
         newState.activeRunId = null;
+        newState.runSessionById = {};
         newState.activeEvents = [];
       }
       set(newState);
@@ -148,11 +160,55 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         runStatus: 'running' as const,
         runError: null,
       }));
+
+      if (runtimeRunner) {
+        void runtimeRunner.run({ sessionId: activeSessionId, userMessage: text }).catch((error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          get().failRun(message);
+        });
+      }
+    },
+
+    async reloadActiveSessionHistory() {
+      const { activeSessionId } = get();
+      if (!activeSessionId) return;
+      const details = await getSessionWithDetails(
+        sessionRepo,
+        messageRepo,
+        checkpointRepo,
+        activeSessionId,
+      );
+      if (!details) return;
+      set({ messages: details.messages });
+    },
+
+    async maybeAutoTitleActiveSession() {
+      const { activeSessionId } = get();
+      if (!activeSessionId) return;
+      const suggestion = await maybeGenerateTitle(
+        sessionRepo,
+        messageRepo,
+        activeSessionId,
+        null,
+        tsGen,
+      );
+      if (!suggestion) return;
+      const sessions = await listSessions(sessionRepo, 'active');
+      set({ sessions });
     },
 
     appendDelta(content: string) {
       set((state) => ({
         pendingAssistantText: state.pendingAssistantText + content,
+      }));
+    },
+
+    registerRunSession(runId: UUIDv7, sessionId: UUIDv7) {
+      set((state) => ({
+        runSessionById: {
+          ...state.runSessionById,
+          [runId]: sessionId,
+        },
       }));
     },
 
@@ -174,7 +230,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
 
     pushEvent(event: RuntimeEvent) {
       set((state) => ({
-        activeEvents: [...state.activeEvents, event],
+        activeEvents: [...state.activeEvents, event].slice(-MAX_ACTIVE_EVENTS),
       }));
     },
 

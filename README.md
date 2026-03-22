@@ -112,7 +112,8 @@ The chat product is the primary user-facing experience. All state flows through 
 ```
 User types → Composer → sendMessage(text) → persistUserMessage() → store.messages updated
                                            → store.runStatus = 'running'
-                                           → runtime engine executes run
+                                           → ChatRuntimeRunner.run({ sessionId, userMessage })
+                                           → executeRun(...) in browser runtime
                                            → event bus emits events
                                            → useRuntimeEvents hook → store mutations
                                            → components re-render
@@ -129,13 +130,14 @@ User types → Composer → sendMessage(text) → persistUserMessage() → store
 | `runStatus` | `idle` / `running` / `completed` / `failed` |
 | `runError` | Error string when `runStatus === 'failed'` |
 | `activeRunId` | Current runtime execution run ID |
+| `runSessionById` | Run-to-session map used to scope event handling |
 | `activeEvents` | Live structured events for the inspector panel |
 
 Components never call repositories directly. All DB access goes through store actions which call the existing session-service and message-service functions.
 
 ### Runtime Event Rendering Model
 
-The runtime emits 28 typed events (defined in `src/types/events.ts`). The `useRuntimeEvents` hook subscribes to the `RuntimeEventBus` and translates events into store mutations.
+The runtime emits typed internal events (defined in `src/types/events.ts`). The `useRuntimeEvents` hook subscribes to the `RuntimeEventBus`, scopes events to the active session/run, and translates matching events into store mutations.
 
 Events map to 6 visual activity states in the UI:
 
@@ -149,10 +151,16 @@ Events map to 6 visual activity states in the UI:
 | **Assistant Streaming** | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` | Text appearing progressively with cursor |
 
 Key behaviors:
-- `assistant.message.delta` events append to `pendingAssistantText` in memory (no DB round-trips during streaming)
-- `run.completed` / `assistant.message.completed` finalize the pending message and reload from DB
+- `run.created` registers `runId -> sessionId`; only active-session runs become the active UI run
+- non-active-session and non-active-run events are ignored by chat UI state
+- `assistant.message.delta` events append progressively to `pendingAssistantText`
+- `run.completed` / `assistant.message.completed` finalize pending state, reload active history from DB, and allow auto-title updates for untitled chats
 - `run.failed` sets the error state without corrupting message history
 - Tool/skill/marketplace/approval events are rendered as distinct activity cards in the inspector panel, not flattened into text bubbles
+
+### Runtime Runner
+
+Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. The default runner uses a local fallback provider path so baseline chat remains browser-local and account-free.
 
 ### Three-Panel Layout
 

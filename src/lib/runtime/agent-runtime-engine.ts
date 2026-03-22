@@ -416,7 +416,17 @@ export async function executeRun(
     });
 
     await startStreaming(messageRepo, msg.id, tsGen);
-    await appendChunk(messageRepo, msg.id, content, tsGen);
+    const chunks = chunkAssistantResponse(content);
+    for (const chunk of chunks) {
+      await appendChunk(messageRepo, msg.id, chunk, tsGen);
+      eventBus.emit({
+        eventId: idGen(),
+        runId,
+        timestamp: tsGen(),
+        type: 'assistant.message.delta',
+        payload: { messageId: msg.id, content: chunk },
+      });
+    }
     await finalizeMessage(messageRepo, msg.id, 'completed', tsGen);
 
     eventBus.emit({
@@ -654,4 +664,20 @@ export async function executeRun(
 
     return { type: 'request_approval', decision: 'pending', resolvedBy: 'user' };
   }
+}
+
+function chunkAssistantResponse(content: string): string[] {
+  const trimmed = content.trim();
+  if (!trimmed) {
+    return [''];
+  }
+
+  const chunks: string[] = [];
+  const maxChunkLength = 24;
+
+  for (let i = 0; i < trimmed.length; i += maxChunkLength) {
+    chunks.push(trimmed.slice(i, i + maxChunkLength));
+  }
+
+  return chunks;
 }
