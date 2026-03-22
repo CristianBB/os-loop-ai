@@ -1,0 +1,116 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { uniqueDbName, ts, makeId } from '../db-test-helpers';
+import { AppDatabase } from '@/lib/db/database';
+import { DexieSkillPackageRepository, DexieSkillDraftRepository } from '@/lib/db/repositories/skill.repository';
+import type { SkillPackage, SkillDraft } from '@/types';
+
+describe('DexieSkillPackageRepository', () => {
+  let db: AppDatabase;
+  let repo: DexieSkillPackageRepository;
+
+  beforeEach(() => {
+    db = new AppDatabase(uniqueDbName());
+    repo = new DexieSkillPackageRepository(db.skillPackages);
+  });
+
+  afterEach(async () => {
+    db.close();
+    await db.delete();
+  });
+
+  const pkg: SkillPackage = {
+    id: makeId(1),
+    name: 'summarizer',
+    description: 'Summarize text',
+    version: '1.0.0',
+    sourceType: 'local',
+    lifecycleState: 'installed',
+    marketplaceId: null,
+    author: 'user',
+    authorship: { origin: 'user' },
+    manifest: {
+      capabilities: ['summarize'],
+      requiredBindings: [],
+      permissions: [],
+      inputSchema: {},
+      outputSchema: {},
+      compatibilityRequirements: [],
+    },
+    steps: [{ type: 'llm_call', prompt: 'Summarize: {{input}}', model: null, temperature: null }],
+    config: null,
+    configSchema: null,
+    runtimeDependencies: [],
+    requiredTools: [],
+    docs: null,
+    trustMetadata: null,
+    installedAt: ts,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  it('puts and gets a skill package', async () => {
+    await repo.put(pkg);
+    const result = await repo.get(pkg.id);
+    expect(result).toBeDefined();
+    expect(result!.name).toBe('summarizer');
+  });
+
+  it('getByLifecycleState filters correctly', async () => {
+    const draft: SkillPackage = { ...pkg, id: makeId(2), lifecycleState: 'draft' };
+    await repo.bulkPut([pkg, draft]);
+    const results = await repo.getByLifecycleState('installed');
+    expect(results).toHaveLength(1);
+  });
+
+  it('getBySourceType filters correctly', async () => {
+    const mp: SkillPackage = { ...pkg, id: makeId(2), sourceType: 'marketplace' };
+    await repo.bulkPut([pkg, mp]);
+    const results = await repo.getBySourceType('local');
+    expect(results).toHaveLength(1);
+  });
+});
+
+describe('DexieSkillDraftRepository', () => {
+  let db: AppDatabase;
+  let repo: DexieSkillDraftRepository;
+
+  beforeEach(() => {
+    db = new AppDatabase(uniqueDbName());
+    repo = new DexieSkillDraftRepository(db.skillDrafts);
+  });
+
+  afterEach(async () => {
+    db.close();
+    await db.delete();
+  });
+
+  const draft: SkillDraft = {
+    id: makeId(1),
+    name: 'new-skill',
+    description: 'A draft',
+    version: '0.1.0',
+    sourceType: 'local',
+    author: 'user',
+    authorship: { origin: 'user' },
+    steps: [{ type: 'return', value: 'done' }],
+    manifest: { capabilities: ['test'] },
+    configSchema: null,
+    runtimeDependencies: [],
+    requiredTools: [],
+    docs: null,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  it('puts and gets a draft', async () => {
+    await repo.put(draft);
+    const result = await repo.get(draft.id);
+    expect(result).toBeDefined();
+    expect(result!.name).toBe('new-skill');
+  });
+
+  it('count works', async () => {
+    await repo.put(draft);
+    expect(await repo.count()).toBe(1);
+  });
+});

@@ -1,0 +1,141 @@
+import type {
+  UUIDv7,
+  IsoDateString,
+  AgentDocument,
+  AgentDocumentType,
+  ConversationSession,
+  ConversationStatus,
+  ConversationMessage,
+  ConversationCheckpointSummary,
+  MemoryEntry,
+  MemoryCategory,
+  AgentRun,
+  RunStatus,
+  AgentRunStep,
+  RuntimeEventLogRecord,
+  SkillPackage,
+  SkillSourceType,
+  SkillLifecycleState,
+  SkillDraft,
+  InstalledSkillRecord,
+  SkillUpdateRecord,
+  MarketplaceSkillRef,
+  SecretRecord,
+  CredentialBinding,
+  ApprovalRequest,
+  ApprovalDecisionRecord,
+  ScheduledTask,
+  ScheduledRun,
+  ScheduledRunStatus,
+  SyncOperation,
+  SyncStatus,
+  DeviceRecord,
+} from '@/types';
+
+export interface Repository<T, K = string> {
+  get(id: K): Promise<T | undefined>;
+  getAll(): Promise<T[]>;
+  put(entity: T): Promise<K>;
+  bulkPut(entities: T[]): Promise<K[]>;
+  delete(id: K): Promise<void>;
+  count(): Promise<number>;
+  clear(): Promise<void>;
+}
+
+export interface AgentDocumentRepository extends Repository<AgentDocument> {
+  getByDocumentType(type: AgentDocumentType): Promise<AgentDocument[]>;
+}
+
+export interface ConversationSessionRepository extends Repository<ConversationSession> {
+  getByStatus(status: ConversationStatus): Promise<ConversationSession[]>;
+  listByLastMessageAt(status?: ConversationStatus): Promise<ConversationSession[]>;
+}
+
+export interface ConversationMessageRepository extends Repository<ConversationMessage> {
+  getBySessionId(sessionId: UUIDv7): Promise<ConversationMessage[]>;
+  getLatestBySessionId(sessionId: UUIDv7, limit: number): Promise<ConversationMessage[]>;
+  getCountBySessionId(sessionId: UUIDv7): Promise<number>;
+}
+
+export interface CheckpointSummaryRepository extends Repository<ConversationCheckpointSummary> {
+  getBySessionId(sessionId: UUIDv7): Promise<ConversationCheckpointSummary[]>;
+}
+
+export interface MemoryEntryRepository extends Repository<MemoryEntry> {
+  getByCategory(category: MemoryCategory): Promise<MemoryEntry[]>;
+  getByTags(tag: string): Promise<MemoryEntry[]>;
+  getBySourceSession(sessionId: UUIDv7): Promise<MemoryEntry[]>;
+  getAllEmbeddings(): Promise<Array<{ id: UUIDv7; embedding: Float32Array }>>;
+  recordAccess(id: UUIDv7, now: IsoDateString): Promise<void>;
+}
+
+export interface AgentRunRepository extends Repository<AgentRun> {
+  getBySessionId(sessionId: UUIDv7): Promise<AgentRun[]>;
+  getByStatus(status: RunStatus): Promise<AgentRun[]>;
+}
+
+export interface AgentRunStepRepository extends Repository<AgentRunStep> {
+  getByRunId(runId: UUIDv7): Promise<AgentRunStep[]>;
+}
+
+export interface RuntimeEventLogRepository extends Repository<RuntimeEventLogRecord> {
+  getByRunId(runId: UUIDv7): Promise<RuntimeEventLogRecord[]>;
+  getByType(type: string): Promise<RuntimeEventLogRecord[]>;
+  getByTimeRange(from: IsoDateString, to: IsoDateString): Promise<RuntimeEventLogRecord[]>;
+}
+
+export interface SkillPackageRepository extends Repository<SkillPackage> {
+  getByLifecycleState(state: SkillLifecycleState): Promise<SkillPackage[]>;
+  getBySourceType(type: SkillSourceType): Promise<SkillPackage[]>;
+}
+
+export interface SkillDraftRepository extends Repository<SkillDraft> {
+  getBySourceType(type: SkillSourceType): Promise<SkillDraft[]>;
+  getByAuthorshipOrigin(origin: 'user' | 'agent'): Promise<SkillDraft[]>;
+}
+
+export interface InstalledSkillRepository extends Repository<InstalledSkillRecord> {
+  getByMarketplaceId(id: string): Promise<InstalledSkillRecord | undefined>;
+}
+
+export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecord> {
+  getBySkillId(skillId: UUIDv7): Promise<SkillUpdateRecord[]>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceSkillRef> {}
+
+export interface SecretRecordRepository extends Repository<SecretRecord> {
+  getByName(name: string): Promise<SecretRecord | undefined>;
+}
+
+export interface CredentialBindingRepository extends Repository<CredentialBinding> {
+  getBySecretId(id: UUIDv7): Promise<CredentialBinding[]>;
+  getByTarget(targetType: string, targetId: string): Promise<CredentialBinding[]>;
+  getActive(): Promise<CredentialBinding[]>;
+}
+
+export interface ApprovalRequestRepository extends Repository<ApprovalRequest> {
+  getByRunId(runId: UUIDv7): Promise<ApprovalRequest[]>;
+}
+
+export interface ApprovalDecisionRepository extends Repository<ApprovalDecisionRecord> {
+  getByRequestId(requestId: UUIDv7): Promise<ApprovalDecisionRecord[]>;
+}
+
+export interface ScheduledTaskRepository extends Repository<ScheduledTask> {
+  getEnabled(): Promise<ScheduledTask[]>;
+  getDueBy(timestamp: IsoDateString): Promise<ScheduledTask[]>;
+}
+
+export interface ScheduledRunRepository extends Repository<ScheduledRun> {
+  getByTaskId(taskId: UUIDv7): Promise<ScheduledRun[]>;
+  getByStatus(status: ScheduledRunStatus): Promise<ScheduledRun[]>;
+}
+
+export interface SyncOperationRepository extends Repository<SyncOperation> {
+  getByStatus(status: SyncStatus): Promise<SyncOperation[]>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface DeviceRecordRepository extends Repository<DeviceRecord> {}

@@ -1,0 +1,157 @@
+import type { SkillDraft, SkillStep, SkillValidationResult } from '@/types';
+import type { ToolRegistry } from '@/lib/tools/tool-registry';
+
+export interface SkillValidationDeps {
+  toolRegistry: ToolRegistry;
+}
+
+const VALID_SEMVER = /^\d+\.\d+\.\d+$/;
+
+export function validateSkillDraft(
+  draft: SkillDraft,
+  deps: SkillValidationDeps,
+): SkillValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  // Top-level fields
+  if (!draft.name || draft.name.length === 0) {
+    errors.push('name must be a non-empty string');
+  }
+  if (!draft.version || !VALID_SEMVER.test(draft.version)) {
+    errors.push('version must be a valid semver string (e.g. 1.0.0)');
+  }
+  if (!draft.description || draft.description.length === 0) {
+    errors.push('description must be a non-empty string');
+  }
+
+  // Manifest validation
+  const manifest = draft.manifest;
+  if (manifest) {
+    if (manifest.capabilities !== undefined) {
+      if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length === 0) {
+        errors.push('manifest.capabilities must be a non-empty array');
+      }
+    }
+
+    if (manifest.inputSchema !== undefined) {
+      if (
+        !manifest.inputSchema ||
+        typeof manifest.inputSchema !== 'object' ||
+        (manifest.inputSchema as Record<string, unknown>).type !== 'object'
+      ) {
+        errors.push('manifest.inputSchema must be a JSON Schema with type "object"');
+      }
+    }
+
+    if (manifest.outputSchema !== undefined) {
+      if (
+        !manifest.outputSchema ||
+        typeof manifest.outputSchema !== 'object' ||
+        (manifest.outputSchema as Record<string, unknown>).type !== 'object'
+      ) {
+        errors.push('manifest.outputSchema must be a JSON Schema with type "object"');
+      }
+    }
+
+    // Permission audit
+    if (Array.isArray(manifest.permissions)) {
+      for (let i = 0; i < manifest.permissions.length; i++) {
+        const perm = manifest.permissions[i];
+        if (!perm.scope || perm.scope.length === 0) {
+          errors.push(`manifest.permissions[${i}].scope must be a non-empty string`);
+        }
+      }
+    }
+
+    // Binding check
+    if (Array.isArray(manifest.requiredBindings)) {
+      for (let i = 0; i < manifest.requiredBindings.length; i++) {
+        const binding = manifest.requiredBindings[i];
+        if (!binding.name || binding.name.length === 0) {
+          errors.push(`manifest.requiredBindings[${i}].name must be non-empty`);
+        }
+        if (!binding.scope || binding.scope.length === 0) {
+          errors.push(`manifest.requiredBindings[${i}].scope must be non-empty`);
+        }
+        if (!binding.description || binding.description.length === 0) {
+          errors.push(`manifest.requiredBindings[${i}].description must be non-empty`);
+        }
+      }
+    }
+  }
+
+  // Step validation
+  validateSteps(draft.steps, errors, warnings, deps, 'steps');
+
+  return {
+    skillId: draft.id,
+    valid: errors.length === 0,
+    errors,
+    warnings,
+  };
+}
+
+function validateSteps(
+  steps: SkillStep[],
+  errors: string[],
+  warnings: string[],
+  deps: SkillValidationDeps,
+  path: string,
+): void {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const stepPath = `${path}[${i}]`;
+
+    switch (step.type) {
+      case 'tool_call':
+        if (!step.toolId || step.toolId.length === 0) {
+          errors.push(`${stepPath}.toolId must be a non-empty string`);
+        } else {
+          const resolved = deps.toolRegistry.resolve(step.toolId);
+          if (!resolved) {
+            warnings.push(`${stepPath}: tool "${step.toolId}" not found in registry`);
+          }
+        }
+        break;
+
+      case 'llm_call':
+        if (!step.prompt || step.prompt.length === 0) {
+          errors.push(`${stepPath}.prompt must be a non-empty string`);
+        }
+        break;
+
+      case 'condition':
+        if (!step.expression || step.expression.length === 0) {
+          errors.push(`${stepPath}.expression must be a non-empty string`);
+        }
+        validateSteps(step.ifTrue, errors, warnings, deps, `${stepPath}.ifTrue`);
+        validateSteps(step.ifFalse, errors, warnings, deps, `${stepPath}.ifFalse`);
+        break;
+
+      case 'loop':
+        if (!step.collection || step.collection.length === 0) {
+          errors.push(`${stepPath}.collection must be a non-empty string`);
+        }
+        if (!step.itemVar || step.itemVar.length === 0) {
+          errors.push(`${stepPath}.itemVar must be a non-empty string`);
+        }
+        if (!Array.isArray(step.body) || step.body.length === 0) {
+          errors.push(`${stepPath}.body must be a non-empty array`);
+        } else {
+          validateSteps(step.body, errors, warnings, deps, `${stepPath}.body`);
+        }
+        break;
+
+      case 'invoke_skill':
+        if (!step.skillId || step.skillId.length === 0) {
+          errors.push(`${stepPath}.skillId must be a non-empty string`);
+        }
+        break;
+
+      case 'return':
+        // Always valid
+        break;
+    }
+  }
+}
