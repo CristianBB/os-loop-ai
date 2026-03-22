@@ -1233,23 +1233,37 @@ The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handl
 
 ## Skills UI
 
-The skills UI is accessible via the `/skills` route and the sidebar navigation. It provides a complete skill management interface with three main views.
+The skills UI is accessible via the `/skills` route and the sidebar navigation. It uses a single-page, right-panel detail architecture with three left-panel tabs and a mode-aware detail pane.
 
 ### Installed Skills View
 
-Lists all active skill packages with lifecycle state badges (installed, configured, disabled, update_available, incompatible). Shows trust metadata (verified badge, install count, rating, security status) and compatibility indicators for each skill. Supports disable/enable toggling and package export.
+Lists installed packages with lifecycle state badges (`installed`, `configured`, `disabled`, `update_available`, `incompatible`). Selecting a package opens a package detail surface on the right with:
+- action bar (disable/enable, export, fork-to-local where supported)
+- trust metadata and compatibility status
+- update indicator when `latestVersion` differs
+- setup/configuration form when the package defines `configSchema`
 
 ### Local Drafts View
 
-Lists all skill drafts and locally-activated packages. Filter tabs: All, Drafts, Active, Generated. Each card shows name, version, state badge, source type, and AI-generated indicator. Click to select a draft for editing.
+Lists all drafts and local packages. Filter tabs: All, Drafts, Active, Generated. Each card shows name, version, source type, and lifecycle badge. Draft badges are now driven by validation outcome (`draft`, `validation_failed`, `ready`) so invalid drafts are visible directly in the list.
 
 ### Skill Detail / Editor View
 
-Selected draft opens in a two-column layout with the editor on the right:
+Selected draft opens in the right detail panel:
 - **Header**: name, description, version fields with inline editing
 - **Manifest**: capabilities (tag input), permissions (list editor), input/output JSON Schema (textareas), compatibility requirements
 - **Steps**: visual step list with add/remove, per-step forms for all 6 step types (tool_call, llm_call, condition, loop, invoke_skill, return)
 - **Config Schema**: JSON textarea with parse-on-blur validation
+- **Validation Panel**: structured issues including section and path targeting (metadata/manifest/steps/config)
+- **Test Execution Panel**: structured run feedback with status, duration, and per-step result rows
+
+### Marketplace View
+
+Marketplace search results render in the left panel. Selecting a result loads a marketplace detail surface on the right with:
+- compatibility summary
+- required permissions
+- required bindings
+- install action
 
 ### Skill Execution / Test View
 
@@ -1265,8 +1279,11 @@ Embedded in the draft editor panel:
 ### Create → Edit → Validate → Activate Flow
 
 1. **Create**: "Create Skill" button opens dialog with name/description fields. Creates draft with default return step.
-2. **Edit**: Inline editing of all manifest fields, execution steps, and config schema. Changes persist on blur.
-3. **Validate**: "Validate" button runs `validateSkillDraft`. Results show structured errors (with field paths like `steps[0].toolId`) and warnings. Green check for valid drafts.
+2. **Edit**: Inline editing of manifest fields, execution steps, and config schema. Changes persist on blur.
+3. **Validate**: "Validate" runs `validateSkillDraft`. Results render as structured issues with:
+   - severity (`error` / `warning`)
+   - section targeting (`metadata`, `manifest`, `steps`, `config`)
+   - path targeting (for example `manifest.capabilities`, `steps[0].toolId`)
 4. **Activate**: "Activate" button calls `activateSkill`. Only succeeds for valid drafts. Creates a `SkillPackage` with `ready` state and registers in `SkillRegistry`.
 5. **Export**: Serializes activated package to JSON with copy-to-clipboard.
 6. **Import**: Paste JSON dialog, parses with format validation, creates new draft.
@@ -1276,7 +1293,12 @@ Embedded in the draft editor panel:
 UI clearly distinguishes lifecycle states via color-coded badges:
 - `draft` (gray) → `validation_failed` (red) → `ready` (green) → `installed` (green) → `disabled` (yellow) → `update_available` (orange)
 
-Invalid drafts show red validation-failed badges. Validation results list each error with its field path.
+Invalid drafts show red validation-failed badges in the list and validation detail in the right panel.
+
+### Setup / Configuration Flow
+
+When an installed package has `configSchema`, the package detail panel renders a schema-driven setup form (object properties with support for string/number/boolean/enum, defaults, and required validation).  
+Saving valid config persists `pkg.config` and promotes lifecycle state to `configured`.
 
 ---
 
@@ -1284,19 +1306,19 @@ Invalid drafts show red validation-failed badges. Validation results list each e
 
 ### Browse & Search
 
-Search input queries the marketplace remote adapter. Results display as cards with name, description, version, author. Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
+Search input queries the marketplace remote adapter. Results display as selectable cards (name, description, version, author). Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
 
-### Install Flow
+### Marketplace Detail + Install Flow
 
-"Install" button on marketplace skill cards triggers the full install pipeline: fetch details, check compatibility, download package, create `SkillPackage` with `installed` state, register in `SkillRegistry`, create `InstalledSkillRecord`.
+Selecting a marketplace skill loads detail and install plan data in the right panel. Install then triggers: detail/plan validation, approval mapping, package download, local package creation (`installed`), registration, and `InstalledSkillRecord` persistence.
 
 ### Fork to Local
 
 "Fork to Local" creates an editable `SkillDraft` from any installed package, with `sourceType: 'local'` and `authorship: { origin: 'user' }`. The fork appears in the My Skills tab ready for editing.
 
-### Trust & Compatibility
+### Trust, Compatibility, and Update State
 
-Installed skills show:
+Installed/package detail surfaces show:
 - **Trust badge**: verified icon, install count, rating with count, security status (audited/unaudited/flagged)
 - **Compatibility indicator**: compatible (green), partially compatible (yellow), incompatible (red) with warning/blocker lists
 - **Update indicator**: version diff badge with "Update" button when `update_available`
@@ -1318,4 +1340,5 @@ Phase 10 complete: browser-local tool system (ToolManifest validation, ToolRegis
 Phase 11 complete: local skill authoring and execution system (draft/edit/version/validate/activate/disable/export/import/execute, SkillRegistry, safe expression evaluator, authorship tracking — schema v4, 116 tests).
 Phase 12 complete: marketplace model and runtime integration (search/install/update/disable/fork/publish, reuse-before-generate policy, trust and compatibility evaluation, remote adapter boundary, decision handler integration — schema v5, 36 tests).
 Phase 13 complete: skills and marketplace frontend UI (skill builder with draft editor/manifest/steps/config schema, validation panel, execution panel, import/export, installed skills list, marketplace browser, Zustand skill store with DI, noop marketplace adapter — 210 tests across 22 test files).
+Phase 14 complete: skills and marketplace product surfaces hardening (single-page detail modes for draft/package/marketplace, structured validation issue targeting, marketplace detail/install panel, fork-to-local from package detail, setup/configuration flow with configured transition, lifecycle visibility tightening — 221 skills tests across 23 test files).
 Architecture documentation is locked.

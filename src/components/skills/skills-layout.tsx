@@ -4,10 +4,7 @@ import { useState } from 'react';
 import { SkillList } from './skill-list';
 import { InstalledList } from './installed-list';
 import { MarketplaceBrowser } from './marketplace-browser';
-import { DraftEditor } from './draft-editor';
-import { ValidationPanel } from './validation-panel';
-import { ExecutionPanel } from './execution-panel';
-import { SkillActionsBar } from './skill-actions-bar';
+import { SkillDetailPanel } from './skill-detail-panel';
 import { CreateDraftDialog } from './create-draft-dialog';
 import { ImportDialog } from './import-dialog';
 import { useSkillStore } from '@/stores/skill-store-context';
@@ -20,8 +17,6 @@ export function SkillsLayout() {
   const [activeTab, setActiveTab] = useState<Tab>('my-skills');
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
-  const activePackageId = useSkillStore((s) => s.activePackageId);
   const error = useSkillStore((s) => s.error);
 
   const tabs: Array<{ key: Tab; label: string }> = [
@@ -70,30 +65,7 @@ export function SkillsLayout() {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {activeDraftId && (
-            <div className="space-y-4 p-4">
-              <SkillActionsBar />
-              <DraftEditor />
-              <div className="border-t pt-4">
-                <h3 className="text-sm font-semibold mb-2">Validation</h3>
-                <ValidationPanel />
-              </div>
-              <div className="border-t pt-4">
-                <h3 className="text-sm font-semibold mb-2">Test Execution</h3>
-                <ExecutionPanel />
-              </div>
-            </div>
-          )}
-          {activePackageId && !activeDraftId && (
-            <div className="p-4">
-              <SkillActionsBar />
-            </div>
-          )}
-          {!activeDraftId && !activePackageId && (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              Select a skill to view details
-            </div>
-          )}
+          <SkillDetailPanel />
         </div>
       </div>
 

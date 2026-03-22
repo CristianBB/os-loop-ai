@@ -154,8 +154,19 @@ export interface SkillExecutionDefinition {
 export interface SkillValidationResult {
   readonly skillId: UUIDv7;
   valid: boolean;
+  issues: SkillValidationIssue[];
   errors: string[];
   warnings: string[];
+}
+
+export type SkillValidationSection = 'metadata' | 'manifest' | 'steps' | 'config';
+export type SkillValidationSeverity = 'error' | 'warning';
+
+export interface SkillValidationIssue {
+  path: string;
+  section: SkillValidationSection;
+  severity: SkillValidationSeverity;
+  message: string;
 }
 
 // --- Export / Distribution ---

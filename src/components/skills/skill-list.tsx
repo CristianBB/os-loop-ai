@@ -22,6 +22,7 @@ export function SkillList({
   const activePackageId = useSkillStore((s) => s.activePackageId);
   const selectDraft = useSkillStore((s) => s.selectDraft);
   const selectPackage = useSkillStore((s) => s.selectPackage);
+  const draftValidationStateById = useSkillStore((s) => s.draftValidationStateById);
 
   const [filter, setFilter] = useState<FilterTab>('all');
 
@@ -82,6 +83,7 @@ export function SkillList({
             <SkillCard
               key={draft.id}
               {...draftToCardProps(draft)}
+              state={draftValidationStateById[draft.id] ?? 'draft'}
               selected={activeDraftId === draft.id}
               onClick={() => selectDraft(draft.id)}
             />

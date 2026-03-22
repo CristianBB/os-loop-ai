@@ -10,6 +10,7 @@ import { cn } from '@/lib/ui/cn';
 export function MarketplaceBrowser({ className }: { className?: string }) {
   const searchResults = useSkillStore((s) => s.marketplaceSearchResults);
   const searchLoading = useSkillStore((s) => s.marketplaceSearchLoading);
+  const selectedMarketplaceSkillId = useSkillStore((s) => s.selectedMarketplaceSkillId);
   const storeApi = useSkillStoreApi();
 
   const [query, setQuery] = useState('');
@@ -20,8 +21,9 @@ export function MarketplaceBrowser({ className }: { className?: string }) {
     await storeApi.getState().searchMarketplace(query.trim());
   }
 
-  async function handleInstall(marketplaceId: string) {
-    await storeApi.getState().installMarketplaceSkill(marketplaceId);
+  async function handleSelect(marketplaceId: string) {
+    storeApi.getState().selectMarketplaceSkill(marketplaceId);
+    await storeApi.getState().loadMarketplaceSkillDetails(marketplaceId);
   }
 
   return (
@@ -54,7 +56,8 @@ export function MarketplaceBrowser({ className }: { className?: string }) {
             <MarketplaceSkillCard
               key={skill.marketplaceId}
               skill={skill}
-              onInstall={() => handleInstall(skill.marketplaceId)}
+              selected={selectedMarketplaceSkillId === skill.marketplaceId}
+              onSelect={() => handleSelect(skill.marketplaceId)}
             />
           ))}
           <p className="text-xs text-muted-foreground">

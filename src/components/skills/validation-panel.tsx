@@ -3,6 +3,13 @@
 import { useSkillStore, useSkillStoreApi } from '@/stores/skill-store-context';
 import { Button } from '@/components/ui/button';
 
+const SECTION_LABELS: Record<string, string> = {
+  metadata: 'Metadata',
+  manifest: 'Manifest',
+  steps: 'Steps',
+  config: 'Config',
+};
+
 export function ValidationPanel() {
   const activeDraftId = useSkillStore((s) => s.activeDraftId);
   const validationResult = useSkillStore((s) => s.validationResult);
@@ -41,23 +48,39 @@ export function ValidationPanel() {
 
           {validationResult.errors.length > 0 && (
             <ul className="mt-2 space-y-1">
-              {validationResult.errors.map((err, i) => (
+              {validationResult.issues
+                .filter((issue) => issue.severity === 'error')
+                .map((issue, i) => (
                 <li key={i} className="flex items-start gap-1.5 text-xs text-red-600">
                   <span className="mt-0.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-500" />
-                  {err}
+                  <span>
+                    <span className="font-semibold">{SECTION_LABELS[issue.section] ?? issue.section}</span>
+                    {' · '}
+                    <span className="font-mono">{issue.path}</span>
+                    {': '}
+                    {issue.message}
+                  </span>
                 </li>
-              ))}
+                ))}
             </ul>
           )}
 
           {validationResult.warnings.length > 0 && (
             <ul className="mt-2 space-y-1">
-              {validationResult.warnings.map((warn, i) => (
+              {validationResult.issues
+                .filter((issue) => issue.severity === 'warning')
+                .map((issue, i) => (
                 <li key={i} className="flex items-start gap-1.5 text-xs text-yellow-600">
                   <span className="mt-0.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-yellow-500" />
-                  {warn}
+                  <span>
+                    <span className="font-semibold">{SECTION_LABELS[issue.section] ?? issue.section}</span>
+                    {' · '}
+                    <span className="font-mono">{issue.path}</span>
+                    {': '}
+                    {issue.message}
+                  </span>
                 </li>
-              ))}
+                ))}
             </ul>
           )}
         </div>

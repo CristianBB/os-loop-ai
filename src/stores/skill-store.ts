@@ -7,6 +7,7 @@ import type {
   SkillExecutionResult,
   InstalledSkillRecord,
   MarketplaceSearchResult,
+  MarketplaceInstallPlan,
   UUIDv7,
   IsoDateString,
 } from '@/types';
@@ -21,6 +22,7 @@ import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { MarketplaceRemoteAdapter } from '@/lib/marketplace/marketplace-remote-adapter';
+import type { MarketplaceSkillDetails } from '@/lib/marketplace/marketplace-remote-adapter';
 import {
   createDraft as authoringCreateDraft,
   updateDraft as authoringUpdateDraft,
@@ -64,6 +66,8 @@ export interface SkillStoreDeps {
 }
 
 export interface SkillStoreState {
+  detailMode: 'none' | 'draft' | 'package' | 'marketplace';
+
   drafts: SkillDraft[];
   packages: SkillPackage[];
   installedRecords: InstalledSkillRecord[];
@@ -78,10 +82,16 @@ export interface SkillStoreState {
   executionLoading: boolean;
 
   marketplaceSearchResults: MarketplaceSearchResult | null;
+  selectedMarketplaceSkillId: string | null;
+  marketplaceSkillDetails: MarketplaceSkillDetails | null;
+  marketplaceInstallPlan: MarketplaceInstallPlan | null;
+  marketplaceDetailLoading: boolean;
   marketplaceSearchLoading: boolean;
   marketplaceInstallLoading: boolean;
 
   error: string | null;
+  packageConfigErrors: string[];
+  draftValidationStateById: Record<UUIDv7, 'draft' | 'validation_failed' | 'ready'>;
 
   loadDrafts: () => Promise<void>;
   loadPackages: () => Promise<void>;
@@ -92,6 +102,7 @@ export interface SkillStoreState {
   deleteDraft: (draftId: UUIDv7) => Promise<void>;
   selectDraft: (draftId: UUIDv7 | null) => void;
   selectPackage: (packageId: UUIDv7 | null) => void;
+  selectMarketplaceSkill: (marketplaceId: string | null) => void;
 
   validateDraft: (draftId: UUIDv7) => void;
   clearValidation: () => void;
@@ -106,8 +117,10 @@ export interface SkillStoreState {
   importSkill: (json: string) => Promise<void>;
 
   searchMarketplace: (query: string, page?: number) => Promise<void>;
+  loadMarketplaceSkillDetails: (marketplaceId: string) => Promise<void>;
   installMarketplaceSkill: (marketplaceId: string) => Promise<void>;
   forkSkill: (skillId: UUIDv7) => Promise<void>;
+  savePackageConfig: (skillId: UUIDv7, config: Record<string, unknown>) => Promise<void>;
 }
 
 export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState> {
@@ -142,6 +155,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
   };
 
   return createStore<SkillStoreState>((set, get) => ({
+    detailMode: 'none',
     drafts: [],
     packages: [],
     installedRecords: [],
@@ -156,10 +170,16 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     executionLoading: false,
 
     marketplaceSearchResults: null,
+    selectedMarketplaceSkillId: null,
+    marketplaceSkillDetails: null,
+    marketplaceInstallPlan: null,
+    marketplaceDetailLoading: false,
     marketplaceSearchLoading: false,
     marketplaceInstallLoading: false,
 
     error: null,
+    packageConfigErrors: [],
+    draftValidationStateById: {},
 
     async loadDrafts() {
       const drafts = await draftRepo.getAll();
@@ -180,7 +200,15 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       try {
         const draft = await authoringCreateDraft(authoringDeps, input);
         const drafts = await draftRepo.getAll();
-        set({ drafts, activeDraftId: draft.id, error: null });
+        set({
+          drafts,
+          activeDraftId: draft.id,
+          detailMode: 'draft',
+          selectedMarketplaceSkillId: null,
+          marketplaceSkillDetails: null,
+          marketplaceInstallPlan: null,
+          error: null,
+        });
         return draft;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -209,6 +237,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         const newState: Partial<SkillStoreState> = { drafts, error: null };
         if (state.activeDraftId === draftId) {
           newState.activeDraftId = null;
+          newState.detailMode = state.activePackageId ? 'package' : 'none';
           newState.validationResult = null;
           newState.executionResult = null;
         }
@@ -224,8 +253,13 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       set({
         activeDraftId: draftId,
         activePackageId: null,
+        detailMode: draftId ? 'draft' : 'none',
+        selectedMarketplaceSkillId: null,
+        marketplaceSkillDetails: null,
+        marketplaceInstallPlan: null,
         validationResult: null,
         executionResult: null,
+        packageConfigErrors: [],
       });
     },
 
@@ -233,8 +267,25 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       set({
         activePackageId: packageId,
         activeDraftId: null,
+        detailMode: packageId ? 'package' : 'none',
+        selectedMarketplaceSkillId: null,
+        marketplaceSkillDetails: null,
+        marketplaceInstallPlan: null,
         validationResult: null,
         executionResult: null,
+        packageConfigErrors: [],
+      });
+    },
+
+    selectMarketplaceSkill(marketplaceId: string | null) {
+      set({
+        selectedMarketplaceSkillId: marketplaceId,
+        detailMode: marketplaceId ? 'marketplace' : 'none',
+        activeDraftId: null,
+        activePackageId: null,
+        validationResult: null,
+        executionResult: null,
+        packageConfigErrors: [],
       });
     },
 
@@ -246,7 +297,15 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       }
       set({ validationLoading: true });
       const result = validateSkillDraft(draft, { toolRegistry });
-      set({ validationResult: result, validationLoading: false, error: null });
+      set((state) => ({
+        validationResult: result,
+        validationLoading: false,
+        error: null,
+        draftValidationStateById: {
+          ...state.draftValidationStateById,
+          [draftId]: result.valid ? 'ready' : 'validation_failed',
+        },
+      }));
     },
 
     clearValidation() {
@@ -297,7 +356,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         await activateSkill(lifecycleDeps, draftId);
         const drafts = await draftRepo.getAll();
         const packages = await packageRepo.getAll();
-        set({ drafts, packages, error: null });
+        set({ drafts, packages, activeDraftId: null, detailMode: 'none', error: null });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ error: msg });
@@ -363,10 +422,40 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       }
     },
 
+    async loadMarketplaceSkillDetails(marketplaceId: string) {
+      set({
+        marketplaceDetailLoading: true,
+        marketplaceInstallPlan: null,
+        selectedMarketplaceSkillId: marketplaceId,
+        detailMode: 'marketplace',
+      });
+      try {
+        const [details, plan] = await Promise.all([
+          marketplaceDeps.remoteAdapter.getSkillDetails(marketplaceId),
+          marketplaceCreateInstallPlan(marketplaceDeps, marketplaceId),
+        ]);
+        set({
+          marketplaceSkillDetails: details,
+          marketplaceInstallPlan: plan,
+          marketplaceDetailLoading: false,
+          error: null,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({
+          marketplaceDetailLoading: false,
+          marketplaceSkillDetails: null,
+          marketplaceInstallPlan: null,
+          error: msg,
+        });
+      }
+    },
+
     async installMarketplaceSkill(marketplaceId: string) {
       set({ marketplaceInstallLoading: true });
       try {
-        const plan = await marketplaceCreateInstallPlan(marketplaceDeps, marketplaceId);
+        const plan = get().marketplaceInstallPlan
+          ?? await marketplaceCreateInstallPlan(marketplaceDeps, marketplaceId);
         await marketplaceInstallSkill(
           marketplaceDeps,
           marketplaceId,
@@ -374,7 +463,17 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         );
         const packages = await packageRepo.getAll();
         const installedRecords = await installedSkillRepo.getAll();
-        set({ packages, installedRecords, marketplaceInstallLoading: false, error: null });
+        set({
+          packages,
+          installedRecords,
+          marketplaceInstallLoading: false,
+          detailMode: 'package',
+          selectedMarketplaceSkillId: null,
+          marketplaceSkillDetails: null,
+          marketplaceInstallPlan: null,
+          activePackageId: packages[packages.length - 1]?.id ?? null,
+          error: null,
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ marketplaceInstallLoading: false, error: msg });
@@ -385,11 +484,104 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       try {
         const draft = await marketplaceForkSkill(marketplaceDeps, skillId);
         const drafts = await draftRepo.getAll();
-        set({ drafts, activeDraftId: draft.id, error: null });
+        set({
+          drafts,
+          activeDraftId: draft.id,
+          activePackageId: null,
+          selectedMarketplaceSkillId: null,
+          detailMode: 'draft',
+          error: null,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async savePackageConfig(skillId: UUIDv7, config: Record<string, unknown>) {
+      try {
+        const pkg = await packageRepo.get(skillId);
+        if (!pkg) {
+          throw new Error(`Skill package not found: ${skillId}`);
+        }
+
+        const validationErrors = validateConfiguration(pkg.configSchema, config);
+        if (validationErrors.length > 0) {
+          set({ packageConfigErrors: validationErrors, error: null });
+          return;
+        }
+
+        const lifecycleState = pkg.configSchema ? 'configured' : pkg.lifecycleState;
+        await packageRepo.put({
+          ...pkg,
+          config,
+          lifecycleState,
+          updatedAt: tsGen(),
+        });
+
+        const packages = await packageRepo.getAll();
+        set({
+          packages,
+          packageConfigErrors: [],
+          error: null,
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ error: msg });
       }
     },
   }));
+}
+
+function validateConfiguration(
+  schema: Record<string, unknown> | null,
+  config: Record<string, unknown>,
+): string[] {
+  if (!schema) {
+    return [];
+  }
+
+  const typedSchema = schema as {
+    type?: string;
+    required?: string[];
+    properties?: Record<string, { type?: string; enum?: unknown[] }>;
+  };
+
+  if (typedSchema.type !== 'object') {
+    return ['Configuration schema must be an object schema'];
+  }
+
+  const errors: string[] = [];
+  const required = typedSchema.required ?? [];
+  const properties = typedSchema.properties ?? {};
+
+  for (const requiredKey of required) {
+    const value = config[requiredKey];
+    if (value === undefined || value === null || value === '') {
+      errors.push(`Missing required field: ${requiredKey}`);
+    }
+  }
+
+  for (const [field, fieldSchema] of Object.entries(properties)) {
+    const value = config[field];
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    if (fieldSchema.type === 'string' && typeof value !== 'string') {
+      errors.push(`Field "${field}" must be a string`);
+    }
+    if (fieldSchema.type === 'number' && typeof value !== 'number') {
+      errors.push(`Field "${field}" must be a number`);
+    }
+    if (fieldSchema.type === 'boolean' && typeof value !== 'boolean') {
+      errors.push(`Field "${field}" must be a boolean`);
+    }
+
+    if (Array.isArray(fieldSchema.enum) && fieldSchema.enum.length > 0 && !fieldSchema.enum.includes(value)) {
+      errors.push(`Field "${field}" must be one of: ${fieldSchema.enum.join(', ')}`);
+    }
+  }
+
+  return errors;
 }
