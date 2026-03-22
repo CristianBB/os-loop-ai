@@ -235,6 +235,7 @@ export type {
 // Scheduler
 export type {
   ScheduleType,
+  MissedRunPolicy,
   ScheduleDefinition,
   ScheduledTask,
   ScheduledRunStatus,

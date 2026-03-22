@@ -1617,6 +1617,59 @@ The voice store and chat store operate independently — voice state transitions
 
 ---
 
+## Browser-Local Scheduler System
+
+The scheduler runs entirely in the browser with no server-side cron. Tasks are persisted locally in IndexedDB.
+
+### Scheduler Behavior
+
+- **Reconciliation loop**: A `setInterval`-based tick (every 15 seconds) queries due tasks from the `scheduledTasks` table and creates `ScheduledRun` records. When the tab is backgrounded, `setInterval` is throttled by the browser; an immediate reconciliation fires on `visibilitychange` back to visible.
+- **Schedule types**: `interval` (fixed ms period), `cron` (5-field expression via `cron-parser`), `once` (one-time execution at a specific datetime).
+- **Missed-run policies**: When a task's `nextRunAt` is in the past (e.g., tab was closed):
+  - `skip` — advance `nextRunAt` to the next future occurrence, create no runs
+  - `replay` — create exactly one run, then advance `nextRunAt`
+  - `catch_up` — create one run per missed period (capped at 50), then advance `nextRunAt`
+- **Retry policy**: Failed runs can be retried with `fixed` or `exponential` backoff, configurable `maxRetries`, `baseDelayMs`, and `maxDelayMs`.
+- **Runtime integration**: Scheduled runs invoke the same `executeRun` engine as chat-triggered runs, using `trigger: 'scheduler'`. Each task gets a dedicated conversation session prefixed with `[Scheduler]`.
+- **Once-type tasks**: Automatically disabled (`enabled: false`) after execution.
+- **Concurrency guard**: Tasks with an existing `running` run are not double-scheduled. The reconciliation loop uses a boolean guard to prevent overlapping ticks.
+
+### Scheduler UI
+
+- **Task list**: Displays all scheduled tasks with name, schedule summary, next run time, missed-run policy badge, and retry policy indicator.
+- **Paused tasks**: Visually distinct with muted opacity and a "Paused" badge.
+- **Create/edit form**: Name, description, schedule type selector (with conditional fields), missed-run policy selector, and optional retry policy with full configuration.
+- **Task detail panel**: Shows selected task with pause/resume, edit, and delete actions.
+- **Run history**: Lists recent runs for a selected task with status badges (pending/running/completed/failed), timestamps, error messages, and retry counts.
+- **Route**: `/scheduler`
+
+### Browser-Local Scheduling Limitations
+
+- `setInterval` is throttled to ~1 tick/minute in background tabs (Chromium). The visibility-change handler compensates.
+- No guaranteed sub-second precision; the reconciliation interval is 15 seconds.
+- Scheduling depends on the tab being open. If the browser is closed, no tasks run until reopened.
+- Missed-run policies handle the gap between intended and actual execution times.
+
+### Scheduler Key Files
+
+| File | Purpose |
+|---|---|
+| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy` |
+| `src/lib/scheduler/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
+| `src/lib/scheduler/scheduler-reconciler.ts` | Reconciliation engine: `reconcile`, `startReconciliationLoop` |
+| `src/lib/scheduler/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
+| `src/lib/scheduler/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/stores/scheduler-store.ts` | Zustand store: task CRUD, toggle enabled, run loading, reconciler lifecycle |
+| `src/stores/scheduler-store-context.ts` | React context for scheduler store |
+| `src/components/scheduler/scheduler-view.tsx` | Top-level scheduler page component |
+| `src/components/scheduler/scheduled-task-list.tsx` | Task list component |
+| `src/components/scheduler/scheduled-task-card.tsx` | Individual task card with policy badges |
+| `src/components/scheduler/scheduled-task-form.tsx` | Create/edit form for scheduled tasks |
+| `src/components/scheduler/scheduled-run-list.tsx` | Run history list for selected task |
+| `src/components/scheduler/scheduled-run-row.tsx` | Individual run row with status badge |
+
+---
+
 ## Project Status
 
 Phase 1 complete: application skeleton, shell layout, tooling, and test foundation.
@@ -1634,4 +1687,5 @@ Phase 12 complete: marketplace model and runtime integration (search/install/upd
 Phase 13 complete: skills and marketplace frontend UI (skill builder with draft editor/manifest/steps/config schema, validation panel, execution panel, import/export, installed skills list, marketplace browser, Zustand skill store with DI, noop marketplace adapter — 210 tests across 22 test files).
 Phase 14 complete: skills and marketplace product surfaces hardening (single-page detail modes for draft/package/marketplace, structured validation issue targeting, marketplace detail/install panel, fork-to-local from package detail, setup/configuration flow with configured transition, lifecycle visibility tightening — 221 skills tests across 23 test files).
 Phase 17 complete: voice interaction system (voice session entity/repository, 8-state machine with exhaustive validation, voice session service, voice-runtime bridge, voice flow orchestrator with STT/TTS capability usage, Zustand voice store, continuous mode — schema v6, 110 tests across 7 test files).
+Phase 19 complete: browser-local scheduler system (scheduled task CRUD, reconciliation engine, missed-run policies catch_up/replay/skip, retry with fixed/exponential backoff, runtime integration via executeRun, scheduler UI with task list/form/run history/policy badges — schema v7, 59 tests across 6 test files).
 Architecture documentation is locked.

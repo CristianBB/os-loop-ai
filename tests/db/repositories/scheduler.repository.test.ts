@@ -29,6 +29,8 @@ describe('DexieScheduledTaskRepository', () => {
     enabled: true,
     lastRunId: null,
     nextRunAt: '2025-01-16T09:00:00.000Z' as IsoDateString,
+    missedRunPolicy: 'skip',
+    retryPolicy: null,
     createdAt: ts,
     updatedAt: ts,
   };

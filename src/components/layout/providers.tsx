@@ -45,6 +45,13 @@ import { createApprovalStore } from '@/stores/approval-store';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
+import {
+  DexieScheduledTaskRepository,
+  DexieScheduledRunRepository,
+} from '@/lib/db/repositories/scheduler.repository';
+import { createSchedulerStore } from '@/stores/scheduler-store';
+import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
+import { createSchedulerRuntimeRunner } from '@/lib/scheduler/scheduler-runtime-runner';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -63,7 +70,7 @@ function RuntimeEventConnector() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, settingsStore, approvalStore, eventBus } = useMemo(() => {
+  const { chatStore, skillStore, settingsStore, approvalStore, schedulerStore, eventBus } = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -157,7 +164,38 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, eventBus: bus };
+    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
+    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
+
+    const schedulerRunner = createSchedulerRuntimeRunner({
+      agentId: DEFAULT_AGENT_ID,
+      eventBus: bus,
+      agentDocumentRepo,
+      runRepo,
+      runStepRepo,
+      sessionRepo,
+      messageRepo,
+      checkpointRepo,
+      memoryRepo,
+      packageRepo,
+      draftRepo,
+      installedSkillRepo,
+      updateRecordRepo,
+      cachedMetaRepo,
+      scheduledRunRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const scheduler = createSchedulerStore({
+      taskRepo: scheduledTaskRepo,
+      runRepo: scheduledRunRepo,
+      executeScheduledRun: schedulerRunner,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, schedulerStore: scheduler, eventBus: bus };
   }, []);
 
   useEffect(() => {
@@ -167,17 +205,24 @@ export function Providers({ children }: { children: React.ReactNode }) {
     skillStore.getState().loadInstalledRecords();
     settingsStore.getState().loadSettings();
     approvalStore.getState().loadPendingApprovals();
-  }, [chatStore, skillStore, settingsStore, approvalStore]);
+    schedulerStore.getState().loadTasks();
+    schedulerStore.getState().startReconciler();
+    return () => {
+      schedulerStore.getState().stopReconciler();
+    };
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore]);
 
   return (
     <ChatStoreContext.Provider value={chatStore}>
       <SkillStoreContext.Provider value={skillStore}>
         <SettingsStoreContext.Provider value={settingsStore}>
           <ApprovalStoreContext.Provider value={approvalStore}>
-            <EventBusContext.Provider value={eventBus}>
-              <RuntimeEventConnector />
-              {children}
-            </EventBusContext.Provider>
+            <SchedulerStoreContext.Provider value={schedulerStore}>
+              <EventBusContext.Provider value={eventBus}>
+                <RuntimeEventConnector />
+                {children}
+              </EventBusContext.Provider>
+            </SchedulerStoreContext.Provider>
           </ApprovalStoreContext.Provider>
         </SettingsStoreContext.Provider>
       </SkillStoreContext.Provider>

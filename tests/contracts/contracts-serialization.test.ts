@@ -543,6 +543,8 @@ describe('Scheduler contract serialization', () => {
       enabled: true,
       lastRunId: null,
       nextRunAt: ts,
+      missedRunPolicy: 'skip',
+      retryPolicy: null,
       createdAt: ts,
       updatedAt: ts,
     };
