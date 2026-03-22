@@ -124,6 +124,7 @@ export async function executeRun(
   recentMessages: ConversationMessage[],
   checkpointSummaries: ConversationCheckpointSummary[],
   retrievedMemories: Array<{ content: string; category: MemoryCategory; score: number }>,
+  initialDecisions?: AgentDecision[],
 ): Promise<RunResult> {
   const {
     runRepo,
@@ -192,22 +193,28 @@ export async function executeRun(
 
   try {
     for (let iteration = 0; iteration < maxIterations; iteration++) {
-      thinkingEmitter.emitThinkingStarted();
+      let decisions: AgentDecision[];
 
-      // Build planner context
-      const context = buildPlannerContext({
-        agentState,
-        recentRawMessages: recentMessages,
-        checkpointSummaries,
-        retrievedMemories,
-        toolSummaries,
-        skillSummaries,
-        activeObjective,
-      });
+      if (iteration === 0 && initialDecisions && initialDecisions.length > 0) {
+        decisions = initialDecisions;
+      } else {
+        thinkingEmitter.emitThinkingStarted();
 
-      // Call LLM
-      const decisions = await llmProvider.generateDecisions(context);
-      thinkingEmitter.emitThinkingCompleted();
+        // Build planner context
+        const context = buildPlannerContext({
+          agentState,
+          recentRawMessages: recentMessages,
+          checkpointSummaries,
+          retrievedMemories,
+          toolSummaries,
+          skillSummaries,
+          activeObjective,
+        });
+
+        // Call LLM
+        decisions = await llmProvider.generateDecisions(context);
+        thinkingEmitter.emitThinkingCompleted();
+      }
 
       // Validate all decisions
       for (const d of decisions) {
@@ -271,6 +278,14 @@ export async function executeRun(
 
           paused = true;
           pauseReason = approvalAction;
+          run.status = 'paused';
+          eventBus.emit({
+            eventId: idGen(),
+            runId,
+            timestamp: tsGen(),
+            type: 'run.paused',
+            payload: { runId, reason: approvalAction },
+          });
           break;
         }
 
@@ -309,6 +324,14 @@ export async function executeRun(
         } else if (decision.type === 'request_approval') {
           paused = true;
           pauseReason = decision.action;
+          run.status = 'paused';
+          eventBus.emit({
+            eventId: idGen(),
+            runId,
+            timestamp: tsGen(),
+            type: 'run.paused',
+            payload: { runId, reason: decision.action },
+          });
           break;
         } else if (
           decision.type === 'tool' ||

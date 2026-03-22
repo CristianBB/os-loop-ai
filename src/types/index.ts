@@ -102,8 +102,13 @@ export type {
   SkillInstallCompletedPayload,
   SkillGenerateStartedPayload,
   SkillGenerateCompletedPayload,
+  RunPausedPayload,
+  RunResumedPayload,
+  ApprovalCreatedPayload,
   ApprovalRequestedPayload,
   ApprovalResolvedPayload,
+  DocumentChangedPayload,
+  DocumentRolledbackPayload,
   AssistantMessageStartedPayload,
   AssistantMessageDeltaPayload,
   AssistantMessageCompletedPayload,
@@ -134,8 +139,13 @@ export type {
   SkillInstallCompletedEvent,
   SkillGenerateStartedEvent,
   SkillGenerateCompletedEvent,
+  RunPausedEvent,
+  RunResumedEvent,
+  ApprovalCreatedEvent,
   ApprovalRequestedEvent,
   ApprovalResolvedEvent,
+  DocumentChangedEvent,
+  DocumentRolledbackEvent,
   AssistantMessageStartedEvent,
   AssistantMessageDeltaEvent,
   AssistantMessageCompletedEvent,
@@ -272,9 +282,16 @@ export type {
 // Approvals
 export type {
   ApprovalResolver,
+  ApprovalStatus,
   ApprovalRequest,
   ApprovalDecisionRecord,
 } from './approvals';
+
+// Change Log
+export type { AgentChangeLog } from './change-log';
+
+// Document Patch
+export type { DocumentPatchRule, PatchValidationResult } from './document-patch';
 
 // Observability
 export type {

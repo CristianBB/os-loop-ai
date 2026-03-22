@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { evaluatePolicy } from '@/lib/runtime/policy-engine';
 import type { PolicyCheckResult } from '@/lib/runtime/policy-engine';
+import type { SkillInstallDecision, ToolDecision, RespondDecision } from '@/types';
 import {
   makePolicySet,
   makeRespondDecision,
@@ -83,5 +84,76 @@ describe('PolicyEngine', () => {
     const result = evaluatePolicy(makePolicySet(), makeRespondDecision(), [customRule]);
     expect(result.allowed).toBe(false);
     expect(result.reason).toBe('Custom block');
+  });
+});
+
+describe('skillInstallRule', () => {
+  it('requires approval when toolApprovalRequirements.skill_install is true', () => {
+    const policySet = makePolicySet({
+      toolApprovalRequirements: { skill_install: true },
+    });
+    const decision: SkillInstallDecision = { type: 'skill_install', marketplaceSkillId: 'mp-1' };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(true);
+    expect(result.allowed).toBe(true);
+  });
+
+  it('allows skill_install when not in toolApprovalRequirements', () => {
+    const policySet = makePolicySet({ toolApprovalRequirements: {} });
+    const decision: SkillInstallDecision = { type: 'skill_install', marketplaceSkillId: 'mp-1' };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(false);
+  });
+});
+
+describe('sensitiveToolRule', () => {
+  it('requires approval when toolId is listed in toolApprovalRequirements', () => {
+    const policySet = makePolicySet({
+      toolApprovalRequirements: { 'dangerous_tool': true },
+    });
+    const decision: ToolDecision = { type: 'tool', toolId: 'dangerous_tool', args: {} };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(true);
+    expect(result.allowed).toBe(true);
+  });
+
+  it('allows tool when toolId is not in toolApprovalRequirements', () => {
+    const policySet = makePolicySet({
+      toolApprovalRequirements: { 'other_tool': true },
+    });
+    const decision: ToolDecision = { type: 'tool', toolId: 'safe_tool', args: {} };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(false);
+  });
+});
+
+describe('sensitiveBindingRule', () => {
+  it('requires approval when toolId requires credential binding', () => {
+    const policySet = makePolicySet({
+      dataSensitivityClassifications: { 'api_caller': 'sensitive' },
+    });
+    const decision: ToolDecision = { type: 'tool', toolId: 'api_caller', args: {} };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(true);
+    expect(result.reason).toContain('sensitive');
+  });
+
+  it('allows tool when not classified as sensitive', () => {
+    const policySet = makePolicySet({
+      dataSensitivityClassifications: {},
+    });
+    const decision: ToolDecision = { type: 'tool', toolId: 'safe_tool', args: {} };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.requiresApproval).toBe(false);
+  });
+});
+
+describe('default fallthrough', () => {
+  it('allows decisions not matching any rule', () => {
+    const policySet = makePolicySet();
+    const decision: RespondDecision = { type: 'respond', content: 'hello' };
+    const result = evaluatePolicy(policySet, decision);
+    expect(result.allowed).toBe(true);
+    expect(result.requiresApproval).toBe(false);
   });
 });

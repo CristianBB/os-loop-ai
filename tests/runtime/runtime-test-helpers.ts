@@ -45,6 +45,12 @@ import type {
   LlmProviderCapabilities,
   LlmTextChunk,
   EmbeddingProvider,
+  ApprovalRequest,
+  ApprovalDecisionRecord,
+  ApprovalStatus,
+  AgentChangeLog,
+  AgentDocument,
+  AgentDocumentType,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
 import type {
@@ -54,6 +60,10 @@ import type {
   ConversationMessageRepository,
   CheckpointSummaryRepository,
   MemoryEntryRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
+  AgentChangeLogRepository,
+  AgentDocumentRepository,
 } from '@/lib/db/repositories/interfaces';
 
 // Re-export from existing helpers
@@ -634,4 +644,111 @@ export function makeSequentialIdGen(): () => UUIDv7 {
 
 export function makeTimestampGen(base = DEFAULT_TS): () => IsoDateString {
   return () => base;
+}
+
+// ─── Stub Approval & ChangeLog Repositories ───
+
+export class StubApprovalRequestRepository implements ApprovalRequestRepository {
+  private store = new Map<string, ApprovalRequest>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: ApprovalRequest) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: ApprovalRequest[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByRunId(runId: UUIDv7) { return [...this.store.values()].filter(r => r.runId === runId); }
+  async getByStatus(status: ApprovalStatus) { return [...this.store.values()].filter(r => r.status === status); }
+  async getPending() { return this.getByStatus('pending'); }
+}
+
+export class StubApprovalDecisionRepository implements ApprovalDecisionRepository {
+  private store = new Map<string, ApprovalDecisionRecord>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: ApprovalDecisionRecord) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: ApprovalDecisionRecord[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByRequestId(requestId: UUIDv7) { return [...this.store.values()].filter(d => d.requestId === requestId); }
+}
+
+export class StubAgentChangeLogRepository implements AgentChangeLogRepository {
+  private store = new Map<string, AgentChangeLog>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: AgentChangeLog) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: AgentChangeLog[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByDocumentId(documentId: UUIDv7) { return [...this.store.values()].filter(c => c.documentId === documentId); }
+  async getByRunId(runId: UUIDv7) { return [...this.store.values()].filter(c => c.runId === runId); }
+  async getByDocumentType(type: AgentDocumentType) { return [...this.store.values()].filter(c => c.documentType === type); }
+  async getLatestByDocumentId(documentId: UUIDv7) {
+    const entries = [...this.store.values()].filter(c => c.documentId === documentId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return entries.length > 0 ? entries[entries.length - 1] : undefined;
+  }
+}
+
+export class StubAgentDocumentRepository implements AgentDocumentRepository {
+  private store = new Map<string, AgentDocument>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: AgentDocument) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: AgentDocument[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByDocumentType(type: AgentDocumentType) { return [...this.store.values()].filter(d => d.documentType === type); }
+}
+
+// ─── Factory Functions ───
+
+export function makeApprovalRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000080' as UUIDv7,
+    runId: '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7,
+    sessionId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7,
+    action: 'self_modify_document: user_model',
+    reason: 'Self-modification requires user approval',
+    options: ['approve', 'deny'],
+    status: 'pending',
+    gatedDecision: { type: 'self_modify_document', documentType: 'user_model', patch: { preferences: { theme: 'dark' } } },
+    requestedAt: DEFAULT_TS,
+    ...overrides,
+  };
+}
+
+export function makeApprovalDecisionRecord(overrides: Partial<ApprovalDecisionRecord> = {}): ApprovalDecisionRecord {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000081' as UUIDv7,
+    requestId: '01942e8f-8e3a-7000-8000-000000000080' as UUIDv7,
+    decision: 'approved',
+    resolvedBy: 'user',
+    resolvedAt: DEFAULT_TS,
+    ...overrides,
+  };
+}
+
+export function makeAgentChangeLog(overrides: Partial<AgentChangeLog> = {}): AgentChangeLog {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000082' as UUIDv7,
+    runId: '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7,
+    documentType: 'user_model',
+    documentId: '01942e8f-8e3a-7000-8000-000000000013' as UUIDv7,
+    initiatedBy: 'agent',
+    previousSnapshot: { preferences: { language: 'en' } },
+    newSnapshot: { preferences: { language: 'en', theme: 'dark' } },
+    patch: { preferences: { theme: 'dark' } },
+    previousVersion: 1,
+    newVersion: 2,
+    createdAt: DEFAULT_TS,
+    ...overrides,
+  };
 }

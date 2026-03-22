@@ -996,6 +996,132 @@ const result = await executeRun(deps, sessionId, 'user_message', objective, mess
 | `src/lib/runtime/policy-engine.ts` | Policy evaluation with extensible rule chain |
 | `src/lib/runtime/thinking-summary-emitter.ts` | Safe thinking event emission with sensitive content filtering |
 | `src/lib/events/runtime-event-bus.ts` | Typed pub/sub event bus with optional persistence |
+| `src/lib/runtime/self-modification-service.ts` | Agent self-modify document execution with audit |
+| `src/lib/runtime/document-patch-validator.ts` | Validates allowed/forbidden document fields per type |
+| `src/lib/runtime/approval-workflow-service.ts` | Creates and resolves approval requests |
+| `src/lib/runtime/rollback-service.ts` | Restores previous document state from change log |
+| `src/lib/runtime/run-resume-service.ts` | Resumes paused runs after approval resolution |
+
+---
+
+## Self-Modification Rules
+
+The agent can modify its own persistent documents (identity, user model, settings, etc.) through `self_modify_document` decisions. All self-modifications go through a validation and approval pipeline.
+
+### Document Patch Validation
+
+Each document type has explicit field-level access rules for agent-initiated patches:
+
+| Document Type | Agent-Allowed Fields | Forbidden Fields |
+|---|---|---|
+| `agent_profile` | `name`, `bio`, `avatarUrl`, `displayPreferences` | — |
+| `agent_settings` | `temperature`, `model`, `defaultProvider`, `maxTokens`, `preferredLanguage`, `uiPreferences`, `compactionThresholds`, `memoryRetrievalLimits`, `defaultModelPerProvider`, `marketplacePreferences`, `voiceSettings` | `syncPreferences` |
+| `user_model` | All fields (wildcard) | — |
+| `identity_definition` | `traits`, `roleDefinition` | `behavioralAnchors` |
+| `soul_definition` | `principles`, `values`, `toneGuidelines`, `personalityConstraints` | `ethicalBoundaries` |
+| `policy_set` | None (fully locked) | All fields |
+| `boot_definition` | None (fully locked) | All fields |
+| `bootstrap_definition` | None (fully locked) | All fields |
+
+User-initiated patches bypass all validation rules.
+
+### Self-Modification Flow
+
+```
+Agent Decision: self_modify_document
+        │
+        ▼
+  Policy Engine → requiresApproval: true
+        │
+        ▼
+  Create ApprovalRequest (status: pending)
+        │
+        ▼
+  Pause Run (status: paused)
+        │
+        ▼
+  User resolves in Approval Center
+        │
+  ┌─────┴─────┐
+  │ Approved   │ Denied / Cancelled
+  │            │
+  ▼            ▼
+  Validate     Skip action,
+  Patch        complete/fail run
+  │
+  ▼
+  Apply Patch → Bump version
+  │
+  ▼
+  Persist AgentChangeLog
+  │
+  ▼
+  Emit document.changed event
+  │
+  ▼
+  Resume Run
+```
+
+---
+
+## Approval Workflow
+
+The approval system gates sensitive runtime decisions behind user review before execution.
+
+### Approval-Gated Action Categories
+
+| Category | Trigger |
+|---|---|
+| `self_modify_document` | All agent-initiated document modifications |
+| `memory_write` (user category) | Writing to user memory |
+| `skill_install` | When `policySet.toolApprovalRequirements.skill_install` is true |
+| Sensitive tool execution | When `toolId` is in `policySet.toolApprovalRequirements` |
+| Sensitive binding usage | When `toolId` is classified as `'sensitive'` in `policySet.dataSensitivityClassifications` |
+
+### Approval Lifecycle
+
+1. **Runtime detects approval-gated decision** — the policy engine returns `requiresApproval: true`
+2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated decision
+3. **Run paused** — status changes to `'paused'`, `run.paused` event emitted
+4. **User resolves** — approve, deny, or cancel via Approval Center
+5. **ApprovalDecisionRecord persisted** — records who resolved and how
+6. **Run resumes** — `run.resumed` event emitted:
+   - **Approved**: gated decision executes, run continues
+   - **Denied**: gated decision skipped, run completes gracefully
+   - **Cancelled**: run fails with cancellation error
+
+### Paused/Resumed Run Behavior
+
+- Paused runs have `status: 'paused'` in the `agentRuns` table
+- The `RunResumeService` handles run state transitions after approval
+- Approved decisions re-enter the runtime loop via `initialDecisions` parameter on `executeRun`
+- All approval events (`approval.created`, `approval.requested`, `approval.resolved`, `run.paused`, `run.resumed`) are broadcast via the `RuntimeEventBus`
+
+---
+
+## Approval Center
+
+The Approval Center is a dedicated UI at `/approvals` for reviewing and acting on pending approval requests.
+
+### Features
+
+- **Pending approvals list** — prominent section showing unresolved requests
+- **Resolved approvals** — collapsible section with historical decisions
+- **Detail panel** — click any approval to see full details including the gated decision JSON
+- **Action buttons** — Approve, Deny, or Cancel pending requests
+- **Status badges** — color-coded: amber (pending), green (approved), red (denied), gray (cancelled)
+- **Sidebar badge** — shows pending approval count in the navigation sidebar
+
+### Change Log & Rollback
+
+Every agent document modification is recorded in the `agentChangeLogs` table with:
+- Previous and new document snapshots
+- The patch applied
+- Version numbers (before/after)
+- Who initiated (`agent` or `user`)
+- Associated run ID
+
+The `RollbackService` can restore any document to its previous state using the latest change log entry, creating its own audit entry for the rollback.
 
 ---
 

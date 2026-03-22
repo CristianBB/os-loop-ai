@@ -99,6 +99,7 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.install.completed': return `install-done:${e.payload.version}`;
     case 'skill.generate.started': return `gen-start:${e.payload.description}`;
     case 'skill.generate.completed': return `gen-done:${e.payload.skillName}`;
+    case 'approval.created': return `approval-created:${e.payload.requestId}`;
     case 'approval.requested': return `approval:${e.payload.action}`;
     case 'approval.resolved': return `resolved:${e.payload.decision}`;
     case 'assistant.message.started': return `msg-start:${e.payload.messageId}`;
@@ -106,6 +107,10 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'assistant.message.completed': return `msg-done:${e.payload.finalContent}`;
     case 'memory.persisted': return `memory:${e.payload.memoryId}`;
     case 'conversation.compacted': return `compacted:${e.payload.checkpointId}`;
+    case 'document.changed': return `doc-changed:${e.payload.documentId}`;
+    case 'document.rolledback': return `doc-rolled:${e.payload.documentId}`;
+    case 'run.paused': return `paused:${e.payload.reason}`;
+    case 'run.resumed': return `resumed:${e.payload.approvalRequestId}`;
     case 'voice.state.changed': return `voice:${e.payload.state}`;
   }
 }

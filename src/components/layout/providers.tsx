@@ -31,12 +31,18 @@ import {
   DexieSecretRecordRepository,
   DexieCredentialBindingRepository,
 } from '@/lib/db/repositories/vault.repository';
+import {
+  DexieApprovalRequestRepository,
+  DexieApprovalDecisionRepository,
+} from '@/lib/db/repositories/approval.repository';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { createSettingsStore } from '@/stores/settings-store';
 import { SettingsStoreContext } from '@/stores/settings-store-context';
+import { createApprovalStore } from '@/stores/approval-store';
+import { ApprovalStoreContext } from '@/stores/approval-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import type { UUIDv7, IsoDateString } from '@/types';
@@ -57,7 +63,7 @@ function RuntimeEventConnector() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, settingsStore, eventBus } = useMemo(() => {
+  const { chatStore, skillStore, settingsStore, approvalStore, eventBus } = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -139,7 +145,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, settingsStore: settings, eventBus: bus };
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const approvalDecisionRepo = new DexieApprovalDecisionRepository(db.approvalDecisions);
+
+    const approval = createApprovalStore({
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      runRepo,
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, eventBus: bus };
   }, []);
 
   useEffect(() => {
@@ -148,16 +166,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
     skillStore.getState().loadPackages();
     skillStore.getState().loadInstalledRecords();
     settingsStore.getState().loadSettings();
-  }, [chatStore, skillStore, settingsStore]);
+    approvalStore.getState().loadPendingApprovals();
+  }, [chatStore, skillStore, settingsStore, approvalStore]);
 
   return (
     <ChatStoreContext.Provider value={chatStore}>
       <SkillStoreContext.Provider value={skillStore}>
         <SettingsStoreContext.Provider value={settingsStore}>
-          <EventBusContext.Provider value={eventBus}>
-            <RuntimeEventConnector />
-            {children}
-          </EventBusContext.Provider>
+          <ApprovalStoreContext.Provider value={approvalStore}>
+            <EventBusContext.Provider value={eventBus}>
+              <RuntimeEventConnector />
+              {children}
+            </EventBusContext.Provider>
+          </ApprovalStoreContext.Provider>
         </SettingsStoreContext.Provider>
       </SkillStoreContext.Provider>
     </ChatStoreContext.Provider>

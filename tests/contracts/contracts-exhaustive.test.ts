@@ -105,6 +105,9 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.install.completed': return 'skill.install.completed';
     case 'skill.generate.started': return 'skill.generate.started';
     case 'skill.generate.completed': return 'skill.generate.completed';
+    case 'run.paused': return 'run.paused';
+    case 'run.resumed': return 'run.resumed';
+    case 'approval.created': return 'approval.created';
     case 'approval.requested': return 'approval.requested';
     case 'approval.resolved': return 'approval.resolved';
     case 'assistant.message.started': return 'assistant.message.started';
@@ -112,6 +115,8 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'assistant.message.completed': return 'assistant.message.completed';
     case 'memory.persisted': return 'memory.persisted';
     case 'conversation.compacted': return 'conversation.compacted';
+    case 'document.changed': return 'document.changed';
+    case 'document.rolledback': return 'document.rolledback';
     case 'voice.state.changed': return 'voice.state.changed';
     default: return assertNever(e);
   }

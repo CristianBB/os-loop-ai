@@ -607,7 +607,7 @@ describe('Vault contract serialization', () => {
 
 describe('Approval contract serialization', () => {
   it('ApprovalRequest round-trips', () => {
-    const req: ApprovalRequest = { id, runId: id2, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], requestedAt: ts };
+    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'pending', gatedDecision: null, requestedAt: ts };
     expect(roundTrip(req).options).toEqual(['approve', 'deny']);
   });
 

@@ -7,7 +7,7 @@ import type {
 } from './conversation';
 
 export type RunTrigger = 'user_message' | 'system' | 'scheduler' | 'approval_response';
-export type RunStatus = 'running' | 'completed' | 'failed';
+export type RunStatus = 'running' | 'paused' | 'completed' | 'failed';
 
 export interface AgentRun {
   readonly id: UUIDv7;

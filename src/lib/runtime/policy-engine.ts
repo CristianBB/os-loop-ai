@@ -36,7 +36,55 @@ const userMemoryRule: PolicyRule = {
   },
 };
 
-const BUILT_IN_RULES: PolicyRule[] = [selfModifyRule, userMemoryRule];
+const skillInstallRule: PolicyRule = {
+  evaluate(policySet, decision) {
+    if (decision.type === 'skill_install' && policySet?.toolApprovalRequirements?.skill_install) {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: 'Skill installation requires approval per policy',
+      };
+    }
+    return null;
+  },
+};
+
+const sensitiveToolRule: PolicyRule = {
+  evaluate(policySet, decision) {
+    if (decision.type === 'tool' && policySet?.toolApprovalRequirements?.[decision.toolId]) {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: `Tool ${decision.toolId} requires approval per policy`,
+      };
+    }
+    return null;
+  },
+};
+
+const sensitiveBindingRule: PolicyRule = {
+  evaluate(policySet, decision) {
+    if (
+      decision.type === 'tool' &&
+      policySet?.dataSensitivityClassifications?.[decision.toolId] === 'sensitive'
+    ) {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: `Tool ${decision.toolId} uses sensitive credential binding`,
+      };
+    }
+    return null;
+  },
+};
+
+const BUILT_IN_RULES: PolicyRule[] = [
+  selfModifyRule,
+  userMemoryRule,
+  skillInstallRule,
+  sensitiveToolRule,
+  sensitiveBindingRule,
+];
 
 const DEFAULT_ALLOW: PolicyCheckResult = {
   allowed: true,

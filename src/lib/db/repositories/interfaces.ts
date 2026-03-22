@@ -3,6 +3,8 @@ import type {
   IsoDateString,
   AgentDocument,
   AgentDocumentType,
+  AgentChangeLog,
+  ApprovalStatus,
   ConversationSession,
   ConversationStatus,
   ConversationMessage,
@@ -119,6 +121,8 @@ export interface CredentialBindingRepository extends Repository<CredentialBindin
 
 export interface ApprovalRequestRepository extends Repository<ApprovalRequest> {
   getByRunId(runId: UUIDv7): Promise<ApprovalRequest[]>;
+  getByStatus(status: ApprovalStatus): Promise<ApprovalRequest[]>;
+  getPending(): Promise<ApprovalRequest[]>;
 }
 
 export interface ApprovalDecisionRepository extends Repository<ApprovalDecisionRecord> {
@@ -145,4 +149,11 @@ export interface DeviceRecordRepository extends Repository<DeviceRecord> {}
 export interface VoiceSessionRepository extends Repository<VoiceSession> {
   getByConversationSessionId(sessionId: UUIDv7): Promise<VoiceSession[]>;
   getByStatus(status: VoiceSessionState): Promise<VoiceSession[]>;
+}
+
+export interface AgentChangeLogRepository extends Repository<AgentChangeLog> {
+  getByDocumentId(documentId: UUIDv7): Promise<AgentChangeLog[]>;
+  getByRunId(runId: UUIDv7): Promise<AgentChangeLog[]>;
+  getByDocumentType(type: AgentDocumentType): Promise<AgentChangeLog[]>;
+  getLatestByDocumentId(documentId: UUIDv7): Promise<AgentChangeLog | undefined>;
 }

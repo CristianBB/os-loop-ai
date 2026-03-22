@@ -267,7 +267,7 @@ describe('AgentRuntimeEngine', () => {
 
     expect(result.paused).toBe(true);
     expect(result.pauseReason).toContain('delete data');
-    expect(result.run.status).toBe('running'); // NOT completed
+    expect(result.run.status).toBe('paused'); // NOT completed
     const approvalEvents = events.filter((e) => e.type === 'approval.requested');
     expect(approvalEvents).toHaveLength(1);
     // finalize_run should NOT have been executed
@@ -355,5 +355,52 @@ describe('AgentRuntimeEngine', () => {
     expect(llmProvider.capturedContexts.length).toBe(2);
     // Should have 2 steps: tool + finalize
     expect(result.steps).toHaveLength(2);
+  });
+
+  describe('approval pausing', () => {
+    it('sets run status to paused when approval is required', async () => {
+      // self_modify_document requires approval per policy engine
+      const batches = [[makeSelfModifyDocumentDecision(), makeFinalizeRunDecision()]];
+      const { deps } = makeDeps(batches);
+
+      const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
+
+      expect(result.paused).toBe(true);
+      expect(result.run.status).toBe('paused');
+    });
+
+    it('emits run.paused event when pausing', async () => {
+      const batches = [[makeSelfModifyDocumentDecision(), makeFinalizeRunDecision()]];
+      const { deps, events } = makeDeps(batches);
+
+      const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
+
+      expect(result.paused).toBe(true);
+      const pausedEvents = events.filter((e) => e.type === 'run.paused');
+      expect(pausedEvents).toHaveLength(1);
+      expect(pausedEvents[0].payload).toEqual({
+        runId: result.run.id,
+        reason: expect.stringContaining('self_modify_document'),
+      });
+    });
+  });
+
+  describe('initialDecisions parameter', () => {
+    it('executes initial decisions without calling LLM in first iteration', async () => {
+      // Pass initialDecisions with a respond + finalize_run
+      const initial: AgentDecision[] = [makeRespondDecision('From initial'), makeFinalizeRunDecision()];
+      // Provide empty batches - LLM should never be called
+      const { deps, llmProvider } = makeDeps([]);
+
+      const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], [], initial);
+
+      // The LLM was never called
+      expect(llmProvider.capturedContexts).toHaveLength(0);
+      // The decisions were executed
+      expect(result.run.status).toBe('completed');
+      expect(result.steps).toHaveLength(2);
+      expect(result.steps[0].decision.type).toBe('respond');
+      expect(result.steps[1].decision.type).toBe('finalize_run');
+    });
   });
 });

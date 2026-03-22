@@ -24,9 +24,12 @@ describe('DexieApprovalRequestRepository', () => {
   const request: ApprovalRequest = {
     id: makeId(1),
     runId: makeId(10),
+    sessionId: makeId(11),
     action: 'delete-file',
     reason: 'Cleaning up',
     options: ['approve', 'deny'],
+    status: 'pending',
+    gatedDecision: null,
     requestedAt: ts,
   };
 

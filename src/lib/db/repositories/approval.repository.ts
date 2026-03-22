@@ -1,4 +1,4 @@
-import type { UUIDv7, ApprovalRequest, ApprovalDecisionRecord } from '@/types';
+import type { UUIDv7, ApprovalRequest, ApprovalDecisionRecord, ApprovalStatus } from '@/types';
 import { DexieRepository } from './base.repository';
 import type { ApprovalRequestRepository, ApprovalDecisionRepository } from './interfaces';
 
@@ -8,6 +8,14 @@ export class DexieApprovalRequestRepository
 {
   async getByRunId(runId: UUIDv7): Promise<ApprovalRequest[]> {
     return this.table.where('runId').equals(runId).toArray();
+  }
+
+  async getByStatus(status: ApprovalStatus): Promise<ApprovalRequest[]> {
+    return this.table.where('status').equals(status).toArray();
+  }
+
+  async getPending(): Promise<ApprovalRequest[]> {
+    return this.getByStatus('pending');
   }
 }
 

@@ -8,6 +8,8 @@ export type RuntimeEventType =
   | 'run.status'
   | 'run.completed'
   | 'run.failed'
+  | 'run.paused'
+  | 'run.resumed'
   | 'thinking.started'
   | 'thinking.updated'
   | 'thinking.completed'
@@ -25,6 +27,7 @@ export type RuntimeEventType =
   | 'skill.install.completed'
   | 'skill.generate.started'
   | 'skill.generate.completed'
+  | 'approval.created'
   | 'approval.requested'
   | 'approval.resolved'
   | 'assistant.message.started'
@@ -32,6 +35,8 @@ export type RuntimeEventType =
   | 'assistant.message.completed'
   | 'memory.persisted'
   | 'conversation.compacted'
+  | 'document.changed'
+  | 'document.rolledback'
   | 'voice.state.changed';
 
 // --- Payload interfaces for each event type ---
@@ -186,6 +191,36 @@ export interface VoiceStateChangedPayload {
   metadata: Record<string, unknown> | null;
 }
 
+export interface RunPausedPayload {
+  runId: string;
+  reason: string;
+}
+
+export interface RunResumedPayload {
+  runId: string;
+  approvalRequestId: string;
+}
+
+export interface ApprovalCreatedPayload {
+  requestId: string;
+  runId: string;
+  action: string;
+  reason: string;
+}
+
+export interface DocumentChangedPayload {
+  changeLogId: string;
+  documentType: string;
+  documentId: string;
+  initiatedBy: 'agent' | 'user';
+}
+
+export interface DocumentRolledbackPayload {
+  changeLogId: string;
+  documentType: string;
+  documentId: string;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -193,6 +228,8 @@ export interface RuntimeEventPayloadMap {
   'run.status': RunStatusPayload;
   'run.completed': RunCompletedPayload;
   'run.failed': RunFailedPayload;
+  'run.paused': RunPausedPayload;
+  'run.resumed': RunResumedPayload;
   'thinking.started': ThinkingStartedPayload;
   'thinking.updated': ThinkingUpdatedPayload;
   'thinking.completed': ThinkingCompletedPayload;
@@ -210,6 +247,7 @@ export interface RuntimeEventPayloadMap {
   'skill.install.completed': SkillInstallCompletedPayload;
   'skill.generate.started': SkillGenerateStartedPayload;
   'skill.generate.completed': SkillGenerateCompletedPayload;
+  'approval.created': ApprovalCreatedPayload;
   'approval.requested': ApprovalRequestedPayload;
   'approval.resolved': ApprovalResolvedPayload;
   'assistant.message.started': AssistantMessageStartedPayload;
@@ -217,6 +255,8 @@ export interface RuntimeEventPayloadMap {
   'assistant.message.completed': AssistantMessageCompletedPayload;
   'memory.persisted': MemoryPersistedPayload;
   'conversation.compacted': ConversationCompactedPayload;
+  'document.changed': DocumentChangedPayload;
+  'document.rolledback': DocumentRolledbackPayload;
   'voice.state.changed': VoiceStateChangedPayload;
 }
 
@@ -242,6 +282,8 @@ export type RunCreatedEvent = RuntimeEventOf<'run.created'>;
 export type RunStatusEvent = RuntimeEventOf<'run.status'>;
 export type RunCompletedEvent = RuntimeEventOf<'run.completed'>;
 export type RunFailedEvent = RuntimeEventOf<'run.failed'>;
+export type RunPausedEvent = RuntimeEventOf<'run.paused'>;
+export type RunResumedEvent = RuntimeEventOf<'run.resumed'>;
 export type ThinkingStartedEvent = RuntimeEventOf<'thinking.started'>;
 export type ThinkingUpdatedEvent = RuntimeEventOf<'thinking.updated'>;
 export type ThinkingCompletedEvent = RuntimeEventOf<'thinking.completed'>;
@@ -259,6 +301,7 @@ export type SkillInstallStartedEvent = RuntimeEventOf<'skill.install.started'>;
 export type SkillInstallCompletedEvent = RuntimeEventOf<'skill.install.completed'>;
 export type SkillGenerateStartedEvent = RuntimeEventOf<'skill.generate.started'>;
 export type SkillGenerateCompletedEvent = RuntimeEventOf<'skill.generate.completed'>;
+export type ApprovalCreatedEvent = RuntimeEventOf<'approval.created'>;
 export type ApprovalRequestedEvent = RuntimeEventOf<'approval.requested'>;
 export type ApprovalResolvedEvent = RuntimeEventOf<'approval.resolved'>;
 export type AssistantMessageStartedEvent = RuntimeEventOf<'assistant.message.started'>;
@@ -266,4 +309,6 @@ export type AssistantMessageDeltaEvent = RuntimeEventOf<'assistant.message.delta
 export type AssistantMessageCompletedEvent = RuntimeEventOf<'assistant.message.completed'>;
 export type MemoryPersistedEvent = RuntimeEventOf<'memory.persisted'>;
 export type ConversationCompactedEvent = RuntimeEventOf<'conversation.compacted'>;
+export type DocumentChangedEvent = RuntimeEventOf<'document.changed'>;
+export type DocumentRolledbackEvent = RuntimeEventOf<'document.rolledback'>;
 export type VoiceStateChangedEvent = RuntimeEventOf<'voice.state.changed'>;
