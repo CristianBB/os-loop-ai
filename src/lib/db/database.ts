@@ -23,6 +23,7 @@ import type {
   DeviceRecord,
   VoiceSession,
   AgentChangeLog,
+  SyncChangeRecord,
 } from '@/types';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
@@ -51,6 +52,7 @@ export class AppDatabase extends Dexie {
   deviceRecords!: Table<DeviceRecord, string>;
   voiceSessions!: Table<VoiceSession, string>;
   agentChangeLogs!: Table<AgentChangeLog, string>;
+  syncChangeRecords!: Table<SyncChangeRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

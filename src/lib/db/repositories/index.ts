@@ -22,6 +22,7 @@ export type {
   ScheduledRunRepository,
   SyncOperationRepository,
   DeviceRecordRepository,
+  SyncChangeRecordRepository,
 } from './interfaces';
 
 // Base
@@ -55,4 +56,8 @@ export {
   DexieScheduledTaskRepository,
   DexieScheduledRunRepository,
 } from './scheduler.repository';
-export { DexieSyncOperationRepository, DexieDeviceRecordRepository } from './sync.repository';
+export {
+  DexieSyncOperationRepository,
+  DexieDeviceRecordRepository,
+  DexieSyncChangeRecordRepository,
+} from './sync.repository';

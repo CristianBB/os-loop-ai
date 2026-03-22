@@ -1,4 +1,4 @@
-import type { AgentSettings } from '@/types';
+import type { AgentSettings, SyncPreferences } from '@/types';
 import { MODEL_CATALOG, type ProviderVendor } from '@/lib/providers/provider-config';
 
 export interface ValidationResult {
@@ -99,6 +99,25 @@ export function validateBaseUrl(url: string): ValidationResult {
   }
 }
 
+const VALID_SECRET_SYNC_POLICIES = new Set(['never', 'encrypted_only']);
+const MIN_SYNC_INTERVAL_MS = 30_000;
+
+export function validateSyncPreferences(prefs: SyncPreferences): ValidationResult {
+  const errors: string[] = [];
+
+  if (!VALID_SECRET_SYNC_POLICIES.has(prefs.secretSyncPolicy)) {
+    errors.push(
+      `Invalid secretSyncPolicy: "${prefs.secretSyncPolicy}". Must be one of: never, encrypted_only`,
+    );
+  }
+
+  if (typeof prefs.syncIntervalMs !== 'number' || prefs.syncIntervalMs < MIN_SYNC_INTERVAL_MS) {
+    errors.push(`syncIntervalMs must be at least ${MIN_SYNC_INTERVAL_MS}`);
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
 export function validateSettings(settings: Partial<AgentSettings>): ValidationResult {
   const errors: string[] = [];
 
@@ -114,6 +133,11 @@ export function validateSettings(settings: Partial<AgentSettings>): ValidationRe
 
   if (settings.memoryRetrievalLimits !== undefined) {
     const r = validateMemoryRetrievalLimits(settings.memoryRetrievalLimits);
+    errors.push(...r.errors);
+  }
+
+  if (settings.syncPreferences !== undefined) {
+    const r = validateSyncPreferences(settings.syncPreferences);
     errors.push(...r.errors);
   }
 

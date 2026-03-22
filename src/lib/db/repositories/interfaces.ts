@@ -31,6 +31,7 @@ import type {
   ScheduledRunStatus,
   SyncOperation,
   SyncStatus,
+  SyncChangeRecord,
   DeviceRecord,
   VoiceSession,
   VoiceSessionState,
@@ -145,6 +146,13 @@ export interface SyncOperationRepository extends Repository<SyncOperation> {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface DeviceRecordRepository extends Repository<DeviceRecord> {}
+
+export interface SyncChangeRecordRepository extends Repository<SyncChangeRecord> {
+  getUnsynced(): Promise<SyncChangeRecord[]>;
+  getByEntityId(entityId: UUIDv7): Promise<SyncChangeRecord[]>;
+  markSynced(ids: UUIDv7[]): Promise<void>;
+  getSinceVersion(version: number): Promise<SyncChangeRecord[]>;
+}
 
 export interface VoiceSessionRepository extends Repository<VoiceSession> {
   getByConversationSessionId(sessionId: UUIDv7): Promise<VoiceSession[]>;

@@ -39,6 +39,9 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
     },
     syncPreferences: {
       enabled: false,
+      secretSyncPolicy: 'never',
+      syncIntervalMs: 300_000,
+      deviceName: null,
     },
     marketplacePreferences: {
       autoUpdateInstalled: true,

@@ -1,4 +1,5 @@
 import type { IsoDateString, UUIDv7, Timestamped, Versioned } from './common';
+import type { SyncPreferences } from './sync';
 
 export type AgentDocumentType =
   | 'agent_profile'
@@ -78,9 +79,7 @@ export interface AgentSettings extends Timestamped, Versioned {
     theme: 'light' | 'dark' | 'system';
     compactMode: boolean;
   };
-  syncPreferences: {
-    enabled: boolean;
-  };
+  syncPreferences: SyncPreferences;
   marketplacePreferences: {
     autoUpdateInstalled: boolean;
     allowPrerelease: boolean;

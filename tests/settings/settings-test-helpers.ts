@@ -54,6 +54,9 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
     },
     syncPreferences: {
       enabled: false,
+      secretSyncPolicy: 'never',
+      syncIntervalMs: 300_000,
+      deviceName: null,
     },
     marketplacePreferences: {
       autoUpdateInstalled: true,

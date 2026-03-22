@@ -249,10 +249,21 @@ export type {
   SyncDirection,
   SyncStatus,
   MergeStrategy,
+  SyncEntityType,
+  SecretSyncPolicy,
+  SyncChangeType,
   SyncOperation,
   DeviceRecord,
   StateSnapshot,
   EntityMergePolicy,
+  SyncChangeRecord,
+  SyncPreferences,
+  SyncPullRequest,
+  SyncPullResponse,
+  SyncPushRequest,
+  SyncPushResponse,
+  SyncRemoteRecord,
+  SyncConflict,
 } from './sync';
 
 // Providers

@@ -165,7 +165,7 @@ describe('Agent document serialization', () => {
       preferredLanguage: 'en',
       memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
       uiPreferences: { theme: 'system', compactMode: false },
-      syncPreferences: { enabled: false },
+      syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
       marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
       version: 1,
       createdAt: ts,

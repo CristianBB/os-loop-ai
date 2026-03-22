@@ -789,7 +789,7 @@ The settings system provides user-facing configuration for the agent, LLM provid
 | `compactionThresholds` | `object` | `{ maxTurns: 50, maxTokenBudget: 8000, preserveRecentTurns: 10 }` | Conversation compaction triggers |
 | `memoryRetrievalLimits` | `object` | `{ maxResults: 10, minRelevanceScore: 0.5 }` | Memory search constraints |
 | `uiPreferences` | `object` | `{ theme: 'system', compactMode: false }` | UI display preferences |
-| `syncPreferences` | `object` | `{ enabled: false }` | Sync on/off (local-only default) |
+| `syncPreferences` | `SyncPreferences` | `{ enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null }` | Sync preferences (local-only default) |
 | `marketplacePreferences` | `object` | `{ autoUpdateInstalled: true, allowPrerelease: false }` | Marketplace behavior flags |
 
 ### Provider Setup Flow
@@ -1728,6 +1728,92 @@ Key files:
 
 ---
 
+## Optional Sync System
+
+### Sync Modes
+
+| Mode | Description |
+|------|-------------|
+| **Local-only** (default) | All data stays in browser IndexedDB. No network requests, no account required. Full product functionality. |
+| **Account-linked sync** | Enabled when user creates an account and explicitly toggles sync on. Data syncs between devices via Next.js API routes backed by Supabase. |
+
+### Account-Linked Sync Behavior
+
+1. User signs in via NextAuth.js (Google or GitHub OAuth)
+2. User enables sync in Settings > Sync Preferences
+3. A device record is registered locally and remotely
+4. Sync cycle runs: **pull** remote changes → **merge** using last-write-wins → **push** local changes
+5. Sync triggers: manual, on app launch, or periodic (default every 5 minutes)
+6. Tombstone-based soft deletes propagate across devices
+
+### Sync Entity Types
+
+| Entity | Synced? | Notes |
+|--------|---------|-------|
+| Conversations | Yes | Session metadata and messages |
+| Memories | Yes | Excludes `sensitivity: 'restricted'` entries |
+| Agent documents | Yes | All 8 document types |
+| Skill metadata | Yes | Manifests and config; marketplace code re-fetched |
+| Settings | Yes | AgentSettings document |
+| Vault secrets | **Never** | Device-local only |
+| Vault bindings | **Never** | Device-local only |
+
+### Next.js API Route Role
+
+All remote interactions go through Next.js API routes (`src/app/api/`). The browser client never connects directly to Supabase.
+
+| Route | Responsibility |
+|-------|---------------|
+| `api/auth/[...nextauth]` | OAuth authentication (Google, GitHub) via NextAuth.js |
+| `api/sync` | Bidirectional sync: pull and push operations |
+| `api/sync/snapshot` | Store/retrieve state snapshots for recovery |
+| `api/account` | User profile and account deletion |
+| `api/account/devices` | Device registration, heartbeat, and removal |
+
+### Supabase Role
+
+Supabase provides server-side infrastructure for optional remote features:
+- **PostgreSQL** — storage for synced data, devices, snapshots
+- **Authentication** — OAuth integration (delegated through NextAuth.js)
+- **Storage** — asset storage for marketplace packages (future)
+
+Supabase is never initialized in local-only mode. No Supabase environment variables are required in the browser bundle.
+
+### Secret Sync Policy
+
+| Policy | Behavior |
+|--------|----------|
+| `never` (default) | Vault secrets and bindings are never included in sync. This is the safest mode. |
+| `encrypted_only` | The encrypted `ArrayBuffer` blob syncs between devices. The vault encryption model is preserved — devices without the passphrase cannot decrypt. |
+
+**Security guarantees:**
+- Plaintext secret sync is **never** allowed regardless of policy
+- The `SyncEntityType` union excludes vault tables at the type level
+- `validateSyncPayload()` runtime-strips any vault entity types before push
+- `assertNoPlaintextSecrets()` scans payloads as a final safety net
+- Devices unable to decrypt encrypted secrets fail safely with a clear error
+- Local-only bindings and secrets remain local even when normal sync is enabled
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/types/sync.ts` | All sync types (SyncOperation, DeviceRecord, StateSnapshot, SyncChangeRecord, etc.) |
+| `src/lib/sync/sync-engine.ts` | Orchestrator: pull→merge→push cycle, enable/disable sync |
+| `src/lib/sync/sync-adapter.ts` | SyncRemoteAdapter interface, HttpSyncRemoteAdapter, NullSyncRemoteAdapter |
+| `src/lib/sync/change-tracking-service.ts` | Record and query local entity changes |
+| `src/lib/sync/entity-merge-policy-service.ts` | Per-entity merge strategies and conflict resolution |
+| `src/lib/sync/secret-sync-policy-service.ts` | Vault sync guards (3-layer protection) |
+| `src/lib/sync/sync-queue-service.ts` | Sync operation lifecycle (pending→running→completed/failed) |
+| `src/lib/sync/device-registration-service.ts` | Device registration and heartbeat |
+| `src/lib/sync/state-snapshot-service.ts` | Local state snapshots and comparison |
+| `src/app/api/sync/route.ts` | Sync push/pull API endpoint |
+| `src/app/api/account/devices/route.ts` | Device coordination endpoint |
+| `src/app/api/_lib/supabase-client.ts` | Server-only Supabase client initialization |
+| `src/app/api/_lib/auth-guard.ts` | Session validation for API routes |
+
+---
+
 ## Project Status
 
 Phase 1 complete: application skeleton, shell layout, tooling, and test foundation.
@@ -1747,4 +1833,5 @@ Phase 14 complete: skills and marketplace product surfaces hardening (single-pag
 Phase 17 complete: voice interaction system (voice session entity/repository, 8-state machine with exhaustive validation, voice session service, voice-runtime bridge, voice flow orchestrator with STT/TTS capability usage, Zustand voice store, continuous mode — schema v6, 110 tests across 7 test files).
 Phase 19 complete: browser-local scheduler system (scheduled task CRUD, reconciliation engine, missed-run policies catch_up/replay/skip, retry with fixed/exponential backoff, runtime integration via executeRun, scheduler UI with task list/form/run history/policy badges — schema v7, 59 tests across 6 test files).
 Phase 20 complete: observability, run history, execution viewer & replay system (observability service, replay builder, observability store, run history list, run detail view, step detail view, activity timeline, replay viewer with controls, history page — 38 tests across 6 test files).
+Phase 21 complete: optional sync system (SyncRemoteAdapter interface, change tracking, entity merge policies with last-write-wins + tombstones, secret sync policies with 3-layer protection, sync queue with state machine, device registration, state snapshots, sync engine orchestrator, HttpSyncRemoteAdapter + NullSyncRemoteAdapter, NextAuth.js OAuth, Next.js API routes for sync/account/devices, Supabase server-side integration, expanded SyncPreferences with validation — schema v8, 76 tests across 11 test files).
 Architecture documentation is locked.
