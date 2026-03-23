@@ -17,12 +17,13 @@ import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  RepositorySourceRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { MarketplaceRemoteAdapter } from '@/lib/marketplace/marketplace-remote-adapter';
-import type { MarketplaceSkillDetails } from '@/lib/marketplace/marketplace-remote-adapter';
+import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
+import type { MarketplaceRepositorySkillRef, MarketplaceRepositorySource } from '@/types/marketplace-repository';
 import {
   createDraft as authoringCreateDraft,
   updateDraft as authoringUpdateDraft,
@@ -44,12 +45,21 @@ import {
   deserializeExportPackage,
 } from '@/lib/skills/skill-import-export-service';
 import {
-  search as marketplaceSearch,
-  createInstallPlan as marketplaceCreateInstallPlan,
+  searchRepositories as marketplaceSearch,
+  createRepositoryInstallPlan as marketplaceCreateInstallPlan,
   approveInstallPlan as marketplaceApproveInstallPlan,
-  installSkill as marketplaceInstallSkill,
+  installFromRepository as marketplaceInstallSkill,
   forkSkill as marketplaceForkSkill,
 } from '@/lib/marketplace/marketplace-service';
+import {
+  getRepositorySources as mgrGetSources,
+  addRepositorySource as mgrAddSource,
+  removeRepositorySource as mgrRemoveSource,
+  enableRepositorySource as mgrEnableSource,
+  disableRepositorySource as mgrDisableSource,
+  getDefaultOfficialSource,
+  OFFICIAL_REPOSITORY_URL,
+} from '@/lib/marketplace/repository-source-manager';
 
 export interface SkillStoreDeps {
   draftRepo: SkillDraftRepository;
@@ -57,7 +67,8 @@ export interface SkillStoreDeps {
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
-  marketplaceRemoteAdapter: MarketplaceRemoteAdapter;
+  repositorySourceRepo: RepositorySourceRepository;
+  repositoryAdapter: MarketplaceRepositoryAdapter;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   eventBus: RuntimeEventBus;
@@ -81,9 +92,11 @@ export interface SkillStoreState {
   executionResult: SkillExecutionResult | null;
   executionLoading: boolean;
 
+  repositorySources: MarketplaceRepositorySource[];
+  repositorySourcesLoading: boolean;
+
   marketplaceSearchResults: MarketplaceSearchResult | null;
-  selectedMarketplaceSkillId: string | null;
-  marketplaceSkillDetails: MarketplaceSkillDetails | null;
+  selectedMarketplaceSkillRef: MarketplaceRepositorySkillRef | null;
   marketplaceInstallPlan: MarketplaceInstallPlan | null;
   marketplaceDetailLoading: boolean;
   marketplaceSearchLoading: boolean;
@@ -96,13 +109,18 @@ export interface SkillStoreState {
   loadDrafts: () => Promise<void>;
   loadPackages: () => Promise<void>;
   loadInstalledRecords: () => Promise<void>;
+  loadRepositorySources: () => Promise<void>;
+  addRepositorySource: (url: string, label: string) => Promise<void>;
+  removeRepositorySource: (id: string) => Promise<void>;
+  enableRepositorySource: (id: string) => Promise<void>;
+  disableRepositorySource: (id: string) => Promise<void>;
 
   createDraft: (input: CreateDraftInput) => Promise<SkillDraft>;
   updateDraft: (draftId: UUIDv7, changes: UpdateDraftInput) => Promise<void>;
   deleteDraft: (draftId: UUIDv7) => Promise<void>;
   selectDraft: (draftId: UUIDv7 | null) => void;
   selectPackage: (packageId: UUIDv7 | null) => void;
-  selectMarketplaceSkill: (marketplaceId: string | null) => void;
+  selectMarketplaceSkill: (ref: MarketplaceRepositorySkillRef | null) => void;
 
   validateDraft: (draftId: UUIDv7) => void;
   clearValidation: () => void;
@@ -117,8 +135,8 @@ export interface SkillStoreState {
   importSkill: (json: string) => Promise<void>;
 
   searchMarketplace: (query: string, page?: number) => Promise<void>;
-  loadMarketplaceSkillDetails: (marketplaceId: string) => Promise<void>;
-  installMarketplaceSkill: (marketplaceId: string) => Promise<void>;
+  loadMarketplaceSkillDetails: (sourceRepositoryId: string, skillSlug: string) => Promise<void>;
+  installMarketplaceSkill: (sourceRepositoryId: string, skillSlug: string) => Promise<void>;
   forkSkill: (skillId: UUIDv7) => Promise<void>;
   savePackageConfig: (skillId: UUIDv7, config: Record<string, unknown>) => Promise<void>;
 }
@@ -130,7 +148,8 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     installedSkillRepo,
     updateRecordRepo,
     cachedMetaRepo,
-    marketplaceRemoteAdapter,
+    repositorySourceRepo,
+    repositoryAdapter,
     skillRegistry,
     toolRegistry,
     eventBus,
@@ -141,8 +160,10 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
   const authoringDeps = { draftRepo, idGen, tsGen };
   const lifecycleDeps = { draftRepo, packageRepo, skillRegistry, toolRegistry, idGen, tsGen };
   const importExportDeps = { draftRepo, packageRepo, idGen, tsGen };
+  const repoSourceDeps = { repositorySourceRepo, tsGen };
   const marketplaceDeps = {
-    remoteAdapter: marketplaceRemoteAdapter,
+    repositoryAdapter,
+    repositorySourceRepo,
     installedSkillRepo,
     updateRecordRepo,
     cachedMetaRepo,
@@ -169,9 +190,11 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     executionResult: null,
     executionLoading: false,
 
+    repositorySources: [],
+    repositorySourcesLoading: false,
+
     marketplaceSearchResults: null,
-    selectedMarketplaceSkillId: null,
-    marketplaceSkillDetails: null,
+    selectedMarketplaceSkillRef: null,
     marketplaceInstallPlan: null,
     marketplaceDetailLoading: false,
     marketplaceSearchLoading: false,
@@ -196,6 +219,66 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       set({ installedRecords });
     },
 
+    async loadRepositorySources() {
+      set({ repositorySourcesLoading: true });
+      try {
+        const existing = await repositorySourceRepo.getByUrl(OFFICIAL_REPOSITORY_URL);
+        if (!existing) {
+          const official = getDefaultOfficialSource();
+          await repositorySourceRepo.put(official);
+        }
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, repositorySourcesLoading: false, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ repositorySourcesLoading: false, error: msg });
+      }
+    },
+
+    async addRepositorySource(url: string, label: string) {
+      try {
+        await mgrAddSource(repoSourceDeps, url, label);
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async removeRepositorySource(id: string) {
+      try {
+        await mgrRemoveSource(repoSourceDeps, id);
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async enableRepositorySource(id: string) {
+      try {
+        await mgrEnableSource(repoSourceDeps, id);
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async disableRepositorySource(id: string) {
+      try {
+        await mgrDisableSource(repoSourceDeps, id);
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
     async createDraft(input: CreateDraftInput) {
       try {
         const draft = await authoringCreateDraft(authoringDeps, input);
@@ -204,8 +287,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
           drafts,
           activeDraftId: draft.id,
           detailMode: 'draft',
-          selectedMarketplaceSkillId: null,
-          marketplaceSkillDetails: null,
+          selectedMarketplaceSkillRef: null,
           marketplaceInstallPlan: null,
           error: null,
         });
@@ -254,8 +336,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         activeDraftId: draftId,
         activePackageId: null,
         detailMode: draftId ? 'draft' : 'none',
-        selectedMarketplaceSkillId: null,
-        marketplaceSkillDetails: null,
+        selectedMarketplaceSkillRef: null,
         marketplaceInstallPlan: null,
         validationResult: null,
         executionResult: null,
@@ -268,8 +349,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         activePackageId: packageId,
         activeDraftId: null,
         detailMode: packageId ? 'package' : 'none',
-        selectedMarketplaceSkillId: null,
-        marketplaceSkillDetails: null,
+        selectedMarketplaceSkillRef: null,
         marketplaceInstallPlan: null,
         validationResult: null,
         executionResult: null,
@@ -277,10 +357,10 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       });
     },
 
-    selectMarketplaceSkill(marketplaceId: string | null) {
+    selectMarketplaceSkill(ref: MarketplaceRepositorySkillRef | null) {
       set({
-        selectedMarketplaceSkillId: marketplaceId,
-        detailMode: marketplaceId ? 'marketplace' : 'none',
+        selectedMarketplaceSkillRef: ref,
+        detailMode: ref ? 'marketplace' : 'none',
         activeDraftId: null,
         activePackageId: null,
         validationResult: null,
@@ -414,7 +494,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     async searchMarketplace(query: string, page = 1) {
       set({ marketplaceSearchLoading: true });
       try {
-        const results = await marketplaceSearch(marketplaceDeps, query, null, page, 20);
+        const results = await marketplaceSearch(marketplaceDeps, query, page, 20);
         set({ marketplaceSearchResults: results, marketplaceSearchLoading: false, error: null });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -422,20 +502,16 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       }
     },
 
-    async loadMarketplaceSkillDetails(marketplaceId: string) {
+    async loadMarketplaceSkillDetails(sourceRepositoryId: string, skillSlug: string) {
       set({
         marketplaceDetailLoading: true,
         marketplaceInstallPlan: null,
-        selectedMarketplaceSkillId: marketplaceId,
         detailMode: 'marketplace',
       });
       try {
-        const [details, plan] = await Promise.all([
-          marketplaceDeps.remoteAdapter.getSkillDetails(marketplaceId),
-          marketplaceCreateInstallPlan(marketplaceDeps, marketplaceId),
-        ]);
+        const plan = await marketplaceCreateInstallPlan(marketplaceDeps, sourceRepositoryId, skillSlug);
         set({
-          marketplaceSkillDetails: details,
+          selectedMarketplaceSkillRef: plan.skillRef,
           marketplaceInstallPlan: plan,
           marketplaceDetailLoading: false,
           error: null,
@@ -444,21 +520,23 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         const msg = err instanceof Error ? err.message : String(err);
         set({
           marketplaceDetailLoading: false,
-          marketplaceSkillDetails: null,
+          selectedMarketplaceSkillRef: null,
           marketplaceInstallPlan: null,
           error: msg,
         });
       }
     },
 
-    async installMarketplaceSkill(marketplaceId: string) {
+    async installMarketplaceSkill(sourceRepositoryId: string, skillSlug: string) {
       set({ marketplaceInstallLoading: true });
       try {
         const plan = get().marketplaceInstallPlan
-          ?? await marketplaceCreateInstallPlan(marketplaceDeps, marketplaceId);
+          ?? await marketplaceCreateInstallPlan(marketplaceDeps, sourceRepositoryId, skillSlug);
         await marketplaceInstallSkill(
           marketplaceDeps,
-          marketplaceId,
+          sourceRepositoryId,
+          skillSlug,
+          'latest',
           marketplaceApproveInstallPlan(plan),
         );
         const packages = await packageRepo.getAll();
@@ -468,8 +546,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
           installedRecords,
           marketplaceInstallLoading: false,
           detailMode: 'package',
-          selectedMarketplaceSkillId: null,
-          marketplaceSkillDetails: null,
+          selectedMarketplaceSkillRef: null,
           marketplaceInstallPlan: null,
           activePackageId: packages[packages.length - 1]?.id ?? null,
           error: null,
@@ -488,7 +565,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
           drafts,
           activeDraftId: draft.id,
           activePackageId: null,
-          selectedMarketplaceSkillId: null,
+          selectedMarketplaceSkillRef: null,
           detailMode: 'draft',
           error: null,
         });

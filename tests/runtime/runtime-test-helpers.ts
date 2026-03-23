@@ -261,8 +261,8 @@ export function makeMarketplaceSearchDecision(query = 'summarization'): Marketpl
   return { type: 'marketplace_search', query, filters: null };
 }
 
-export function makeSkillInstallDecision(marketplaceSkillId = 'mp-skill-1'): SkillInstallDecision {
-  return { type: 'skill_install', marketplaceSkillId };
+export function makeSkillInstallDecision(sourceRepositoryId = 'src-repo-1', skillSlug = 'mp-skill-1'): SkillInstallDecision {
+  return { type: 'skill_install', sourceRepositoryId, skillSlug };
 }
 
 export function makeSkillGenerateLocalDecision(
@@ -612,11 +612,11 @@ export function createStubDecisionHandler(): {
     },
     async handleMarketplaceSearch(d) {
       calls.marketplaceSearch.push(d);
-      return { type: 'marketplace_search', resultCount: 1, results: [{ id: 'r1', name: 'Result', description: 'A result' }] };
+      return { type: 'marketplace_search', resultCount: 1, results: [{ sourceRepositoryId: 'src-1', skillSlug: 'r1', title: 'Result', shortDescription: 'A result', sourceRepositoryUrl: 'https://repo.example.com' }], sourcesSummary: [{ sourceId: 'src-1', sourceLabel: 'Test Repo', status: 'success', resultCount: 1 }] };
     },
     async handleSkillInstall(d) {
       calls.skillInstall.push(d);
-      return { type: 'skill_install', skillId: '01942e8f-8e3a-7000-8000-000000000090' as UUIDv7, version: '1.0.0' };
+      return { type: 'skill_install', skillId: '01942e8f-8e3a-7000-8000-000000000090' as UUIDv7, version: '1.0.0', sourceRepositoryId: 'src-repo-1', sourceRepositoryUrl: 'https://repo.example.com' };
     },
     async handleSkillGenerateLocal(d) {
       calls.skillGenerateLocal.push(d);

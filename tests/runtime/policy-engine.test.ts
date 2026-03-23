@@ -92,7 +92,7 @@ describe('skillInstallRule', () => {
     const policySet = makePolicySet({
       toolApprovalRequirements: { skill_install: true },
     });
-    const decision: SkillInstallDecision = { type: 'skill_install', marketplaceSkillId: 'mp-1' };
+    const decision: SkillInstallDecision = { type: 'skill_install', sourceRepositoryId: 'src-1', skillSlug: 'mp-1' };
     const result = evaluatePolicy(policySet, decision);
     expect(result.requiresApproval).toBe(true);
     expect(result.allowed).toBe(true);
@@ -100,7 +100,7 @@ describe('skillInstallRule', () => {
 
   it('allows skill_install when not in toolApprovalRequirements', () => {
     const policySet = makePolicySet({ toolApprovalRequirements: {} });
-    const decision: SkillInstallDecision = { type: 'skill_install', marketplaceSkillId: 'mp-1' };
+    const decision: SkillInstallDecision = { type: 'skill_install', sourceRepositoryId: 'src-1', skillSlug: 'mp-1' };
     const result = evaluatePolicy(policySet, decision);
     expect(result.requiresApproval).toBe(false);
   });

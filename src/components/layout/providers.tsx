@@ -26,7 +26,10 @@ import {
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import { createOfficialGitHubMarketplaceAdapter } from '@/lib/marketplace/github/official-github-marketplace-adapter';
+import {
+  DexieRepositorySourceRepository,
+} from '@/lib/db/repositories/marketplace.repository';
 import {
   DexieSecretRecordRepository,
   DexieCredentialBindingRepository,
@@ -98,7 +101,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
     const skillRegistry = createSkillRegistry();
     const toolRegistry = createToolRegistry();
-    const marketplaceAdapter = createNoopMarketplaceAdapter();
+    const repositoryAdapter = createOfficialGitHubMarketplaceAdapter();
+    const repositorySourceRepo = new DexieRepositorySourceRepository(db.repositorySources);
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -114,6 +118,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
+      repositorySourceRepo,
+      repositoryAdapter,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -135,7 +141,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
-      marketplaceRemoteAdapter: marketplaceAdapter,
+      repositorySourceRepo,
+      repositoryAdapter,
       skillRegistry,
       toolRegistry,
       eventBus: bus,
@@ -184,6 +191,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
+      repositorySourceRepo,
+      repositoryAdapter,
       scheduledRunRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -211,6 +220,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     skillStore.getState().loadDrafts();
     skillStore.getState().loadPackages();
     skillStore.getState().loadInstalledRecords();
+    skillStore.getState().loadRepositorySources();
     settingsStore.getState().loadSettings();
     approvalStore.getState().loadPendingApprovals();
     schedulerStore.getState().loadTasks();

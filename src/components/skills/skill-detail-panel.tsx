@@ -137,14 +137,13 @@ function PackageDetailView() {
 }
 
 function MarketplaceDetailView() {
-  const selectedMarketplaceSkillId = useSkillStore((s) => s.selectedMarketplaceSkillId);
-  const marketplaceSkillDetails = useSkillStore((s) => s.marketplaceSkillDetails);
+  const selectedRef = useSkillStore((s) => s.selectedMarketplaceSkillRef);
   const marketplaceInstallPlan = useSkillStore((s) => s.marketplaceInstallPlan);
   const marketplaceDetailLoading = useSkillStore((s) => s.marketplaceDetailLoading);
   const marketplaceInstallLoading = useSkillStore((s) => s.marketplaceInstallLoading);
   const storeApi = useSkillStoreApi();
 
-  if (!selectedMarketplaceSkillId) {
+  if (!selectedRef) {
     return null;
   }
 
@@ -152,7 +151,7 @@ function MarketplaceDetailView() {
     return <div className="p-4 text-sm text-muted-foreground">Loading skill details...</div>;
   }
 
-  if (!marketplaceSkillDetails || !marketplaceInstallPlan) {
+  if (!marketplaceInstallPlan) {
     return <div className="p-4 text-sm text-muted-foreground">No marketplace detail loaded.</div>;
   }
 
@@ -161,14 +160,43 @@ function MarketplaceDetailView() {
       <div className="rounded-lg border p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">{marketplaceSkillDetails.ref.name}</h2>
+            <h2 className="text-lg font-semibold">{selectedRef.title}</h2>
             <p className="text-xs text-muted-foreground">
-              v{marketplaceSkillDetails.latestVersion} by {marketplaceSkillDetails.ref.author}
+              v{selectedRef.version} by {selectedRef.publisher.name}
             </p>
           </div>
         </div>
 
-        <p className="mt-2 text-sm text-muted-foreground">{marketplaceSkillDetails.ref.description}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{selectedRef.shortDescription}</p>
+
+        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          <span>Source: {selectedRef.sourceRepositoryLabel}</span>
+        </div>
+        {selectedRef.sourceRepositoryUrl && (
+          <a
+            href={selectedRef.sourceRepositoryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 block text-xs text-muted-foreground underline"
+          >
+            {selectedRef.sourceRepositoryUrl}
+          </a>
+        )}
+
+        {marketplaceInstallPlan.trustReport && (
+          <div className="mt-2">
+            <TrustBadge
+              trust={{
+                verified: marketplaceInstallPlan.trustReport.verified,
+                lastAuditedAt: marketplaceInstallPlan.trustReport.lastAuditedAt,
+                securityStatus: marketplaceInstallPlan.trustReport.securityStatus,
+                repositoryStars: marketplaceInstallPlan.trustReport.repositoryStars,
+                lastCommitAt: marketplaceInstallPlan.trustReport.lastCommitAt,
+                isOfficial: marketplaceInstallPlan.trustReport.isOfficial,
+              }}
+            />
+          </div>
+        )}
 
         <div className="mt-4 space-y-3">
           <CompatibilityIndicator
@@ -200,13 +228,27 @@ function MarketplaceDetailView() {
           )}
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 flex gap-2">
           <Button
             size="sm"
             disabled={marketplaceInstallLoading}
-            onClick={() => storeApi.getState().installMarketplaceSkill(selectedMarketplaceSkillId)}
+            onClick={() => storeApi.getState().installMarketplaceSkill(selectedRef.sourceRepositoryId, selectedRef.skillSlug)}
           >
             {marketplaceInstallLoading ? 'Installing...' : 'Install'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              await storeApi.getState().installMarketplaceSkill(selectedRef.sourceRepositoryId, selectedRef.skillSlug);
+              const packages = storeApi.getState().packages;
+              const installed = packages[packages.length - 1];
+              if (installed) {
+                await storeApi.getState().forkSkill(installed.id);
+              }
+            }}
+          >
+            Fork to Local
           </Button>
         </div>
       </div>

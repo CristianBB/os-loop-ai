@@ -206,7 +206,7 @@ walla-walla/
 │   │   ├── conversations/    # Conversation management
 │   │   ├── db/               # Dexie database, schema, repositories, transactions
 │   │   ├── events/           # Internal event bus
-│   │   ├── marketplace/      # Marketplace service, remote adapter, decision handler
+│   │   ├── marketplace/      # Marketplace service, repository adapter, decision handler
 │   │   ├── memory/           # Memory subsystem
 │   │   ├── observability/    # Logging and tracing
 │   │   ├── providers/        # LLM provider adapters (OpenAI, Gemini, Claude)
@@ -286,7 +286,7 @@ import type { AgentRun } from '@/types/runtime';
 | Tools | `tool.ts` | Manifest, execution, permissions |
 | Skills | `skill.ts` | Package, `SkillStep` (6 variants), lifecycle states |
 | Memory | `memory.ts` | Entry, search, extraction |
-| Marketplace | `marketplace.ts` | Refs, trust, compatibility, install plans |
+| Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
 | Scheduler | `scheduler.ts` | Tasks, schedules, retry policies |
 | Sync | `sync.ts` | Operations, devices, merge policies |
@@ -309,7 +309,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v6 — 22 tables)
+### Schema (v10 — 25 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -321,11 +321,12 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `agentRuns` | `id` | Agent runtime execution runs |
 | `agentRunSteps` | `id` | Individual steps within runs |
 | `runtimeEventLogs` | `id` | Persisted runtime events |
-| `skillPackages` | `id` | Installed and local skills |
+| `skillPackages` | `id` | Installed and local skills (indexed by `sourceRepositoryUrl`) |
 | `skillDrafts` | `id` | In-progress skill drafts |
-| `installedSkillRecords` | `skillId` | Marketplace install tracking |
-| `skillUpdateRecords` | `id` | Skill version update records |
-| `marketplaceCachedMeta` | `marketplaceId` | Cached marketplace metadata |
+| `installedSkillRecords` | `skillId` | Marketplace install tracking (`sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`) |
+| `skillUpdateRecords` | `id` | Skill version update records (indexed by `sourceRepositoryId`) |
+| `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata with repository provenance |
+| `repositorySources` | `id` | Marketplace repository source configuration (official + custom) |
 | `secretRecords` | `id` | Encrypted secrets (ArrayBuffer + Uint8Array) |
 | `credentialBindings` | `id` | Secret-to-tool/skill bindings |
 | `approvalRequests` | `id` | Pending approval requests |
@@ -335,6 +336,8 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `syncOperations` | `id` | Sync operation tracking |
 | `deviceRecords` | `id` | Device registration for sync |
 | `voiceSessions` | `id` | Voice interaction sessions |
+| `agentChangeLogs` | `id` | Agent document change audit trail |
+| `syncChangeRecords` | `id` | Change tracking for optional sync |
 
 ### Repository Pattern
 
@@ -361,7 +364,34 @@ IndexedDB structured clone preserves typed arrays natively:
 Atomic multi-table operations are available via `@/lib/db/transactions`:
 - `createSessionWithMessage` — session + initial message
 - `completeRunWithStep` — update run status + add final step
-- `installSkillFromMarketplace` — skill package + install record
+- `installSkillFromRepository` — skill package + install record (with `sourceRepositoryId`, `skillSlug`)
+
+### Repository Source Persistence
+
+Marketplace repository source configuration is persisted locally in the `repositorySources` table. This is browser-local and authoritative — no remote service is needed.
+
+- **Official source seeding**: On first database creation (or upgrade to v9+), the official repository source (`https://github.com/os-loop-ai/marketplace`) is automatically seeded. If it is missing after migration, it is re-seeded.
+- **Custom sources**: Users can add third-party repository URLs. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
+- **Enable/disable**: Each source can be toggled. Disabled sources are excluded from marketplace search.
+- **Remove**: Custom sources can be removed. Official source cannot. Removing a repository source does not affect already-installed skills — `InstalledSkillRecord` entries remain intact with their original `sourceRepositoryId`.
+- **Survives reloads**: All configuration is persisted in IndexedDB and survives page reloads and browser restarts.
+
+### Migrations & Data Evolution
+
+| Version | Migration | Description |
+|---------|-----------|-------------|
+| 2 | `MIGRATIONS[2]` | Adds `agentId` to sessions, restructures messages and checkpoints |
+| 3 | `MIGRATIONS[3]` | Adds `agentId` to memory entries |
+| 4 | `MIGRATIONS[4]` | Enriches skill drafts and packages with version, authorship, config |
+| 9 | `MIGRATIONS[9]` | Creates `repositorySources` table, seeds official source, adds `sourceRepositoryUrl` to skill records |
+| 10 | `MIGRATIONS[10]` | Full repository model transformation (see below) |
+| 11 | `MIGRATIONS[11]` | Backfills `forkedFrom: null` on existing skill drafts for fork origin tracking |
+
+**Migration 10 details:**
+- **Repository sources**: Renames `url` → `remoteUrl`, `name` → `label`, `official` → `isOfficial`, `addedAt` → `createdAt`. Adds `id`, `kind`, `trustMode`, `priority` fields. Re-seeds official source if missing.
+- **Installed skill records**: Migrates `marketplaceId` → `skillSlug` (extracts last path segment for scoped names like `@scope/name` → `name`). Maps records to `sourceRepositoryId` based on `sourceRepositoryUrl`.
+- **Skill packages**: Removes deprecated trust fields (`installCount`, `rating`, `ratingCount`). Normalizes `official` → `isOfficial`. Adds `repositoryStars` and `lastCommitAt` defaults. Removes `marketplaceId`.
+- **Safety**: Old central-API records (keyed by `marketplaceId`) and old npm-style records (scoped `@scope/package` format) are transparently migrated without data loss.
 
 ---
 
@@ -948,7 +978,7 @@ The runtime emits structured events through an internal event bus. All 28 event 
 | Thinking | `thinking.started`, `thinking.updated`, `thinking.completed` |
 | Tool execution | `tool.started`, `tool.progress`, `tool.completed`, `tool.failed` |
 | Skill execution | `skill.started`, `skill.progress`, `skill.completed`, `skill.failed` |
-| Marketplace | `marketplace.search.started/completed`, `skill.install.started/completed`, `skill.generate.started/completed` |
+| Marketplace | `marketplace.search.started/completed` (includes `sourcesSummary`), `skill.install.started/completed` (includes `sourceRepositoryId`, `sourceRepositoryUrl`), `skill.generate.started/completed` (`fallbackAfterSearch` flag) |
 | Approvals | `approval.requested`, `approval.resolved` |
 | Messages | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` |
 | Memory | `memory.persisted` |
@@ -1330,93 +1360,223 @@ Guards: `maxLoopIterations` (default 1000), `maxRecursionDepth` (default 5), `ti
 
 ## Marketplace System
 
-The marketplace enables skill discovery, installation, updates, forking, and publishing. It is a core system feature but operates as an optional remote service — local skill usage never depends on marketplace availability.
+The marketplace is **repository-based**: the source of truth for available skills is the content and metadata of Git repositories, not a central API. One official GitHub repository exists by default. Users may add third-party repositories. Local skill usage never depends on marketplace availability.
+
+### Repository Sources
+
+| Concept | Description |
+|---|---|
+| **Official repository** | `https://github.com/os-loop-ai/marketplace` — default source, always present, cannot be removed. |
+| **Custom repositories** | Users can add third-party Git repository URLs as additional skill sources. |
+| **Source management** | Each source can be enabled or disabled. Disabled sources are excluded from search. |
+| **Stored in** | `repositorySources` table in IndexedDB (Dexie), schema version 10. Keyed by `id`. |
+
+### Skill Repository Folder Structure
+
+Each skill in a marketplace repository lives in its own folder:
+
+```
+skill-name/
+  manifest.json         — name, description, version, author, capabilities, permissions, bindings, schemas
+  execution.json        — SkillStep[] declarative execution definition
+  docs.md               — documentation
+  config-schema.json    — optional JSON Schema for configuration
+  assets/               — optional static assets
+```
+
+**No `package.json`. Skills are declarative browser-executed artifacts, not npm packages.**
 
 ### Reuse-Before-Generate Policy
 
 The runtime follows a strict resolution order when a task needs a skill:
 
 1. **Search installed skills** — check the local `SkillRegistry` for matching capabilities.
-2. **Search marketplace** — if no installed skill matches, query the marketplace.
-3. **Generate locally** — only if the marketplace returns no results (or is unreachable), generate a new local skill.
+2. **Search enabled marketplace repositories** — if no installed skill matches, query all enabled repository sources (official and custom). The runtime does not assume a single marketplace API; it aggregates results from every enabled `MarketplaceRepositorySource`, sorted by priority. Each source's query status (`success` / `error` / `disabled`) is tracked in `sourcesSummary` on the search result.
+3. **Evaluate compatibility and trust** — each repository skill reference carries a `compatibility` report (compatible / partially_compatible / incompatible) and a `trust` report (official status, stars, security audit, commit recency). The agent uses these signals to decide whether to install.
+4. **Install from repository** — if a suitable repository skill exists, the agent issues a `skill_install` decision with `sourceRepositoryId` and `skillSlug`. The runtime creates an install plan, evaluates compatibility, auto-approves, fetches artifacts, and registers the skill in the local `SkillRegistry`. All install events carry full repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl`).
+5. **Generate locally (fallback)** — only if the marketplace returns no results (or all repositories are unreachable), generate a new local skill. The `skill.generate.started` event includes `fallbackAfterSearch: true` when generation follows an empty marketplace search, enabling UI to distinguish intentional generation from fallback.
 
-This policy is enforced at the planner context level. Marketplace unavailability triggers graceful degradation (empty results), allowing the runtime to fall through to local generation.
+This policy is enforced at the planner context level. Repository unavailability triggers graceful degradation (empty results with error status in `sourcesSummary`), allowing the runtime to fall through to local generation.
 
-### Remote Adapter Boundary
+#### Runtime Marketplace Decision Flow
 
-All marketplace communication goes through a `MarketplaceRemoteAdapter` interface (`src/lib/marketplace/marketplace-remote-adapter.ts`). The adapter defines:
+```
+LLM → marketplace_search decision
+  ↓
+Runtime queries all enabled repository sources via MarketplaceRepositoryAdapter
+  ↓
+Results aggregated with per-source status (sourcesSummary)
+  ↓
+marketplace.search.completed event emitted (includes sourcesSummary)
+  ↓
+Results fed back to LLM (shouldContinueLoop = true)
+  ↓
+LLM decides: skill_install (with sourceRepositoryId) OR skill_generate_local (fallback)
+  ↓
+If install → create plan, evaluate compatibility/trust, install, register in SkillRegistry
+If generate → local skill creation (fallbackAfterSearch = true if preceded by empty search)
+  ↓
+Result fed back to LLM → finalize_run or continue
+```
 
-- `search()` — query marketplace skills with filters and pagination
-- `getSkillDetails()` — full skill metadata including trust and publisher info
-- `fetchSkillPackage()` — download a specific version as `SkillExportPackage`
-- `getLatestVersion()` — check for updates
-- `preparePublishPayload()` — validate and format a skill for publication
+The runtime runners (`ChatRuntimeRunner`, `SchedulerRuntimeRunner`) accept an optional `repositoryAdapter` dependency. When provided (e.g., `createOfficialGitHubMarketplaceAdapter()`), marketplace searches query real repository sources. When omitted, they fall back to `createNoopRepositoryAdapter()` which returns empty results, preserving local-only operation.
 
-No concrete remote adapter implementation exists yet. Actual transport will be wired via Next.js API routes. Tests use a configurable stub adapter.
+### Repository Adapter Boundary
+
+All marketplace communication goes through a `MarketplaceRepositoryAdapter` interface (`src/lib/marketplace/marketplace-repository-adapter.ts`). The adapter operates against Git repository content:
+
+- `listSkills(repoUrl)` — list all skill folders in a repository
+- `getSkillManifest(repoUrl, skillName)` — read manifest.json
+- `getSkillExecution(repoUrl, skillName)` — read execution.json
+- `getSkillDocs(repoUrl, skillName)` — read docs.md
+- `fetchSkillArtifacts(repoUrl, skillName, version)` — download all artifacts for installation
+- `getRepositoryMetadata(repoUrl)` — fetch repository metadata (stars, last commit)
+
+Next.js API routes may exist as optional caching/proxy helpers (e.g., for GitHub API rate limiting) but are never the conceptual source of truth. Tests use a configurable stub adapter.
+
+### GitHub Repository Adapter Layer
+
+The concrete adapter implementation lives in `src/lib/marketplace/github/` and reads skills directly from GitHub repositories via HTTP:
+
+| Component | File | Responsibility |
+|---|---|---|
+| `MarketplaceGitSourceAdapter` | `marketplace-git-source-adapter.ts` | Core `MarketplaceRepositoryAdapter` implementation — composes URL parser, index resolver, and manifest resolver |
+| `OfficialGitHubMarketplaceAdapter` | `official-github-marketplace-adapter.ts` | Factory for the official `os-loop-ai/marketplace` repository |
+| `CustomGitRepositoryMarketplaceAdapter` | `custom-git-repository-marketplace-adapter.ts` | Factory for third-party GitHub repositories |
+| `MarketplaceRepositoryIndexResolver` | `marketplace-repository-index-resolver.ts` | Discovers skills in a repository (fast path via `index.json`, fallback via GitHub Contents API) |
+| `MarketplaceSkillManifestResolver` | `marketplace-skill-manifest-resolver.ts` | Fetches `manifest.json`, `execution.json`, `docs.md`, `config-schema.json` from skill folders |
+| `MarketplaceRepositorySearchService` | `marketplace-repository-search-service.ts` | Pure in-memory search across resolved repository indices |
+| `GitHubHttpClient` | `github-http-client.ts` | Abstracted HTTP client — injectable `fetch`, auth token support, timeout, typed errors |
+| `GitHubUrlParser` | `github-url-parser.ts` | Parses GitHub URLs into `{ owner, repo, branch, skillsDirectory }` coordinates |
+
+**Folder-per-skill discovery model**: Each marketplace repository contains a top-level `skills/` directory. Each subdirectory is a skill folder containing declarative artifacts:
+
+```
+marketplace-repo/
+  skills/
+    index.json              ← optional fast-path skill index
+    summarize-text/
+      manifest.json         ← required (name, description, version, capabilities, permissions, schemas)
+      execution.json        ← optional declarative execution steps (SkillStep[])
+      docs.md               ← optional documentation
+      config-schema.json    ← optional configuration JSON Schema
+      assets/               ← optional static assets
+```
+
+**Index resolution strategy**:
+1. Try `skills/index.json` via raw.githubusercontent.com (fast path, single request)
+2. Fall back to GitHub Contents API directory listing + per-folder `manifest.json` fetch
+
+**URL construction**:
+- Raw content: `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/skills/{slug}/manifest.json`
+- Contents API: `https://api.github.com/repos/{owner}/{repo}/contents/skills?ref={branch}`
+- Repo metadata: `https://api.github.com/repos/{owner}/{repo}`
+
+**Declarative artifact model**: Skills are browser-executed declarative artifacts, not npm packages. No `package.json` is required. The `manifest.json` defines capabilities, permissions, and schemas. The `execution.json` defines the `SkillStep[]` execution pipeline.
+
+**Official vs custom repository handling**: Both use the same underlying `MarketplaceGitSourceAdapter`. The official factory pre-configures defaults for `os-loop-ai/marketplace`. Custom factories accept arbitrary GitHub URLs with optional auth tokens for private repositories.
+
+**Degradation behavior**:
+- Optional artifacts (`execution.json`, `docs.md`, `config-schema.json`) return graceful defaults (fallback step, null) on 404
+- Index resolution falls back from `index.json` to Contents API on 404
+- Repository metadata returns `{ stars: null, lastCommitAt: null }` when the GitHub API is unreachable
+- The existing `searchRepositories()` in `marketplace-service.ts` skips unreachable repositories via try/catch per source
+- All HTTP errors surface as typed `GitHubFetchError` with status and URL for diagnosability
 
 ### Trust and Compatibility
 
-Before installation, the system evaluates two reports and builds an install plan:
+Before installation, the system evaluates compatibility and trust:
 
 | Report | Fields | Purpose |
 |---|---|---|
-| `MarketplaceCompatibilityReport` | `status` (compatible/partially_compatible/incompatible), `warnings`, `blockers` | Checks required tools and runtime capabilities |
-| `MarketplaceTrustReport` | `verified`, `installCount`, `rating`, `ratingCount`, `lastAuditedAt`, `securityStatus` | Surfaces publisher trust signals |
-| `MarketplaceInstallPlan` | `skillRef`, `compatibilityReport`, `trustReport`, `requiredBindings`, `requiredPermissions`, `requiresConfiguration`, `estimatedSize` | Pre-install decision artifact used for approval-gated install |
+| `MarketplaceCompatibilityReport` | `status`, `warnings`, `blockers` | Checks required tools and runtime capabilities |
+| `TrustMetadata` | `repositoryStars`, `lastCommitAt`, `isOfficial`, `securityStatus` | Repository-derived trust signals |
 
-Compatibility checks reuse the existing `checkSkillCompatibility()` service. Missing required tools produce blockers (incompatible). Unknown runtime requirements produce warnings (partially compatible). Installation is blocked when blockers exist.  
-Trust is evaluated and surfaced in the install plan (non-blocking by default).
+Compatibility checks reuse the existing `checkSkillCompatibility()` service. Missing required tools produce blockers (incompatible). Unknown runtime requirements produce warnings (partially compatible). Installation is blocked when blockers exist.
+
+Trust is derived from repository metadata (stars, last commit date, official flag), not from central API metrics.
 
 ### Marketplace Operations
 
 | Operation | Service Method | Description |
 |---|---|---|
-| Search | `search()` | Query marketplace, cache results locally |
-| View details | `getSkillDetails()` | Full skill info with trust + publisher |
+| Search | `searchRepositories()` | Aggregated relevance-ranked search across enabled repository sources with provenance |
+| Install from repo | `installFromRepository()` | Source-aware, approval-validated install from a specific repository source |
 | Check compatibility | `evaluateCompatibility()` | Local environment check |
-| Check trust | `evaluateTrust()` | Surface trust metadata before install |
-| Build install plan | `createInstallPlan()` | Build compatibility/trust + requirements plan before install |
-| Install | `installSkill()` | Approval-gated install into local registry (`SkillPackage` + `InstalledSkillRecord`) |
-| Update | `updateSkill()` | Fetch new version, preserve config, create `SkillUpdateRecord` |
+| Fork | `forkSkill()` | Create editable local `SkillDraft` copy with `forkedFrom` origin metadata |
+| Export artifact | `exportAsRepositoryArtifact()` | Export as repository-compatible folder structure |
+| Check updates | `checkForRepositoryUpdates()` | Compare installed skills against source repositories |
 | Disable | `disableMarketplaceSkill()` | Set disabled state, unregister from registry |
-| Fork | `forkSkill()` | Create editable local `SkillDraft` copy |
-| Publish | `preparePublishPayload()` | Convert to export format, validate via adapter |
-| Check updates | `checkForUpdates()` | Batch check all installed marketplace skills |
+| Source management | `addRepositorySource()`, `removeRepositorySource()`, etc. | CRUD for repository sources |
 
-### Install Flow
+Additional operations: `createRepositoryInstallPlan()`, `updateFromRepository()`, `preparePublicationPayload()`.
 
-1. Check not already installed (by marketplace ID)
-2. Build `MarketplaceInstallPlan` from details + package metadata
+### Aggregated Repository Search
+
+`searchRepositories()` queries all enabled repository sources and merges results into a single ranked list with full provenance:
+
+1. **Aggregation**: All enabled sources are queried in priority order. Disabled sources are excluded from search but tracked in `sourcesSummary`. Errored sources are skipped gracefully and reported as `status: 'error'` with the error message.
+2. **Relevance ranking**: Results are scored by match quality — exact name match (tier 0) > name-contains match (tier 100) > description-only match (tier 200). Within the same relevance tier, source priority acts as a tiebreaker (lower priority number = higher rank).
+3. **Provenance preservation**: If the same skill slug exists in multiple repositories, all instances appear as separate results with distinct `sourceRepositoryId`, `sourceRepositoryLabel`, and `sourceRepositoryUrl`. Results are never deduplicated across sources — the user chooses which source to install from.
+4. **Lightweight compatibility**: When a repository skill entry includes `compatibilityRequirements`, a lightweight compatibility check runs against the local tool registry at search time. Otherwise `compatibility` remains `null` until install plan creation.
+5. **Source summary**: `MarketplaceSearchResult.sourcesSummary` reports per-source query status (`success` / `error` / `disabled`) with result counts and optional error messages, enabling the UI to display "searched N sources, M unavailable".
+
+### Source-Aware Install Flow
+
+Installation resolves a skill from a **specific repository source**, not from a global registry:
+
+1. Resolve the `MarketplaceRepositorySource` by `sourceRepositoryId` — fail if source not found
+2. Fetch skill artifacts from the source repository via the repository adapter (declarative artifacts, no `package.json`)
 3. Evaluate compatibility — reject if incompatible
-4. Evaluate trust metadata — surfaced in plan (non-blocking)
-5. Require explicit approval for:
-   - declared permissions
-   - required bindings
-   - configuration requirement (when `configSchema` exists)
-6. Create `SkillPackage` with `sourceType: 'marketplace'`, `trustMetadata`, and `marketplaceId`
-7. Create `InstalledSkillRecord` for tracking
+4. Validate approval — reject if required permissions or bindings are not acknowledged
+5. Build trust report from repository metadata (stars, last commit, official flag)
+6. Create `SkillPackage` with `sourceType: 'marketplace'`, `sourceRepositoryUrl` set to the source's `remoteUrl`
+7. Create `InstalledSkillRecord` preserving full origin metadata: `sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`
 8. Register in `SkillRegistry` — skill is now available for runtime use
 
-### Fork Flow
+**Local independence**: Once installed, the skill runs entirely from local data. If the source repository becomes unavailable, the installed skill continues to work. Update checks degrade gracefully (skip unreachable sources).
 
-Forking creates a local editable copy of an installed marketplace skill:
+### Source-Aware Update Flow
+
+Update checks compare the installed skill against its **original source repository**:
+
+1. Look up the `InstalledSkillRecord` to find `sourceRepositoryUrl` and `skillSlug`
+2. Fetch latest artifacts from that specific repository URL
+3. Compare version — if newer, mark `SkillPackage.lifecycleState` as `update_available`
+4. On user-initiated update, replace package artifacts and create a `SkillUpdateRecord` preserving `sourceRepositoryId` and `sourceRepositoryUrl`
+
+### Source-Aware Fork Flow
+
+Forking converts an installed marketplace skill into an independently editable local draft while preserving origin metadata:
 
 1. Load the installed `SkillPackage`
-2. Create a `SkillDraft` with `sourceType: 'local'` and `authorship: { origin: 'user' }`
-3. Preserve manifest, steps, config schema
-4. The fork is independent — marketplace updates do not affect it
+2. Look up the `InstalledSkillRecord` to resolve origin metadata
+3. Create a `SkillDraft` with `sourceType: 'local'` and `authorship: { origin: 'user' }`
+4. Set `forkedFrom: { sourceRepositoryId, sourceRepositoryUrl, skillSlug, originalVersion }` — preserving where the skill came from
+5. Preserve manifest, steps, config schema
+6. The fork is independent — marketplace updates do not affect it, and the draft can be freely edited
+
+For non-marketplace skills (local, builtin), `forkedFrom` is set to `null`.
 
 ### Decision Handler Integration
 
-The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handleSkillInstall` for the runtime `DecisionHandler` interface. `handleSkillInstall` now builds an install plan and performs approval-gated install through the marketplace service. After marketplace search or skill install, the runtime loop continues to the next planner iteration, allowing the agent to use newly available skills.
+The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handleSkillInstall` for the runtime `DecisionHandler` interface. Search results include repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl` per result) and aggregated source status (`sourcesSummary`). Install results include full provenance. After marketplace search or skill install, the runtime loop continues to the next planner iteration (`shouldContinueLoop = true`), allowing the agent to use newly available skills. The runtime tracks whether the most recent search returned empty, and sets `fallbackAfterSearch: true` on subsequent `skill.generate.started` events.
 
 ### Services
 
 | Service | File | Purpose |
 |---|---|---|
-| `MarketplaceRemoteAdapter` | `src/lib/marketplace/marketplace-remote-adapter.ts` | Interface for remote marketplace calls |
-| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/details/compatibility/trust/install-plan/install/update/disable/fork/publish/update-check) |
+| `MarketplaceRepositoryAdapter` | `src/lib/marketplace/marketplace-repository-adapter.ts` | Interface for repository-based marketplace operations |
+| `MarketplaceGitSourceAdapter` | `src/lib/marketplace/github/marketplace-git-source-adapter.ts` | Concrete GitHub adapter implementing the interface |
+| `OfficialGitHubMarketplaceAdapter` | `src/lib/marketplace/github/official-github-marketplace-adapter.ts` | Factory for official marketplace repository |
+| `CustomGitRepositoryMarketplaceAdapter` | `src/lib/marketplace/github/custom-git-repository-marketplace-adapter.ts` | Factory for third-party repositories |
+| `MarketplaceRepositoryIndexResolver` | `src/lib/marketplace/github/marketplace-repository-index-resolver.ts` | Skill discovery from repository contents |
+| `MarketplaceSkillManifestResolver` | `src/lib/marketplace/github/marketplace-skill-manifest-resolver.ts` | Artifact resolution from skill folders |
+| `MarketplaceRepositorySearchService` | `src/lib/marketplace/github/marketplace-repository-search-service.ts` | In-memory search across resolved indices |
+| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
 | `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime DecisionHandler integration |
+| `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
+
 
 ---
 
@@ -1448,11 +1608,27 @@ Selected draft opens in the right detail panel:
 
 ### Marketplace View
 
-Marketplace search results render in the left panel. Selecting a result loads a marketplace detail surface on the right with:
-- compatibility summary
+The marketplace panel includes a collapsible **Repository Sources** section that shows all configured sources with a "Sources (N)" toggle indicating how many are enabled:
+
+- **Official source**: Always present, labeled "Official OS Loop AI", with an "Official" badge. Cannot be removed.
+- **Custom sources**: Users can add third-party repositories via URL + label. Each custom source has an enable/disable toggle and a remove button.
+- **Add repository form**: URL input, label input, and "Add" button to register new custom sources.
+
+Marketplace search results render below, aggregated from all enabled repository sources. Each result card shows:
+- skill title, version, publisher name
+- **repository provenance** — "from {sourceRepositoryLabel}" (e.g., "from Official OS Loop AI" or "from My Custom Repo")
+- official badge when the skill comes from the official repository
+
+Selecting a result loads a marketplace detail surface on the right with:
+- repository provenance (source label and URL link)
+- **TrustBadge** with trust signals from the install plan (verified, official, stars, security status)
+- compatibility summary (warnings, blockers)
 - required permissions
 - required bindings
-- install action
+- Install button
+- **Fork to Local** button (installs then creates an editable local draft)
+
+The install confirmation dialog also shows source repository label and trust badge.
 
 ### Skill Execution / Test View
 
@@ -1493,22 +1669,41 @@ Saving valid config persists `pkg.config` and promotes lifecycle state to `confi
 
 ## Marketplace UX
 
+### Repository Sources Management
+
+The marketplace UI surfaces repository source management directly to the user:
+
+- **Official repository** (`https://github.com/os-loop-ai/marketplace`) is always present and cannot be removed. Bootstrapped automatically on first load.
+- **Custom repositories**: Users add third-party Git repositories by URL. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
+- **Enable/disable**: Each custom source can be toggled. Disabled sources are excluded from search. The "Sources (N)" button in the marketplace panel shows the enabled count.
+- **Remove**: Custom sources can be removed. Official source is protected.
+- **Graceful degradation**: When a repository source is unreachable, the UI shows "N unavailable" in the source summary. Search results from other sources still display.
+
 ### Browse & Search
 
-Search input queries the marketplace remote adapter. Results display as selectable cards (name, description, version, author). Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
+Search input queries all enabled repository sources via the repository adapter. Results display as selectable cards showing title, version, publisher, **source provenance** ("from {sourceRepositoryLabel}"), and official badge. Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
 
 ### Marketplace Detail + Install Flow
 
-Selecting a marketplace skill loads detail and install plan data in the right panel. Install then triggers: detail/plan validation, approval mapping, package download, local package creation (`installed`), registration, and `InstalledSkillRecord` persistence.
+Selecting a marketplace skill loads detail and install plan data in the right panel. The detail view shows:
+- Source repository label and URL
+- TrustBadge (verified, official, stars, security status)
+- Compatibility report with warnings/blockers
+- Required permissions and bindings
+- Install and Fork to Local buttons
+
+Install triggers: artifact download from the source repository, compatibility check, approval mapping, local package creation (`installed` with `sourceRepositoryUrl`), registration, and `InstalledSkillRecord` persistence (with `sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`).
+
+The install confirmation dialog includes source repository label and trust badge for informed consent.
 
 ### Fork to Local
 
-"Fork to Local" creates an editable `SkillDraft` from any installed package, with `sourceType: 'local'` and `authorship: { origin: 'user' }`. The fork appears in the My Skills tab ready for editing.
+"Fork to Local" in the marketplace detail view first installs the skill, then creates an editable `SkillDraft` from the installed package, with `sourceType: 'local'` and `authorship: { origin: 'user' }`. The fork appears in the My Skills tab ready for editing. Fork origin metadata is preserved for provenance tracking.
 
 ### Trust, Compatibility, and Update State
 
 Installed/package detail surfaces show:
-- **Trust badge**: verified icon, install count, rating with count, security status (audited/unaudited/flagged)
+- **Trust badge**: verified icon, repository stars, security status (audited/unaudited/flagged), official badge
 - **Compatibility indicator**: compatible (green), partially compatible (yellow), incompatible (red) with warning/blocker lists
 - **Update indicator**: version diff badge with "Update" button when `update_available`
 
@@ -1834,4 +2029,6 @@ Phase 17 complete: voice interaction system (voice session entity/repository, 8-
 Phase 19 complete: browser-local scheduler system (scheduled task CRUD, reconciliation engine, missed-run policies catch_up/replay/skip, retry with fixed/exponential backoff, runtime integration via executeRun, scheduler UI with task list/form/run history/policy badges — schema v7, 59 tests across 6 test files).
 Phase 20 complete: observability, run history, execution viewer & replay system (observability service, replay builder, observability store, run history list, run detail view, step detail view, activity timeline, replay viewer with controls, history page — 38 tests across 6 test files).
 Phase 21 complete: optional sync system (SyncRemoteAdapter interface, change tracking, entity merge policies with last-write-wins + tombstones, secret sync policies with 3-layer protection, sync queue with state machine, device registration, state snapshots, sync engine orchestrator, HttpSyncRemoteAdapter + NullSyncRemoteAdapter, NextAuth.js OAuth, Next.js API routes for sync/account/devices, Supabase server-side integration, expanded SyncPreferences with validation — schema v8, 76 tests across 11 test files).
+Phase 22 complete: runtime marketplace integration refactor — repository-backed reuse-before-generate (wired real GitHub adapter into ChatRuntimeRunner and SchedulerRuntimeRunner, enriched marketplace events with repository provenance and sourcesSummary, added fallbackAfterSearch indicator to generate events, 6 integration tests — 1598 tests across 162 test files).
+Phase 23 complete: marketplace UI refactor for repository-based architecture — repository source management UI (add/remove/enable/disable custom sources, official source always present), collapsible sources panel in marketplace browser, repository provenance on skill cards ("from {sourceLabel}"), TrustBadge and source metadata in marketplace detail view, Fork to Local button, source info and trust badge in install confirmation dialog, skill store wired to real RepositorySourceRepository — 25 new tests across 6 test files, 1623 total tests across 166 test files.
 Architecture documentation is locked.

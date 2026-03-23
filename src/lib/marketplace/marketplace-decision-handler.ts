@@ -6,10 +6,10 @@ import type {
 } from '@/types';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
 import {
-  search,
-  createInstallPlan,
+  searchRepositories,
+  createRepositoryInstallPlan,
   approveInstallPlan,
-  installSkill,
+  installFromRepository,
   type MarketplaceServiceDeps,
 } from './marketplace-service';
 
@@ -25,10 +25,9 @@ export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandle
     async handleMarketplaceSearch(
       decision: MarketplaceSearchDecision,
     ): Promise<MarketplaceSearchResultEntry> {
-      const searchResult = await search(
+      const searchResult = await searchRepositories(
         deps.marketplaceServiceDeps,
         decision.query,
-        decision.filters as import('./marketplace-remote-adapter').MarketplaceSearchFilters | null,
         1,
         10,
       );
@@ -37,21 +36,27 @@ export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandle
         type: 'marketplace_search',
         resultCount: searchResult.results.length,
         results: searchResult.results.map((ref) => ({
-          id: ref.marketplaceId,
-          name: ref.name,
-          description: ref.description,
+          sourceRepositoryId: ref.sourceRepositoryId,
+          skillSlug: ref.skillSlug,
+          title: ref.title,
+          shortDescription: ref.shortDescription,
+          sourceRepositoryUrl: ref.sourceRepositoryUrl,
         })),
+        sourcesSummary: searchResult.sourcesSummary,
       };
     },
 
     async handleSkillInstall(decision: SkillInstallDecision): Promise<SkillInstallResult> {
-      const plan = await createInstallPlan(
+      const plan = await createRepositoryInstallPlan(
         deps.marketplaceServiceDeps,
-        decision.marketplaceSkillId,
+        decision.sourceRepositoryId,
+        decision.skillSlug,
       );
-      const { skillId, version } = await installSkill(
+      const { skillId, version, sourceRepositoryId, sourceRepositoryUrl } = await installFromRepository(
         deps.marketplaceServiceDeps,
-        decision.marketplaceSkillId,
+        decision.sourceRepositoryId,
+        decision.skillSlug,
+        'latest',
         approveInstallPlan(plan),
       );
 
@@ -59,6 +64,8 @@ export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandle
         type: 'skill_install',
         skillId,
         version,
+        sourceRepositoryId,
+        sourceRepositoryUrl,
       };
     },
   };

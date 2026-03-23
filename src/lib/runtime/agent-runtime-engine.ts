@@ -176,6 +176,7 @@ export async function executeRun(
   let stepNumber = 0;
   let paused = false;
   let pauseReason: string | undefined;
+  let lastSearchWasEmpty = false;
 
   // Build sensitive patterns for thinking sanitization
   const sensitivePatterns: string[] = [];
@@ -600,13 +601,14 @@ export async function executeRun(
     });
 
     const result = await decisionHandler.handleMarketplaceSearch(decision);
+    lastSearchWasEmpty = result.resultCount === 0;
 
     eventBus.emit({
       eventId: idGen(),
       runId,
       timestamp: tsGen(),
       type: 'marketplace.search.completed',
-      payload: { resultCount: result.resultCount, results: result.results },
+      payload: { resultCount: result.resultCount, results: result.results, sourcesSummary: result.sourcesSummary },
     });
 
     return result;
@@ -618,7 +620,12 @@ export async function executeRun(
       runId,
       timestamp: tsGen(),
       type: 'skill.install.started',
-      payload: { skillId: decision.marketplaceSkillId, skillName: decision.marketplaceSkillId },
+      payload: {
+        skillId: decision.skillSlug,
+        skillName: decision.skillSlug,
+        sourceRepositoryId: decision.sourceRepositoryId,
+        sourceRepositoryUrl: '',
+      },
     });
 
     const result = await decisionHandler.handleSkillInstall(decision);
@@ -628,7 +635,13 @@ export async function executeRun(
       runId,
       timestamp: tsGen(),
       type: 'skill.install.completed',
-      payload: { skillId: result.skillId, skillName: decision.marketplaceSkillId, version: result.version },
+      payload: {
+        skillId: result.skillId,
+        skillName: decision.skillSlug,
+        version: result.version,
+        sourceRepositoryId: result.sourceRepositoryId,
+        sourceRepositoryUrl: result.sourceRepositoryUrl,
+      },
     });
 
     return result;
@@ -637,12 +650,15 @@ export async function executeRun(
   async function handleSkillGenerateLocal(
     decision: SkillGenerateLocalDecision,
   ): Promise<ExecutionResult> {
+    const fallbackAfterSearch = lastSearchWasEmpty;
+    lastSearchWasEmpty = false;
+
     eventBus.emit({
       eventId: idGen(),
       runId,
       timestamp: tsGen(),
       type: 'skill.generate.started',
-      payload: { description: decision.description },
+      payload: { description: decision.description, fallbackAfterSearch },
     });
 
     const result = await decisionHandler.handleSkillGenerateLocal(decision);

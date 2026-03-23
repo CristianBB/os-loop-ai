@@ -40,7 +40,7 @@ function narrowDecision(d: AgentDecision): string {
     case 'memory_write': return `memory:${d.category}`;
     case 'conversation_compact': return 'compact';
     case 'marketplace_search': return `search:${d.query}`;
-    case 'skill_install': return `install:${d.marketplaceSkillId}`;
+    case 'skill_install': return `install:${d.sourceRepositoryId}:${d.skillSlug}`;
     case 'skill_generate_local': return `generate:${d.description}`;
     case 'skill_update_local': return `update:${d.skillId}`;
     case 'request_approval': return `approval:${d.action}`;
@@ -144,7 +144,7 @@ describe('AgentDecision discrimination', () => {
     { type: 'memory_write', category: 'episodic', content: 'test', metadata: {} },
     { type: 'conversation_compact' },
     { type: 'marketplace_search', query: 'search tool', filters: null },
-    { type: 'skill_install', marketplaceSkillId: 'mp-1' },
+    { type: 'skill_install', sourceRepositoryId: 'src-1', skillSlug: 'mp-1' },
     { type: 'skill_generate_local', description: 'A summarizer', constraints: [] },
     { type: 'skill_update_local', skillId: 's1', changes: {} },
     { type: 'request_approval', action: 'delete', reason: 'cleanup', options: ['yes', 'no'] },
@@ -171,8 +171,8 @@ describe('ExecutionResult discrimination', () => {
     { type: 'self_modify_document', documentType: 'user_model', newVersion: 2 },
     { type: 'memory_write', memoryId: id },
     { type: 'conversation_compact', checkpointId: id, messagesCompacted: 20 },
-    { type: 'marketplace_search', resultCount: 5, results: [] },
-    { type: 'skill_install', skillId: id, version: '1.0.0' },
+    { type: 'marketplace_search', resultCount: 5, results: [], sourcesSummary: [] },
+    { type: 'skill_install', skillId: id, version: '1.0.0', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' },
     { type: 'skill_generate_local', skillId: id, skillName: 'summarizer' },
     { type: 'skill_update_local', skillId: 's1', newVersion: '1.1.0' },
     { type: 'request_approval', decision: 'approve', resolvedBy: 'user' },
@@ -229,10 +229,10 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('skill.completed', { skillId: 's1', result: {}, duration: 200 }),
     makeEvent('skill.failed', { skillId: 's1', error: 'crash', duration: 100 }),
     makeEvent('marketplace.search.started', { query: 'search tool' }),
-    makeEvent('marketplace.search.completed', { resultCount: 5, results: [] }),
-    makeEvent('skill.install.started', { skillId: 's1', skillName: 'Search' }),
-    makeEvent('skill.install.completed', { skillId: 's1', skillName: 'Search', version: '1.0.0' }),
-    makeEvent('skill.generate.started', { description: 'A summarizer' }),
+    makeEvent('marketplace.search.completed', { resultCount: 5, results: [], sourcesSummary: [] }),
+    makeEvent('skill.install.started', { skillId: 's1', skillName: 'Search', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' }),
+    makeEvent('skill.install.completed', { skillId: 's1', skillName: 'Search', version: '1.0.0', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' }),
+    makeEvent('skill.generate.started', { description: 'A summarizer', fallbackAfterSearch: false }),
     makeEvent('skill.generate.completed', { skillId: 's1', skillName: 'Summarizer' }),
     makeEvent('approval.requested', { action: 'delete', reason: 'cleanup', options: ['yes'] }),
     makeEvent('approval.resolved', { decision: 'yes', resolvedBy: 'user' }),

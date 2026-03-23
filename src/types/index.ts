@@ -183,6 +183,7 @@ export type {
   SkillStep,
   SkillStepType,
   SkillAuthorshipMeta,
+  ForkOriginMetadata,
   SkillPackage,
   SkillDraft,
   SkillExecutionDefinition,
@@ -213,8 +214,8 @@ export type {
 export type {
   CompatibilityStatus,
   SecurityStatus,
-  MarketplaceSkillRef,
-  MarketplacePublisher,
+  MarketplaceSearchSourceStatusKind,
+  MarketplaceSearchSourceStatus,
   MarketplaceSearchResult,
   MarketplaceCompatibilityReport,
   MarketplaceTrustReport,
@@ -222,7 +223,24 @@ export type {
   MarketplaceInstallApproval,
   InstalledSkillRecord,
   SkillUpdateRecord,
+  MarketplacePublicationPayload,
 } from './marketplace';
+
+// Marketplace Repository
+export type {
+  RepositorySourceKind,
+  RepositoryTrustMode,
+  MarketplaceRepositorySource,
+  OfficialMarketplaceRepositorySource,
+  CustomMarketplaceRepositorySource,
+  MarketplaceRepositoryRegistry,
+  MarketplaceRepositorySkillRef,
+  MarketplaceRepositoryIndex,
+  RepositoryTrustReport,
+  RepositorySkillEntry,
+  RepositorySkillArtifacts,
+  RepositoryMetadata,
+} from './marketplace-repository';
 
 // Voice
 export type {

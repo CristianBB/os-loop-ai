@@ -35,7 +35,7 @@ export async function activateSkill(
     version: draft.version,
     sourceType: draft.sourceType,
     lifecycleState: 'ready',
-    marketplaceId: null,
+    sourceRepositoryUrl: null,
     author: draft.author,
     authorship: draft.authorship,
     manifest: draft.manifest as SkillManifest,

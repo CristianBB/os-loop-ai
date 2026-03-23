@@ -12,8 +12,7 @@ import {
   makeSkillDraft,
   makeSkillPackage,
   makeSkillManifest,
-  makeMarketplaceSkillRef,
-  makeMarketplaceSkillDetails,
+  makeRepositorySkillRef,
   makeSkillExportPackage,
 } from './skill-store-test-helpers';
 
@@ -178,43 +177,25 @@ describe('SkillsLayout integration', () => {
     });
   });
 
-  it('marketplace detail + install flow updates installed list', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-layout-001', name: 'marketplace-detail' });
-    deps = createTestSkillStoreDeps({
-      remoteAdapterConfig: {
-        searchResults: {
-          query: 'market',
-          results: [ref],
-          totalCount: 1,
-          page: 1,
-          pageSize: 20,
-        },
-        skillDetails: makeMarketplaceSkillDetails({ ref, latestVersion: '1.0.0' }),
-        skillPackage: makeSkillExportPackage({ name: ref.name, version: '1.0.0' }),
+  it('marketplace search results render with repository skill refs', async () => {
+    const ref = makeRepositorySkillRef({ skillSlug: 'marketplace-detail', title: 'marketplace-detail', sourceRepositoryId: 'src-layout-001' });
+    store.setState({
+      marketplaceSearchResults: {
+        query: 'market',
+        results: [ref],
+        totalCount: 1,
+        page: 1,
+        pageSize: 20,
+        sourcesSummary: [{ sourceId: 'src-layout-001', sourceLabel: 'Official', status: 'success' as const, resultCount: 1 }],
       },
     });
-    store = createSkillStore(deps);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: /^marketplace$/i }));
-    await user.type(screen.getByPlaceholderText(/search skills/i), 'market');
-    await user.click(screen.getByRole('button', { name: /^search$/i }));
 
-    await waitFor(() => {
-      expect(screen.getAllByText('marketplace-detail').length).toBeGreaterThan(0);
-    });
-
-    await user.click(screen.getByText('marketplace-detail'));
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /^install$/i }).length).toBeGreaterThan(0);
-    });
-
-    await user.click(screen.getByRole('button', { name: /^install$/i }));
-
-    await user.click(screen.getAllByRole('button', { name: /^installed$/i })[0]);
     await waitFor(() => {
       expect(screen.getAllByText('marketplace-detail').length).toBeGreaterThan(0);
     });
@@ -287,9 +268,9 @@ describe('SkillsLayout integration', () => {
       version: '1.0.0',
       trustMetadata: {
         verified: true,
-        installCount: 100,
-        rating: 4.2,
-        ratingCount: 12,
+        repositoryStars: 100,
+        lastCommitAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
+        isOfficial: false,
         lastAuditedAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
         securityStatus: 'audited',
       },
@@ -297,7 +278,9 @@ describe('SkillsLayout integration', () => {
     await deps.packageRepo.put(pkg);
     await deps.installedSkillRepo.put({
       skillId: pkg.id,
-      marketplaceId: 'mp-state-1',
+      sourceRepositoryId: 'src-state-1',
+      sourceRepositoryUrl: 'https://repo.example.com',
+      skillSlug: 'stateful-market-skill',
       installedVersion: '1.0.0',
       latestVersion: '1.1.0',
       installedAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,

@@ -37,11 +37,11 @@ export interface SkillManifest {
 
 export interface TrustMetadata {
   verified: boolean;
-  installCount: number;
-  rating: number;
-  ratingCount: number;
   lastAuditedAt: IsoDateString | null;
   securityStatus: 'unaudited' | 'audited' | 'flagged';
+  repositoryStars: number | null;
+  lastCommitAt: IsoDateString | null;
+  isOfficial: boolean;
 }
 
 // --- SkillStep discriminated union (6 variants) ---
@@ -102,6 +102,15 @@ export interface SkillAuthorshipMeta {
   agentRunId?: UUIDv7;
 }
 
+// --- Fork origin tracking ---
+
+export interface ForkOriginMetadata {
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
+  skillSlug: string;
+  originalVersion: string;
+}
+
 // --- Skill entities ---
 
 export interface SkillPackage extends Timestamped {
@@ -111,7 +120,7 @@ export interface SkillPackage extends Timestamped {
   version: string;
   sourceType: SkillSourceType;
   lifecycleState: SkillLifecycleState;
-  marketplaceId: string | null;
+  sourceRepositoryUrl: string | null;
   author: string;
   authorship: SkillAuthorshipMeta;
   manifest: SkillManifest;
@@ -139,6 +148,7 @@ export interface SkillDraft {
   runtimeDependencies: string[];
   requiredTools: string[];
   docs: string | null;
+  forkedFrom: ForkOriginMetadata | null;
   createdAt: IsoDateString;
   updatedAt: IsoDateString;
 }

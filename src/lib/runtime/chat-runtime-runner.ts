@@ -12,6 +12,7 @@ import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  RepositorySourceRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -23,7 +24,8 @@ import {
   createLocalStorageInspectorHandler,
 } from '@/lib/tools';
 import { executeRun } from '@/lib/runtime/agent-runtime-engine';
-import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
+import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
@@ -52,8 +54,25 @@ export interface ChatRuntimeRunnerDeps {
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
+  repositorySourceRepo?: RepositorySourceRepository;
+  repositoryAdapter?: MarketplaceRepositoryAdapter;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+}
+
+function createNoopRepositorySourceRepo(): RepositorySourceRepository {
+  return {
+    async get() { return undefined; },
+    async getAll() { return []; },
+    async put() { return ''; },
+    async bulkPut() { return []; },
+    async delete() {},
+    async count() { return 0; },
+    async clear() {},
+    async getByUrl() { return undefined; },
+    async getEnabled() { return []; },
+    async getByKind() { return []; },
+  };
 }
 
 export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntimeRunner {
@@ -81,7 +100,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       const marketplaceDecisionHandler = createMarketplaceDecisionHandler({
         marketplaceServiceDeps: {
-          remoteAdapter: createNoopMarketplaceAdapter(),
+          repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
+          repositorySourceRepo: deps.repositorySourceRepo ?? createNoopRepositorySourceRepo(),
           installedSkillRepo: deps.installedSkillRepo,
           updateRecordRepo: deps.updateRecordRepo,
           cachedMetaRepo: deps.cachedMetaRepo,
@@ -319,7 +339,7 @@ class LocalFallbackProvider {
       [...context.recentRawTurns]
         .reverse()
         .find((turn) => turn.role === 'user')
-        ?.contentBlocks.find((block) => block.type === 'text' && block.text.trim())?.text ?? '';
+        ?.contentBlocks.find((block): block is Extract<typeof block, { type: 'text' }> => block.type === 'text' && 'text' in block && Boolean(block.text.trim()))?.text ?? '';
 
     if (!lastUserMessage) {
       return 'Ready when you are.';

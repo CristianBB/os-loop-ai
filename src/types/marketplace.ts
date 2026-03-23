@@ -1,29 +1,26 @@
 import type { IsoDateString, UUIDv7 } from './common';
+import type { MarketplaceRepositorySkillRef } from './marketplace-repository';
 
 export type CompatibilityStatus = 'compatible' | 'partially_compatible' | 'incompatible';
 export type SecurityStatus = 'unaudited' | 'audited' | 'flagged';
 
-export interface MarketplaceSkillRef {
-  readonly marketplaceId: string;
-  name: string;
-  description: string;
-  version: string;
-  author: string;
-}
+export type MarketplaceSearchSourceStatusKind = 'success' | 'error' | 'disabled';
 
-export interface MarketplacePublisher {
-  readonly id: UUIDv7;
-  name: string;
-  verified: boolean;
-  skillCount: number;
+export interface MarketplaceSearchSourceStatus {
+  sourceId: string;
+  sourceLabel: string;
+  status: MarketplaceSearchSourceStatusKind;
+  resultCount: number;
+  errorMessage?: string;
 }
 
 export interface MarketplaceSearchResult {
   query: string;
-  results: MarketplaceSkillRef[];
+  results: MarketplaceRepositorySkillRef[];
   totalCount: number;
   page: number;
   pageSize: number;
+  sourcesSummary: MarketplaceSearchSourceStatus[];
 }
 
 export interface MarketplaceCompatibilityReport {
@@ -36,15 +33,16 @@ export interface MarketplaceCompatibilityReport {
 export interface MarketplaceTrustReport {
   readonly skillId: string;
   verified: boolean;
-  installCount: number;
-  rating: number;
-  ratingCount: number;
   lastAuditedAt: IsoDateString | null;
   securityStatus: SecurityStatus;
+  repositoryStars: number | null;
+  lastCommitAt: IsoDateString | null;
+  isOfficial: boolean;
 }
 
 export interface MarketplaceInstallPlan {
-  skillRef: MarketplaceSkillRef;
+  sourceRepositoryId: string;
+  skillRef: MarketplaceRepositorySkillRef;
   compatibilityReport: MarketplaceCompatibilityReport;
   trustReport: MarketplaceTrustReport;
   requiredBindings: string[];
@@ -62,7 +60,9 @@ export interface MarketplaceInstallApproval {
 
 export interface InstalledSkillRecord {
   readonly skillId: UUIDv7;
-  readonly marketplaceId: string;
+  readonly sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
+  skillSlug: string;
   installedVersion: string;
   latestVersion: string | null;
   installedAt: IsoDateString;
@@ -72,8 +72,21 @@ export interface InstalledSkillRecord {
 export interface SkillUpdateRecord {
   readonly id: UUIDv7;
   readonly skillId: UUIDv7;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
   fromVersion: string;
   toVersion: string;
   changesDescription: string;
   updatedAt: IsoDateString;
+}
+
+export interface MarketplacePublicationPayload {
+  slug: string;
+  version: string;
+  manifest: Record<string, unknown>;
+  executionDefinition: Record<string, unknown>;
+  docs: string | null;
+  configSchema: Record<string, unknown> | null;
+  author: string;
+  description: string;
 }

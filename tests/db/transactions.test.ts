@@ -112,7 +112,7 @@ describe('Database transactions', () => {
         version: '1.0.0',
         sourceType: 'marketplace',
         lifecycleState: 'installed',
-        marketplaceId: 'mp-search-1',
+        sourceRepositoryUrl: null,
         author: 'dev',
         authorship: { origin: 'user' },
         manifest: {
@@ -137,7 +137,9 @@ describe('Database transactions', () => {
 
       const record: InstalledSkillRecord = {
         skillId: makeId(1),
-        marketplaceId: 'mp-search-1',
+        sourceRepositoryId: 'repo-official',
+        sourceRepositoryUrl: 'https://github.com/example/skills',
+        skillSlug: 'web-search',
         installedVersion: '1.0.0',
         latestVersion: null,
         installedAt: ts,
@@ -152,7 +154,7 @@ describe('Database transactions', () => {
       expect(savedPkg).toBeDefined();
       expect(savedPkg!.name).toBe('search');
       expect(savedRecord).toBeDefined();
-      expect(savedRecord!.marketplaceId).toBe('mp-search-1');
+      expect(savedRecord!.sourceRepositoryId).toBe('repo-official');
     });
   });
 });

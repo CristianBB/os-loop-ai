@@ -126,22 +126,28 @@ export interface MarketplaceSearchStartedPayload {
 
 export interface MarketplaceSearchCompletedPayload {
   resultCount: number;
-  results: Array<{ id: string; name: string; description: string }>;
+  results: Array<{ sourceRepositoryId: string; skillSlug: string; title: string; shortDescription: string; sourceRepositoryUrl: string }>;
+  sourcesSummary: Array<{ sourceId: string; sourceLabel: string; status: string; resultCount: number; errorMessage?: string }>;
 }
 
 export interface SkillInstallStartedPayload {
   skillId: string;
   skillName: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
 }
 
 export interface SkillInstallCompletedPayload {
   skillId: string;
   skillName: string;
   version: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
 }
 
 export interface SkillGenerateStartedPayload {
   description: string;
+  fallbackAfterSearch: boolean;
 }
 
 export interface SkillGenerateCompletedPayload {

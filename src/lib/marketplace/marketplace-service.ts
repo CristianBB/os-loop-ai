@@ -4,34 +4,38 @@ import type {
   SkillPackage,
   SkillDraft,
   SkillManifest,
+  ForkOriginMetadata,
   MarketplaceSearchResult,
+  MarketplaceSearchSourceStatus,
   MarketplaceCompatibilityReport,
   MarketplaceTrustReport,
   MarketplaceInstallPlan,
   MarketplaceInstallApproval,
+  MarketplacePublicationPayload,
   CompatibilityStatus,
   InstalledSkillRecord,
   SkillUpdateRecord,
+  MarketplaceRepositorySource,
+  MarketplaceRepositorySkillRef,
 } from '@/types';
+import type { RepositorySkillEntry } from '@/types/marketplace-repository';
 import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   SkillPackageRepository,
   SkillDraftRepository,
+  RepositorySourceRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { checkSkillCompatibility } from '@/lib/skills/skill-compatibility-service';
 import { exportSkill } from '@/lib/skills/skill-import-export-service';
-import type {
-  MarketplaceRemoteAdapter,
-  MarketplaceSearchFilters,
-  MarketplaceSkillDetails,
-} from './marketplace-remote-adapter';
+import type { MarketplaceRepositoryAdapter } from './marketplace-repository-adapter';
 
 export interface MarketplaceServiceDeps {
-  remoteAdapter: MarketplaceRemoteAdapter;
+  repositoryAdapter: MarketplaceRepositoryAdapter;
+  repositorySourceRepo: RepositorySourceRepository;
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
@@ -41,39 +45,6 @@ export interface MarketplaceServiceDeps {
   toolRegistry: ToolRegistry;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
-}
-
-export async function search(
-  deps: MarketplaceServiceDeps,
-  query: string,
-  filters: MarketplaceSearchFilters | null,
-  page: number,
-  pageSize: number,
-): Promise<MarketplaceSearchResult> {
-  try {
-    const result = await deps.remoteAdapter.search(query, filters, page, pageSize);
-
-    for (const ref of result.results) {
-      await deps.cachedMetaRepo.put(ref);
-    }
-
-    return result;
-  } catch {
-    return {
-      query,
-      results: [],
-      totalCount: 0,
-      page,
-      pageSize,
-    };
-  }
-}
-
-export async function getSkillDetails(
-  deps: MarketplaceServiceDeps,
-  marketplaceId: string,
-): Promise<MarketplaceSkillDetails> {
-  return deps.remoteAdapter.getSkillDetails(marketplaceId);
 }
 
 export function evaluateCompatibility(
@@ -115,43 +86,222 @@ export function evaluateCompatibility(
   };
 }
 
-export function evaluateTrust(
-  details: MarketplaceSkillDetails,
-): MarketplaceTrustReport {
-  return details.trust;
+function evaluateCompatibilityFromRequirements(
+  deps: MarketplaceServiceDeps,
+  compatibilityRequirements: string[],
+): MarketplaceCompatibilityReport {
+  const minimalManifest: SkillManifest = {
+    capabilities: [],
+    requiredBindings: [],
+    permissions: [],
+    inputSchema: {},
+    outputSchema: {},
+    compatibilityRequirements,
+  };
+  return evaluateCompatibility(deps, minimalManifest, compatibilityRequirements);
 }
 
-export async function createInstallPlan(
+function sourceToSkillRef(
+  source: MarketplaceRepositorySource,
+  entry: { name: string; description: string; version: string; author: string; folderPath: string; tags: string[] },
+): MarketplaceRepositorySkillRef {
+  return {
+    sourceRepositoryId: source.id,
+    sourceRepositoryLabel: source.label,
+    sourceRepositoryUrl: source.remoteUrl,
+    skillSlug: entry.name,
+    folderPath: entry.folderPath,
+    version: entry.version,
+    title: entry.name,
+    shortDescription: entry.description,
+    tags: entry.tags,
+    publisher: { name: entry.author },
+    trust: {
+      isOfficial: source.isOfficial,
+      securityStatus: 'unaudited',
+      repositoryStars: null,
+      lastCommitAt: null,
+    },
+    compatibility: null,
+    manifestResolved: false,
+    declarativeArtifactResolved: false,
+  };
+}
+
+export function computeSearchRelevance(
+  entry: { name: string; description: string },
+  query: string,
+  sourcePriority: number,
+): number {
+  if (query === '') {
+    return sourcePriority * 0.001;
+  }
+
+  const lowerQuery = query.toLowerCase();
+  const lowerName = entry.name.toLowerCase();
+
+  if (lowerName === lowerQuery) {
+    return 0 + sourcePriority * 0.001;
+  }
+  if (lowerName.includes(lowerQuery)) {
+    return 100 + sourcePriority * 0.001;
+  }
+  return 200 + sourcePriority * 0.001;
+}
+
+export async function searchRepositories(
   deps: MarketplaceServiceDeps,
-  marketplaceId: string,
+  query: string,
+  page: number,
+  pageSize: number,
+): Promise<MarketplaceSearchResult> {
+  const allSources = await deps.repositorySourceRepo.getAll();
+  const enabledSources = allSources.filter((s) => s.enabled);
+  const disabledSources = allSources.filter((s) => !s.enabled);
+  const sortedSources = [...enabledSources].sort((a, b) => a.priority - b.priority);
+
+  const sourcesSummary: MarketplaceSearchSourceStatus[] = [];
+  const scoredResults: Array<{ ref: MarketplaceRepositorySkillRef; score: number }> = [];
+
+  for (const source of sortedSources) {
+    try {
+      const entries = await deps.repositoryAdapter.listSkills(source.remoteUrl);
+      const lowerQuery = query.toLowerCase();
+
+      const matching = lowerQuery === ''
+        ? entries
+        : entries.filter(
+            (entry) =>
+              entry.name.toLowerCase().includes(lowerQuery) ||
+              entry.description.toLowerCase().includes(lowerQuery),
+          );
+
+      for (const entry of matching) {
+        const ref = sourceToSkillRef(source, entry);
+
+        if (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) {
+          const report = evaluateCompatibilityFromRequirements(deps, entry.compatibilityRequirements);
+          ref.compatibility = { status: report.status, warnings: report.warnings };
+        }
+
+        const score = computeSearchRelevance(entry, query, source.priority);
+        scoredResults.push({ ref, score });
+      }
+
+      sourcesSummary.push({
+        sourceId: source.id,
+        sourceLabel: source.label,
+        status: 'success',
+        resultCount: matching.length,
+      });
+    } catch (err) {
+      sourcesSummary.push({
+        sourceId: source.id,
+        sourceLabel: source.label,
+        status: 'error',
+        resultCount: 0,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  for (const source of disabledSources) {
+    sourcesSummary.push({
+      sourceId: source.id,
+      sourceLabel: source.label,
+      status: 'disabled',
+      resultCount: 0,
+    });
+  }
+
+  scoredResults.sort((a, b) => a.score - b.score);
+
+  const allResults = scoredResults.map((sr) => sr.ref);
+  const totalCount = allResults.length;
+  const start = (page - 1) * pageSize;
+  const paged = allResults.slice(start, start + pageSize);
+
+  for (const ref of paged) {
+    await deps.cachedMetaRepo.put(ref);
+  }
+
+  return { query, results: paged, totalCount, page, pageSize, sourcesSummary };
+}
+
+export async function createRepositoryInstallPlan(
+  deps: MarketplaceServiceDeps,
+  sourceRepositoryId: string,
+  skillSlug: string,
 ): Promise<MarketplaceInstallPlan> {
-  const details = await deps.remoteAdapter.getSkillDetails(marketplaceId);
-  const exportPkg = await deps.remoteAdapter.fetchSkillPackage(
-    marketplaceId,
-    details.latestVersion,
+  const source = await deps.repositorySourceRepo.get(sourceRepositoryId);
+  if (!source) {
+    throw new Error(`Repository source not found: ${sourceRepositoryId}`);
+  }
+
+  const artifacts = await deps.repositoryAdapter.fetchSkillArtifacts(
+    source.remoteUrl,
+    skillSlug,
+    'latest',
   );
 
   const compatibilityReport = evaluateCompatibility(
     deps,
-    details.manifest,
-    exportPkg.requiredTools,
+    artifacts.manifest,
+    artifacts.manifest.compatibilityRequirements,
   );
-  const trustReport = evaluateTrust(details);
 
-  const requiredPermissions = details.manifest.permissions.map(
+  const repoMeta = await deps.repositoryAdapter.getRepositoryMetadata(source.remoteUrl);
+
+  const skillRef: MarketplaceRepositorySkillRef = {
+    sourceRepositoryId: source.id,
+    sourceRepositoryLabel: source.label,
+    sourceRepositoryUrl: source.remoteUrl,
+    skillSlug,
+    folderPath: `skills/${skillSlug}`,
+    version: artifacts.version,
+    title: artifacts.name,
+    shortDescription: artifacts.description,
+    tags: [],
+    publisher: { name: artifacts.author },
+    trust: {
+      isOfficial: source.isOfficial,
+      securityStatus: 'unaudited',
+      repositoryStars: repoMeta.stars,
+      lastCommitAt: repoMeta.lastCommitAt,
+    },
+    compatibility: {
+      status: compatibilityReport.status,
+      warnings: compatibilityReport.warnings,
+    },
+    manifestResolved: true,
+    declarativeArtifactResolved: true,
+  };
+
+  const trustReport: MarketplaceTrustReport = {
+    skillId: skillSlug,
+    verified: false,
+    lastAuditedAt: null,
+    securityStatus: 'unaudited',
+    repositoryStars: repoMeta.stars,
+    lastCommitAt: repoMeta.lastCommitAt,
+    isOfficial: source.isOfficial,
+  };
+
+  const requiredPermissions = artifacts.manifest.permissions.map(
     (permission) => `${permission.type}:${permission.scope}`,
   );
 
   return {
-    skillRef: details.ref,
+    sourceRepositoryId: source.id,
+    skillRef,
     compatibilityReport: {
       ...compatibilityReport,
-      skillId: details.ref.marketplaceId,
+      skillId: skillSlug,
     },
     trustReport,
-    requiredBindings: details.requiredBindings,
+    requiredBindings: artifacts.manifest.requiredBindings.map((b) => b.name),
     requiredPermissions,
-    requiresConfiguration: exportPkg.configSchema !== null,
+    requiresConfiguration: artifacts.configSchema !== null,
     estimatedSize: null,
   };
 }
@@ -198,58 +348,85 @@ function validateInstallApproval(
   }
 }
 
-export async function installSkill(
+export async function installFromRepository(
   deps: MarketplaceServiceDeps,
-  marketplaceId: string,
+  sourceRepositoryId: string,
+  skillSlug: string,
+  version: string,
   approval: MarketplaceInstallApproval,
-): Promise<{ skillId: UUIDv7; version: string }> {
-  const existing = await deps.installedSkillRepo.getByMarketplaceId(marketplaceId);
-  if (existing) {
-    throw new Error(`Skill with marketplace ID "${marketplaceId}" is already installed`);
+): Promise<{ skillId: UUIDv7; version: string; sourceRepositoryId: string; sourceRepositoryUrl: string }> {
+  const source = await deps.repositorySourceRepo.get(sourceRepositoryId);
+  if (!source) {
+    throw new Error(`Repository source not found: ${sourceRepositoryId}`);
   }
 
-  const plan = await createInstallPlan(deps, marketplaceId);
-  validateInstallApproval(plan, approval);
-  const details = await deps.remoteAdapter.getSkillDetails(marketplaceId);
-  const exportPkg = await deps.remoteAdapter.fetchSkillPackage(
-    marketplaceId,
-    details.latestVersion,
+  const existing = await deps.installedSkillRepo.getBySkillSlug(skillSlug, sourceRepositoryId);
+  if (existing) {
+    throw new Error(`Skill "${skillSlug}" from ${source.remoteUrl} is already installed`);
+  }
+
+  const artifacts = await deps.repositoryAdapter.fetchSkillArtifacts(source.remoteUrl, skillSlug, version);
+
+  const compatibilityReport = evaluateCompatibility(
+    deps,
+    artifacts.manifest,
+    artifacts.manifest.compatibilityRequirements,
   );
 
-  const compatReport = plan.compatibilityReport;
-  if (compatReport.status === 'incompatible') {
+  if (compatibilityReport.status === 'incompatible') {
     throw new Error(
-      `Skill is incompatible: ${compatReport.blockers.join('; ')}`,
+      `Skill is incompatible: ${compatibilityReport.blockers.join('; ')}`,
     );
   }
+
+  const requiredPermissions = artifacts.manifest.permissions.map(
+    (p) => `${p.type}:${p.scope}`,
+  );
+  const requiredBindings = artifacts.manifest.requiredBindings.map((b) => b.name);
+
+  validateInstallApproval(
+    {
+      sourceRepositoryId: source.id,
+      skillRef: {} as MarketplaceRepositorySkillRef,
+      compatibilityReport: { ...compatibilityReport, skillId: skillSlug },
+      trustReport: {} as MarketplaceTrustReport,
+      requiredBindings,
+      requiredPermissions,
+      requiresConfiguration: artifacts.configSchema !== null,
+      estimatedSize: null,
+    },
+    approval,
+  );
+
+  const repoMeta = await deps.repositoryAdapter.getRepositoryMetadata(source.remoteUrl);
 
   const now = deps.tsGen();
   const skillId = deps.idGen();
 
   const pkg: SkillPackage = {
     id: skillId,
-    name: exportPkg.name,
-    description: exportPkg.description,
-    version: exportPkg.version,
+    name: artifacts.name,
+    description: artifacts.description,
+    version: artifacts.version,
     sourceType: 'marketplace',
     lifecycleState: 'installed',
-    marketplaceId,
-    author: exportPkg.author,
+    sourceRepositoryUrl: source.remoteUrl,
+    author: artifacts.author,
     authorship: { origin: 'user' },
-    manifest: exportPkg.manifest,
-    steps: exportPkg.steps,
+    manifest: artifacts.manifest,
+    steps: artifacts.steps,
     config: null,
-    configSchema: exportPkg.configSchema,
-    runtimeDependencies: exportPkg.runtimeDependencies,
-    requiredTools: exportPkg.requiredTools,
-    docs: exportPkg.docs,
+    configSchema: artifacts.configSchema,
+    runtimeDependencies: [],
+    requiredTools: [],
+    docs: artifacts.docs,
     trustMetadata: {
-      verified: plan.trustReport.verified,
-      installCount: plan.trustReport.installCount,
-      rating: plan.trustReport.rating,
-      ratingCount: plan.trustReport.ratingCount,
-      lastAuditedAt: plan.trustReport.lastAuditedAt,
-      securityStatus: plan.trustReport.securityStatus,
+      verified: false,
+      lastAuditedAt: null,
+      securityStatus: 'unaudited',
+      repositoryStars: repoMeta.stars,
+      lastCommitAt: repoMeta.lastCommitAt,
+      isOfficial: source.isOfficial,
     },
     installedAt: now,
     createdAt: now,
@@ -261,31 +438,38 @@ export async function installSkill(
 
   const record: InstalledSkillRecord = {
     skillId,
-    marketplaceId,
-    installedVersion: exportPkg.version,
-    latestVersion: details.latestVersion,
+    sourceRepositoryId: source.id,
+    sourceRepositoryUrl: source.remoteUrl,
+    skillSlug,
+    installedVersion: artifacts.version,
+    latestVersion: artifacts.version,
     installedAt: now,
     lastCheckedAt: now,
   };
 
   await deps.installedSkillRepo.put(record);
 
-  return { skillId, version: exportPkg.version };
+  return { skillId, version: artifacts.version, sourceRepositoryId: source.id, sourceRepositoryUrl: source.remoteUrl };
 }
 
-export async function updateSkill(
+export async function updateFromRepository(
   deps: MarketplaceServiceDeps,
   skillId: UUIDv7,
 ): Promise<SkillUpdateRecord> {
   const pkg = await deps.packageRepo.get(skillId);
-  if (!pkg || pkg.sourceType !== 'marketplace' || !pkg.marketplaceId) {
+  if (!pkg || pkg.sourceType !== 'marketplace' || !pkg.sourceRepositoryUrl) {
     throw new Error(`Marketplace skill not found: ${skillId}`);
   }
 
-  const latestVersion = await deps.remoteAdapter.getLatestVersion(pkg.marketplaceId);
-  const exportPkg = await deps.remoteAdapter.fetchSkillPackage(
-    pkg.marketplaceId,
-    latestVersion,
+  const installedRecord = await deps.installedSkillRepo.get(skillId);
+  if (!installedRecord) {
+    throw new Error(`Installed skill record not found: ${skillId}`);
+  }
+
+  const artifacts = await deps.repositoryAdapter.fetchSkillArtifacts(
+    pkg.sourceRepositoryUrl,
+    installedRecord.skillSlug,
+    'latest',
   );
 
   const fromVersion = pkg.version;
@@ -294,12 +478,12 @@ export async function updateSkill(
 
   const updatedPkg: SkillPackage = {
     ...pkg,
-    version: exportPkg.version,
-    steps: exportPkg.steps,
-    manifest: exportPkg.manifest,
-    runtimeDependencies: exportPkg.runtimeDependencies,
-    requiredTools: exportPkg.requiredTools,
-    docs: exportPkg.docs,
+    version: artifacts.version,
+    steps: artifacts.steps,
+    manifest: artifacts.manifest,
+    runtimeDependencies: [],
+    requiredTools: [],
+    docs: artifacts.docs,
     lifecycleState: 'installed',
     updatedAt: deps.tsGen(),
   };
@@ -307,22 +491,21 @@ export async function updateSkill(
   await deps.packageRepo.put(updatedPkg);
   deps.skillRegistry.register(updatedPkg);
 
-  const installedRecord = await deps.installedSkillRepo.get(skillId);
-  if (installedRecord) {
-    await deps.installedSkillRepo.put({
-      ...installedRecord,
-      installedVersion: exportPkg.version,
-      latestVersion: exportPkg.version,
-      lastCheckedAt: deps.tsGen(),
-    });
-  }
+  await deps.installedSkillRepo.put({
+    ...installedRecord,
+    installedVersion: artifacts.version,
+    latestVersion: artifacts.version,
+    lastCheckedAt: deps.tsGen(),
+  });
 
   const updateRecord: SkillUpdateRecord = {
     id: deps.idGen(),
     skillId,
+    sourceRepositoryId: installedRecord.sourceRepositoryId,
+    sourceRepositoryUrl: installedRecord.sourceRepositoryUrl,
     fromVersion,
-    toVersion: exportPkg.version,
-    changesDescription: `Updated from ${fromVersion} to ${exportPkg.version}`,
+    toVersion: artifacts.version,
+    changesDescription: `Updated from ${fromVersion} to ${artifacts.version}`,
     updatedAt: deps.tsGen(),
   };
 
@@ -361,6 +544,17 @@ export async function forkSkill(
     throw new Error(`Skill package not found: ${skillId}`);
   }
 
+  let forkedFrom: ForkOriginMetadata | null = null;
+  const installedRecord = await deps.installedSkillRepo.get(skillId);
+  if (installedRecord) {
+    forkedFrom = {
+      sourceRepositoryId: installedRecord.sourceRepositoryId,
+      sourceRepositoryUrl: installedRecord.sourceRepositoryUrl,
+      skillSlug: installedRecord.skillSlug,
+      originalVersion: pkg.version,
+    };
+  }
+
   const now = deps.tsGen();
 
   const draft: SkillDraft = {
@@ -377,6 +571,7 @@ export async function forkSkill(
     runtimeDependencies: [...pkg.runtimeDependencies],
     requiredTools: [...pkg.requiredTools],
     docs: pkg.docs,
+    forkedFrom,
     createdAt: now,
     updatedAt: now,
   };
@@ -386,10 +581,54 @@ export async function forkSkill(
   return draft;
 }
 
-export async function preparePublishPayload(
+export interface RepositoryArtifactExport {
+  manifest: Record<string, unknown>;
+  execution: Record<string, unknown>;
+  executionDefinition: Record<string, unknown>;
+  docs: string | null;
+  configSchema: Record<string, unknown> | null;
+}
+
+export async function exportAsRepositoryArtifact(
   deps: MarketplaceServiceDeps,
   skillId: UUIDv7,
-): Promise<{ payload: Record<string, unknown>; valid: boolean; errors: string[] }> {
+): Promise<RepositoryArtifactExport> {
+  const pkg = await deps.packageRepo.get(skillId);
+  if (!pkg) {
+    throw new Error(`Skill package not found: ${skillId}`);
+  }
+
+  if (pkg.sourceType === 'private') {
+    throw new Error('Cannot export private skills');
+  }
+
+  const executionDef = { steps: pkg.steps };
+
+  return {
+    manifest: {
+      name: pkg.name,
+      description: pkg.description,
+      version: pkg.version,
+      author: pkg.author,
+      capabilities: pkg.manifest.capabilities,
+      requiredBindings: pkg.manifest.requiredBindings,
+      permissions: pkg.manifest.permissions,
+      inputSchema: pkg.manifest.inputSchema,
+      outputSchema: pkg.manifest.outputSchema,
+      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+    },
+    execution: executionDef,
+    executionDefinition: executionDef,
+    docs: pkg.docs,
+    configSchema: pkg.configSchema,
+  };
+}
+
+export async function preparePublicationPayload(
+  deps: MarketplaceServiceDeps,
+  skillId: UUIDv7,
+  slug: string,
+): Promise<MarketplacePublicationPayload> {
   const pkg = await deps.packageRepo.get(skillId);
   if (!pkg) {
     throw new Error(`Skill package not found: ${skillId}`);
@@ -399,28 +638,47 @@ export async function preparePublishPayload(
     throw new Error('Cannot publish private skills');
   }
 
-  const exportPkg = await exportSkill(
-    { draftRepo: deps.draftRepo, packageRepo: deps.packageRepo, idGen: deps.idGen, tsGen: deps.tsGen },
-    skillId,
-  );
-
-  return deps.remoteAdapter.preparePublishPayload(exportPkg);
+  return {
+    slug,
+    version: pkg.version,
+    manifest: {
+      name: pkg.name,
+      description: pkg.description,
+      version: pkg.version,
+      author: pkg.author,
+      capabilities: pkg.manifest.capabilities,
+      requiredBindings: pkg.manifest.requiredBindings,
+      permissions: pkg.manifest.permissions,
+      inputSchema: pkg.manifest.inputSchema,
+      outputSchema: pkg.manifest.outputSchema,
+      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+    },
+    executionDefinition: { steps: pkg.steps },
+    docs: pkg.docs,
+    configSchema: pkg.configSchema,
+    author: pkg.author,
+    description: pkg.description,
+  };
 }
 
-export async function checkForUpdates(deps: MarketplaceServiceDeps): Promise<void> {
+export async function checkForRepositoryUpdates(deps: MarketplaceServiceDeps): Promise<void> {
   const allInstalled = await deps.installedSkillRepo.getAll();
 
   for (const record of allInstalled) {
     try {
-      const latestVersion = await deps.remoteAdapter.getLatestVersion(record.marketplaceId);
+      const artifacts = await deps.repositoryAdapter.fetchSkillArtifacts(
+        record.sourceRepositoryUrl,
+        record.skillSlug,
+        'latest',
+      );
 
       await deps.installedSkillRepo.put({
         ...record,
-        latestVersion,
+        latestVersion: artifacts.version,
         lastCheckedAt: deps.tsGen(),
       });
 
-      if (latestVersion !== record.installedVersion) {
+      if (artifacts.version !== record.installedVersion) {
         const pkg = await deps.packageRepo.get(record.skillId);
         if (pkg && pkg.lifecycleState !== 'disabled') {
           await deps.packageRepo.put({
@@ -431,7 +689,7 @@ export async function checkForUpdates(deps: MarketplaceServiceDeps): Promise<voi
         }
       }
     } catch {
-      // Graceful degradation: skip skills whose remote check fails
+      // Graceful degradation: skip skills whose repository check fails
     }
   }
 }

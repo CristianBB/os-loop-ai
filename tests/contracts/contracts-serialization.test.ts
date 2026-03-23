@@ -29,8 +29,7 @@ import type {
   MemorySourceRef,
   MemorySearchQuery,
   MemoryCandidateExtraction,
-  MarketplaceSkillRef,
-  MarketplacePublisher,
+  MarketplaceRepositorySkillRef,
   MarketplaceSearchResult,
   MarketplaceCompatibilityReport,
   MarketplaceTrustReport,
@@ -360,7 +359,7 @@ describe('Skill contract serialization', () => {
       version: '1.0.0',
       sourceType: 'local',
       lifecycleState: 'installed',
-      marketplaceId: null,
+      sourceRepositoryUrl: null,
       author: 'user',
       authorship: { origin: 'user' },
       manifest: {
@@ -400,6 +399,7 @@ describe('Skill contract serialization', () => {
       runtimeDependencies: [],
       requiredTools: [],
       docs: null,
+      forkedFrom: null,
       createdAt: ts,
       updatedAt: ts,
     };
@@ -410,6 +410,7 @@ describe('Skill contract serialization', () => {
     const result: SkillValidationResult = {
       skillId: id,
       valid: false,
+      issues: [],
       errors: ['Missing input schema'],
       warnings: ['No permissions declared'],
     };
@@ -487,26 +488,63 @@ describe('Marketplace contract serialization', () => {
   it('MarketplaceSearchResult round-trips', () => {
     const result: MarketplaceSearchResult = {
       query: 'search tool',
-      results: [{ marketplaceId: 'mp-1', name: 'Web Search', description: 'Search', version: '1.0.0', author: 'dev' }],
+      results: [{
+        sourceRepositoryId: 'repo-official',
+        sourceRepositoryLabel: 'Official',
+        sourceRepositoryUrl: 'https://github.com/example/skills',
+        skillSlug: 'web-search',
+        folderPath: 'skills/web-search',
+        version: '1.0.0',
+        title: 'Web Search',
+        shortDescription: 'Search the web',
+        tags: ['search'],
+        publisher: { name: 'dev' },
+        trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 100, lastCommitAt: null },
+        compatibility: { status: 'compatible', warnings: [] },
+        manifestResolved: true,
+        declarativeArtifactResolved: false,
+      }],
       totalCount: 1,
       page: 1,
       pageSize: 20,
+      sourcesSummary: [
+        { sourceId: 'repo-official', sourceLabel: 'Official', status: 'success', resultCount: 1 },
+      ],
     };
-    expect(roundTrip(result).results[0].name).toBe('Web Search');
+    expect(roundTrip(result).results[0].title).toBe('Web Search');
+    expect(roundTrip(result).sourcesSummary[0].status).toBe('success');
   });
 
   it('MarketplaceInstallPlan round-trips', () => {
+    const skillRef: MarketplaceRepositorySkillRef = {
+      sourceRepositoryId: 'repo-official',
+      sourceRepositoryLabel: 'Official',
+      sourceRepositoryUrl: 'https://github.com/example/skills',
+      skillSlug: 'web-search',
+      folderPath: 'skills/web-search',
+      version: '1.0.0',
+      title: 'Search',
+      shortDescription: 'Search the web',
+      tags: ['search'],
+      publisher: { name: 'dev' },
+      trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 500, lastCommitAt: null },
+      compatibility: { status: 'compatible', warnings: [] },
+      manifestResolved: true,
+      declarativeArtifactResolved: false,
+    };
+
     const plan: MarketplaceInstallPlan = {
-      skillRef: { marketplaceId: 'mp-1', name: 'Search', description: 'Search', version: '1.0.0', author: 'dev' },
-      compatibilityReport: { skillId: 'mp-1', status: 'compatible', warnings: [], blockers: [] },
+      sourceRepositoryId: 'repo-official',
+      skillRef,
+      compatibilityReport: { skillId: 'web-search', status: 'compatible', warnings: [], blockers: [] },
       trustReport: {
-        skillId: 'mp-1',
+        skillId: 'web-search',
         verified: true,
-        installCount: 1,
-        rating: 4.4,
-        ratingCount: 1,
         lastAuditedAt: ts,
         securityStatus: 'audited',
+        repositoryStars: 500,
+        lastCommitAt: null,
+        isOfficial: true,
       },
       requiredBindings: ['api_key'],
       requiredPermissions: ['network:https://api.example.com/*'],

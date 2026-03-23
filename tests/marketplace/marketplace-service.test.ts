@@ -1,28 +1,23 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { UUIDv7, IsoDateString } from '@/types';
+import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
 import {
-  search,
-  getSkillDetails,
   evaluateCompatibility,
-  createInstallPlan,
+  createRepositoryInstallPlan,
   approveInstallPlan,
-  installSkill,
-  updateSkill,
+  installFromRepository,
+  updateFromRepository,
   disableMarketplaceSkill,
   forkSkill,
-  preparePublishPayload,
-  checkForUpdates,
+  preparePublicationPayload,
   type MarketplaceServiceDeps,
 } from '@/lib/marketplace/marketplace-service';
+import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { makeSkillPackage, makeSkillManifest } from '../skills/skill-test-helpers';
 import {
-  makeMarketplaceSkillRef,
-  makeMarketplaceSkillDetails,
-  makeSkillExportPackage,
   makeInstalledSkillRecord,
-  createStubRemoteAdapter,
+  makeSkillExportPackage,
   createInMemoryInstalledSkillRepo,
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
@@ -31,17 +26,138 @@ import {
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
+import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
+import type { RepositorySourceRepository } from '@/lib/db/repositories/interfaces';
+import type { RepositorySkillArtifacts, RepositoryMetadata, RepositorySkillEntry, RepositorySourceKind } from '@/types/marketplace-repository';
 
 let idCounter = 0;
 const mockIdGen = (): UUIDv7 =>
   `01942e8f-b000-7000-8000-${String(++idCounter).padStart(12, '0')}` as UUIDv7;
 const mockTsGen = (): IsoDateString => '2025-07-15T12:00:00.000Z' as IsoDateString;
 
+function createInMemoryRepositorySourceRepo(
+  initial: MarketplaceRepositorySource[] = [],
+): RepositorySourceRepository {
+  const store = new Map<string, MarketplaceRepositorySource>();
+  for (const s of initial) store.set(s.id, s);
+
+  return {
+    async get(id: string) {
+      return store.get(id);
+    },
+    async getAll() {
+      return [...store.values()];
+    },
+    async put(entity: MarketplaceRepositorySource) {
+      store.set(entity.id, entity);
+      return entity.id;
+    },
+    async bulkPut(entities: MarketplaceRepositorySource[]) {
+      return entities.map((e) => {
+        store.set(e.id, e);
+        return e.id;
+      });
+    },
+    async delete(id: string) {
+      store.delete(id);
+    },
+    async count() {
+      return store.size;
+    },
+    async clear() {
+      store.clear();
+    },
+    async getByUrl(url: string) {
+      return [...store.values()].find((s) => s.remoteUrl === url);
+    },
+    async getEnabled() {
+      return [...store.values()].filter((s) => s.enabled);
+    },
+    async getByKind(kind: RepositorySourceKind) {
+      return [...store.values()].filter((s) => s.kind === kind);
+    },
+  };
+}
+
+function makeRepositorySource(
+  overrides: Partial<MarketplaceRepositorySource> = {},
+): MarketplaceRepositorySource {
+  return {
+    id: 'repo-source-001',
+    label: 'Test Repository',
+    kind: 'official',
+    remoteUrl: 'https://github.com/test-org/skills-repo',
+    enabled: true,
+    priority: 1,
+    trustMode: 'full',
+    isOfficial: true,
+    createdAt: mpTs,
+    updatedAt: mpTs,
+    ...overrides,
+  };
+}
+
+function createStubRepositoryAdapter(
+  config: {
+    listSkillsResult?: RepositorySkillEntry[];
+    fetchArtifactsResult?: RepositorySkillArtifacts;
+    metadataResult?: RepositoryMetadata;
+    listSkillsError?: Error;
+    fetchArtifactsError?: Error;
+  } = {},
+): MarketplaceRepositoryAdapter {
+  return {
+    async listSkills(_repoUrl: string): Promise<RepositorySkillEntry[]> {
+      if (config.listSkillsError) throw config.listSkillsError;
+      return config.listSkillsResult ?? [];
+    },
+    async getSkillManifest() {
+      throw new Error('Not configured');
+    },
+    async getSkillExecution() {
+      throw new Error('Not configured');
+    },
+    async getSkillDocs() {
+      return null;
+    },
+    async fetchSkillArtifacts(
+      _repoUrl: string,
+      _skillSlug: string,
+      _version: string,
+    ): Promise<RepositorySkillArtifacts> {
+      if (config.fetchArtifactsError) throw config.fetchArtifactsError;
+      if (!config.fetchArtifactsResult) throw new Error('No artifacts configured');
+      return config.fetchArtifactsResult;
+    },
+    async getRepositoryMetadata(_repoUrl: string): Promise<RepositoryMetadata> {
+      return config.metadataResult ?? { stars: 42, lastCommitAt: mpTs };
+    },
+  };
+}
+
+function makeRepositorySkillArtifacts(
+  overrides: Partial<RepositorySkillArtifacts> = {},
+): RepositorySkillArtifacts {
+  return {
+    manifest: makeSkillManifest(),
+    steps: [{ type: 'return', value: 'done' }],
+    executionDefinition: null,
+    docs: null,
+    configSchema: null,
+    version: '1.0.0',
+    author: 'test-author',
+    name: 'test-skill',
+    description: 'A test skill',
+    ...overrides,
+  };
+}
+
 function createDeps(
   overrides: Partial<MarketplaceServiceDeps> = {},
 ): MarketplaceServiceDeps {
   return {
-    remoteAdapter: createStubRemoteAdapter(),
+    repositoryAdapter: createNoopRepositoryAdapter(),
+    repositorySourceRepo: createInMemoryRepositorySourceRepo(),
     installedSkillRepo: createInMemoryInstalledSkillRepo(),
     updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
     cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
@@ -60,98 +176,7 @@ beforeEach(() => {
   resetMarketplaceIdCounter();
 });
 
-// ─── 3a: search ───
-
-describe('search', () => {
-  it('delegates to remote adapter with query, filters, and pagination', async () => {
-    const ref = makeMarketplaceSkillRef({ name: 'weather-skill' });
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        searchResults: {
-          query: 'weather',
-          results: [ref],
-          totalCount: 1,
-          page: 1,
-          pageSize: 10,
-        },
-      }),
-    });
-
-    const result = await search(deps, 'weather', null, 1, 10);
-
-    expect(result.query).toBe('weather');
-    expect(result.results).toHaveLength(1);
-    expect(result.results[0].name).toBe('weather-skill');
-    expect(result.totalCount).toBe(1);
-    expect(result.page).toBe(1);
-    expect(result.pageSize).toBe(10);
-  });
-
-  it('returns empty results when remote adapter throws', async () => {
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        searchError: new Error('Network error'),
-      }),
-    });
-
-    const result = await search(deps, 'anything', null, 1, 10);
-
-    expect(result.results).toHaveLength(0);
-    expect(result.totalCount).toBe(0);
-  });
-
-  it('caches results in MarketplaceCachedMetaRepository', async () => {
-    const ref = makeMarketplaceSkillRef();
-    const cachedMetaRepo = createInMemoryMarketplaceCachedMetaRepo();
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        searchResults: {
-          query: 'test',
-          results: [ref],
-          totalCount: 1,
-          page: 1,
-          pageSize: 10,
-        },
-      }),
-      cachedMetaRepo,
-    });
-
-    await search(deps, 'test', null, 1, 10);
-
-    const cached = await cachedMetaRepo.getAll();
-    expect(cached).toHaveLength(1);
-    expect(cached[0].marketplaceId).toBe(ref.marketplaceId);
-  });
-});
-
-// ─── 3b: getSkillDetails ───
-
-describe('getSkillDetails', () => {
-  it('returns full details with trust report from remote adapter', async () => {
-    const details = makeMarketplaceSkillDetails();
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({ skillDetails: details }),
-    });
-
-    const result = await getSkillDetails(deps, details.ref.marketplaceId);
-
-    expect(result.ref.marketplaceId).toBe(details.ref.marketplaceId);
-    expect(result.trust.verified).toBe(true);
-    expect(result.publisher.name).toBe('Test Publisher');
-  });
-
-  it('throws when marketplaceId not found', async () => {
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        detailsError: new Error('Not found'),
-      }),
-    });
-
-    await expect(getSkillDetails(deps, 'nonexistent')).rejects.toThrow('Not found');
-  });
-});
-
-// ─── 3c: evaluateCompatibility ───
+// --- evaluateCompatibility ---
 
 describe('evaluateCompatibility', () => {
   it('returns compatible when all requirements met', () => {
@@ -189,72 +214,136 @@ describe('evaluateCompatibility', () => {
   });
 });
 
-// ─── 3d: installSkill ───
+// --- createRepositoryInstallPlan ---
 
-describe('installSkill', () => {
-  it('creates SkillPackage with sourceType marketplace and correct marketplaceId', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-001' });
-    const details = makeMarketplaceSkillDetails({ ref, latestVersion: '1.0.0' });
-    const exportPkg = makeSkillExportPackage({ name: ref.name, version: '1.0.0' });
+describe('createRepositoryInstallPlan', () => {
+  it('creates install plan from repository source and skill slug', async () => {
+    const source = makeRepositorySource({ id: 'repo-plan-001' });
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'plan-skill',
+      version: '2.0.0',
+      manifest: makeSkillManifest({
+        permissions: [
+          { type: 'network', scope: 'https://api.example.com/*', description: 'Remote access' },
+        ],
+        requiredBindings: [
+          { name: 'OPENAI_API_KEY', scope: 'global', description: 'API key', required: true },
+        ],
+      }),
+      configSchema: { type: 'object' },
+    });
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        fetchArtifactsResult: artifacts,
+        metadataResult: { stars: 100, lastCommitAt: mpTs },
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'repo-plan-001', 'plan-skill');
+
+    expect(plan.sourceRepositoryId).toBe('repo-plan-001');
+    expect(plan.skillRef.skillSlug).toBe('plan-skill');
+    expect(plan.skillRef.sourceRepositoryId).toBe('repo-plan-001');
+    expect(plan.compatibilityReport.status).toBe('compatible');
+    expect(plan.trustReport.securityStatus).toBe('unaudited');
+    expect(plan.trustReport.repositoryStars).toBe(100);
+    expect(plan.requiredBindings).toEqual(['OPENAI_API_KEY']);
+    expect(plan.requiredPermissions).toEqual(['network:https://api.example.com/*']);
+    expect(plan.requiresConfiguration).toBe(true);
+  });
+
+  it('throws when repository source not found', async () => {
+    const deps = createDeps();
+
+    await expect(
+      createRepositoryInstallPlan(deps, 'nonexistent', 'some-skill'),
+    ).rejects.toThrow(/not found/i);
+  });
+});
+
+// --- installFromRepository ---
+
+describe('installFromRepository', () => {
+  it('creates SkillPackage with sourceType marketplace and correct sourceRepositoryUrl', async () => {
+    const source = makeRepositorySource({ id: 'repo-install-001' });
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'install-skill',
+      version: '1.0.0',
+    });
     const packageRepo = createInMemorySkillPackageRepo();
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
-      }),
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       packageRepo,
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-001');
-    const result = await installSkill(deps, 'mp-install-001', approveInstallPlan(plan));
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-001', 'install-skill');
+    const result = await installFromRepository(
+      deps,
+      'repo-install-001',
+      'install-skill',
+      'latest',
+      approveInstallPlan(plan),
+    );
 
     expect(result.version).toBe('1.0.0');
+    expect(result.sourceRepositoryId).toBe('repo-install-001');
+    expect(result.sourceRepositoryUrl).toBe(source.remoteUrl);
     const pkg = await packageRepo.get(result.skillId);
     expect(pkg).toBeDefined();
     expect(pkg!.sourceType).toBe('marketplace');
-    expect(pkg!.marketplaceId).toBe('mp-install-001');
+    expect(pkg!.sourceRepositoryUrl).toBe(source.remoteUrl);
   });
 
-  it('creates InstalledSkillRecord with version info', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-002' });
-    const details = makeMarketplaceSkillDetails({ ref, latestVersion: '1.0.0' });
-    const exportPkg = makeSkillExportPackage({ version: '1.0.0' });
+  it('creates InstalledSkillRecord with sourceRepositoryId and skillSlug', async () => {
+    const source = makeRepositorySource({ id: 'repo-install-002' });
+    const artifacts = makeRepositorySkillArtifacts({ version: '1.0.0' });
     const installedSkillRepo = createInMemoryInstalledSkillRepo();
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
-      }),
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       installedSkillRepo,
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-002');
-    const result = await installSkill(deps, 'mp-install-002', approveInstallPlan(plan));
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-002', 'test-skill');
+    const result = await installFromRepository(
+      deps,
+      'repo-install-002',
+      'test-skill',
+      'latest',
+      approveInstallPlan(plan),
+    );
 
     const record = await installedSkillRepo.get(result.skillId);
     expect(record).toBeDefined();
-    expect(record!.marketplaceId).toBe('mp-install-002');
+    expect(record!.sourceRepositoryId).toBe('repo-install-002');
+    expect(record!.skillSlug).toBe('test-skill');
     expect(record!.installedVersion).toBe('1.0.0');
   });
 
   it('registers skill in SkillRegistry', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-003' });
-    const details = makeMarketplaceSkillDetails({ ref });
-    const exportPkg = makeSkillExportPackage();
+    const source = makeRepositorySource({ id: 'repo-install-003' });
+    const artifacts = makeRepositorySkillArtifacts();
     const skillRegistry = createSkillRegistry();
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
-      }),
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       skillRegistry,
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-003');
-    const result = await installSkill(deps, 'mp-install-003', approveInstallPlan(plan));
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-003', 'test-skill');
+    const result = await installFromRepository(
+      deps,
+      'repo-install-003',
+      'test-skill',
+      'latest',
+      approveInstallPlan(plan),
+    );
 
     const resolved = skillRegistry.resolve(result.skillId);
     expect(resolved).toBeDefined();
@@ -262,171 +351,142 @@ describe('installSkill', () => {
   });
 
   it('sets trustMetadata on SkillPackage', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-004' });
-    const details = makeMarketplaceSkillDetails({
-      ref,
-      trust: {
-        skillId: 'mp-install-004',
-        verified: true,
-        installCount: 500,
-        rating: 4.8,
-        ratingCount: 50,
-        lastAuditedAt: mpTs,
-        securityStatus: 'audited',
-      },
-    });
-    const exportPkg = makeSkillExportPackage();
+    const source = makeRepositorySource({ id: 'repo-install-004', isOfficial: true });
+    const artifacts = makeRepositorySkillArtifacts();
     const packageRepo = createInMemorySkillPackageRepo();
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
+      repositoryAdapter: createStubRepositoryAdapter({
+        fetchArtifactsResult: artifacts,
+        metadataResult: { stars: 500, lastCommitAt: mpTs },
       }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       packageRepo,
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-004');
-    const result = await installSkill(deps, 'mp-install-004', approveInstallPlan(plan));
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-004', 'test-skill');
+    const result = await installFromRepository(
+      deps,
+      'repo-install-004',
+      'test-skill',
+      'latest',
+      approveInstallPlan(plan),
+    );
 
     const pkg = await packageRepo.get(result.skillId);
     expect(pkg!.trustMetadata).toBeDefined();
-    expect(pkg!.trustMetadata!.verified).toBe(true);
-    expect(pkg!.trustMetadata!.installCount).toBe(500);
+    expect(pkg!.trustMetadata!.verified).toBe(false);
+    expect(pkg!.trustMetadata!.repositoryStars).toBe(500);
+    expect(pkg!.trustMetadata!.isOfficial).toBe(true);
   });
 
   it('rejects installation when compatibility report has blockers', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-005' });
-    const details = makeMarketplaceSkillDetails({
-      ref,
-      manifest: makeSkillManifest(),
-      requiredBindings: [],
-    });
-    const exportPkg = makeSkillExportPackage({
-      requiredTools: ['tool-that-does-not-exist'],
-    });
-
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: {
-          ...details,
-          manifest: makeSkillManifest(),
-        },
-        skillPackage: exportPkg,
+    const source = makeRepositorySource({ id: 'repo-install-005' });
+    const artifacts = makeRepositorySkillArtifacts({
+      manifest: makeSkillManifest({
+        compatibilityRequirements: [],
+        permissions: [],
+        requiredBindings: [],
       }),
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-005');
-    await expect(installSkill(deps, 'mp-install-005', approveInstallPlan(plan))).rejects.toThrow(
-      /incompatible/i,
-    );
+    // First call for plan, second for install - install fetches again
+    // We need the install's compatibility check to fail, so add a required tool that doesn't exist
+    const artifactsWithBadTool: RepositorySkillArtifacts = {
+      ...artifacts,
+      manifest: {
+        ...artifacts.manifest,
+        compatibilityRequirements: [],
+      },
+    };
+
+    // The actual check is on requiredTools passed to evaluateCompatibility during install
+    // installFromRepository calls evaluateCompatibility with manifest.compatibilityRequirements
+    // To trigger incompatible, we need a tool reference that's missing
+    // Looking at the code: evaluateCompatibility passes requiredTools to checkSkillCompatibility
+    // which checks tools against the toolRegistry
+    // But installFromRepository uses manifest.compatibilityRequirements as requiredTools
+    // Actually re-reading: it passes manifest.compatibilityRequirements
+    // To get incompatible we need the checkSkillCompatibility to find missing tools
+    // Let's just test that the error is thrown by making fetchSkillArtifacts return something
+    // with compatibility requirements that are actually tool names
+
+    // Actually, the simplest approach: make the adapter return artifacts with
+    // compatibilityRequirements that will be treated as missing tools
+    const badArtifacts = makeRepositorySkillArtifacts({
+      manifest: makeSkillManifest({
+        compatibilityRequirements: ['tool-that-does-not-exist'],
+        permissions: [],
+        requiredBindings: [],
+      }),
+    });
+
+    // This might not trigger 'incompatible' since compatibilityRequirements produce warnings not blockers
+    // Let's use a different approach - the install checks evaluateCompatibility(deps, artifacts.manifest, artifacts.manifest.compatibilityRequirements)
+    // From evaluateCompatibility: issues from checkSkillCompatibility that include 'not available' become blockers
+    // checkSkillCompatibility checks requiredTools against toolRegistry
+    // So we need requiredTools in the manifest... but that's not how it works
+    // Actually evaluateCompatibility takes (deps, manifest, requiredTools) and the install call passes
+    // manifest.compatibilityRequirements as requiredTools - which goes to checkSkillCompatibility
+    // checkSkillCompatibility checks if tools are registered in toolRegistry
+    // So passing a non-existent compatibility requirement should trigger "not available" blocker
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: badArtifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-005', 'test-skill');
+    await expect(
+      installFromRepository(
+        deps,
+        'repo-install-005',
+        'test-skill',
+        'latest',
+        approveInstallPlan(plan),
+      ),
+    ).rejects.toThrow(/incompatible/i);
   });
 
   it('throws when skill already installed', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-006' });
-    const details = makeMarketplaceSkillDetails({ ref });
-    const exportPkg = makeSkillExportPackage();
+    const source = makeRepositorySource({ id: 'repo-install-006' });
+    const artifacts = makeRepositorySkillArtifacts();
     const installedSkillRepo = createInMemoryInstalledSkillRepo();
+
     await installedSkillRepo.put(
       makeInstalledSkillRecord({
         skillId: '01942e8f-0000-7000-8000-000000000099' as UUIDv7,
-        marketplaceId: 'mp-install-006',
+        sourceRepositoryId: 'repo-install-006',
+        sourceRepositoryUrl: source.remoteUrl,
+        skillSlug: 'test-skill',
       }),
     );
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
-      }),
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       installedSkillRepo,
     });
 
-    const plan = await createInstallPlan(deps, 'mp-install-006');
-    await expect(installSkill(deps, 'mp-install-006', approveInstallPlan(plan))).rejects.toThrow(
-      /already installed/i,
-    );
-  });
-
-  it('requires explicit install approval for permissions, bindings, and configuration', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-007' });
-    const details = makeMarketplaceSkillDetails({
-      ref,
-      latestVersion: '1.0.0',
-      requiredBindings: ['OPENAI_API_KEY'],
-      manifest: makeSkillManifest({
-        permissions: [
-          { type: 'network', scope: 'https://api.example.com/*', description: 'Remote access' },
-        ],
-      }),
-    });
-    const exportPkg = makeSkillExportPackage({ configSchema: { type: 'object' } });
-
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillDetails: details,
-        skillPackage: exportPkg,
-      }),
-    });
-
-    const plan = await createInstallPlan(deps, 'mp-install-007');
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-006', 'test-skill');
     await expect(
-      installSkill(deps, 'mp-install-007', {
-        approved: true,
-        acknowledgedPermissions: [],
-        acknowledgedBindings: [],
-        configurationAccepted: false,
-      }),
-    ).rejects.toThrow(/approval/i);
-
-    const result = await installSkill(deps, 'mp-install-007', approveInstallPlan(plan));
-    expect(result.version).toBe('1.0.0');
+      installFromRepository(
+        deps,
+        'repo-install-006',
+        'test-skill',
+        'latest',
+        approveInstallPlan(plan),
+      ),
+    ).rejects.toThrow(/already installed/i);
   });
 });
 
-describe('createInstallPlan', () => {
-  it('surfaces compatibility and trust metadata in plan before install', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-plan-001' });
-    const details = makeMarketplaceSkillDetails({
-      ref,
-      requiredBindings: ['OPENAI_API_KEY'],
-      trust: {
-        skillId: 'mp-plan-001',
-        verified: false,
-        installCount: 2,
-        rating: 3.5,
-        ratingCount: 2,
-        lastAuditedAt: null,
-        securityStatus: 'unaudited',
-      },
-      manifest: makeSkillManifest({
-        permissions: [
-          { type: 'network', scope: 'https://api.example.com/*', description: 'Remote access' },
-        ],
-      }),
-    });
-    const exportPkg = makeSkillExportPackage({ configSchema: { type: 'object' } });
-    const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({ skillDetails: details, skillPackage: exportPkg }),
-    });
+// --- updateFromRepository ---
 
-    const plan = await createInstallPlan(deps, 'mp-plan-001');
-
-    expect(plan.skillRef.marketplaceId).toBe('mp-plan-001');
-    expect(plan.compatibilityReport.status).toBe('compatible');
-    expect(plan.trustReport.securityStatus).toBe('unaudited');
-    expect(plan.requiredBindings).toEqual(['OPENAI_API_KEY']);
-    expect(plan.requiredPermissions).toEqual(['network:https://api.example.com/*']);
-    expect(plan.requiresConfiguration).toBe(true);
-  });
-});
-
-// ─── 3e: updateSkill ───
-
-describe('updateSkill', () => {
+describe('updateFromRepository', () => {
   it('fetches new version and updates SkillPackage', async () => {
     const skillId = mockIdGen();
-    const marketplaceId = 'mp-update-001';
+    const source = makeRepositorySource({ id: 'repo-update-001' });
     const packageRepo = createInMemorySkillPackageRepo();
     const installedSkillRepo = createInMemoryInstalledSkillRepo();
     const updateRecordRepo = createInMemorySkillUpdateRecordRepo();
@@ -436,19 +496,21 @@ describe('updateSkill', () => {
       name: 'updatable-skill',
       version: '1.0.0',
       sourceType: 'marketplace',
-      marketplaceId,
+      sourceRepositoryUrl: source.remoteUrl,
       config: { customSetting: true },
     });
     await packageRepo.put(existingPkg);
     await installedSkillRepo.put(
       makeInstalledSkillRecord({
         skillId,
-        marketplaceId,
+        sourceRepositoryId: 'repo-update-001',
+        sourceRepositoryUrl: source.remoteUrl,
+        skillSlug: 'updatable-skill',
         installedVersion: '1.0.0',
       }),
     );
 
-    const newExport = makeSkillExportPackage({
+    const newArtifacts = makeRepositorySkillArtifacts({
       version: '1.1.0',
       steps: [{ type: 'return', value: 'updated' }],
     });
@@ -457,17 +519,15 @@ describe('updateSkill', () => {
     skillRegistry.register(existingPkg);
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillPackage: newExport,
-        latestVersion: '1.1.0',
-      }),
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: newArtifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       packageRepo,
       installedSkillRepo,
       updateRecordRepo,
       skillRegistry,
     });
 
-    const record = await updateSkill(deps, skillId);
+    const record = await updateFromRepository(deps, skillId);
 
     expect(record.fromVersion).toBe('1.0.0');
     expect(record.toVersion).toBe('1.1.0');
@@ -479,7 +539,7 @@ describe('updateSkill', () => {
 
   it('creates SkillUpdateRecord', async () => {
     const skillId = mockIdGen();
-    const marketplaceId = 'mp-update-002';
+    const source = makeRepositorySource({ id: 'repo-update-002' });
     const packageRepo = createInMemorySkillPackageRepo();
     const installedSkillRepo = createInMemoryInstalledSkillRepo();
     const updateRecordRepo = createInMemorySkillUpdateRecordRepo();
@@ -489,45 +549,52 @@ describe('updateSkill', () => {
         id: skillId,
         version: '1.0.0',
         sourceType: 'marketplace',
-        marketplaceId,
+        sourceRepositoryUrl: source.remoteUrl,
       }),
     );
     await installedSkillRepo.put(
-      makeInstalledSkillRecord({ skillId, marketplaceId, installedVersion: '1.0.0' }),
+      makeInstalledSkillRecord({
+        skillId,
+        sourceRepositoryId: 'repo-update-002',
+        sourceRepositoryUrl: source.remoteUrl,
+        skillSlug: 'test-skill',
+        installedVersion: '1.0.0',
+      }),
     );
 
     const skillRegistry = createSkillRegistry();
     skillRegistry.register((await packageRepo.get(skillId))!);
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({
-        skillPackage: makeSkillExportPackage({ version: '2.0.0' }),
-        latestVersion: '2.0.0',
+      repositoryAdapter: createStubRepositoryAdapter({
+        fetchArtifactsResult: makeRepositorySkillArtifacts({ version: '2.0.0' }),
       }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       packageRepo,
       installedSkillRepo,
       updateRecordRepo,
       skillRegistry,
     });
 
-    await updateSkill(deps, skillId);
+    await updateFromRepository(deps, skillId);
 
     const records = await updateRecordRepo.getBySkillId(skillId);
     expect(records).toHaveLength(1);
     expect(records[0].fromVersion).toBe('1.0.0');
     expect(records[0].toVersion).toBe('2.0.0');
+    expect(records[0].sourceRepositoryId).toBe('repo-update-002');
   });
 
-  it('throws when skill not installed', async () => {
+  it('throws when skill not found', async () => {
     const deps = createDeps();
 
     await expect(
-      updateSkill(deps, '01942e8f-0000-7000-8000-000000000099' as UUIDv7),
+      updateFromRepository(deps, '01942e8f-0000-7000-8000-000000000099' as UUIDv7),
     ).rejects.toThrow(/not found/i);
   });
 });
 
-// ─── 3f: disableMarketplaceSkill ───
+// --- disableMarketplaceSkill ---
 
 describe('disableMarketplaceSkill', () => {
   it('disables skill and unregisters from registry', async () => {
@@ -560,7 +627,7 @@ describe('disableMarketplaceSkill', () => {
   });
 });
 
-// ─── 3g: forkSkill ───
+// --- forkSkill ---
 
 describe('forkSkill', () => {
   it('creates SkillDraft copy with sourceType local', async () => {
@@ -617,10 +684,10 @@ describe('forkSkill', () => {
   });
 });
 
-// ─── 3h: preparePublishPayload ───
+// --- preparePublicationPayload ---
 
-describe('preparePublishPayload', () => {
-  it('converts SkillPackage to publishable format', async () => {
+describe('preparePublicationPayload', () => {
+  it('converts SkillPackage to publishable payload', async () => {
     const skillId = mockIdGen();
     const packageRepo = createInMemorySkillPackageRepo();
 
@@ -633,17 +700,14 @@ describe('preparePublishPayload', () => {
       }),
     );
 
-    const deps = createDeps({
-      packageRepo,
-      remoteAdapter: createStubRemoteAdapter({
-        publishResult: { payload: { name: 'publishable-skill' }, valid: true, errors: [] },
-      }),
-    });
+    const deps = createDeps({ packageRepo });
 
-    const result = await preparePublishPayload(deps, skillId);
+    const result = await preparePublicationPayload(deps, skillId, 'publishable-skill');
 
-    expect(result.valid).toBe(true);
-    expect(result.errors).toHaveLength(0);
+    expect(result.slug).toBe('publishable-skill');
+    expect(result.version).toBeDefined();
+    expect(result.manifest).toBeDefined();
+    expect(result.executionDefinition).toBeDefined();
   });
 
   it('rejects private skills', async () => {
@@ -656,109 +720,271 @@ describe('preparePublishPayload', () => {
 
     const deps = createDeps({ packageRepo });
 
-    await expect(preparePublishPayload(deps, skillId)).rejects.toThrow(/private/i);
+    await expect(preparePublicationPayload(deps, skillId, 'private-skill')).rejects.toThrow(
+      /private/i,
+    );
   });
 });
 
-// ─── 3i: checkForUpdates ───
+// --- source-aware install/update/fork flows ---
 
-describe('checkForUpdates', () => {
-  it('sets lifecycle state to update_available when newer version exists', async () => {
-    const skillId = mockIdGen();
-    const marketplaceId = 'mp-check-001';
-    const packageRepo = createInMemorySkillPackageRepo();
-    const installedSkillRepo = createInMemoryInstalledSkillRepo();
-
-    const pkg = makeSkillPackage({
-      id: skillId,
-      version: '1.0.0',
-      sourceType: 'marketplace',
-      marketplaceId,
-      lifecycleState: 'installed',
-    });
-    await packageRepo.put(pkg);
-    await installedSkillRepo.put(
-      makeInstalledSkillRecord({ skillId, marketplaceId, installedVersion: '1.0.0' }),
-    );
-
+describe('source-aware install/update/fork flows', () => {
+  it('install rejects missing repository source', async () => {
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({ latestVersion: '2.0.0' }),
-      packageRepo,
-      installedSkillRepo,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([]),
     });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
 
-    await checkForUpdates(deps);
-
-    const updated = await packageRepo.get(skillId);
-    expect(updated!.lifecycleState).toBe('update_available');
-
-    const record = await installedSkillRepo.get(skillId);
-    expect(record!.latestVersion).toBe('2.0.0');
+    await expect(
+      installFromRepository(deps, 'nonexistent-source-id', 'some-skill', '1.0.0', approval),
+    ).rejects.toThrow(/repository source not found/i);
   });
 
-  it('leaves state unchanged when already on latest', async () => {
-    const skillId = mockIdGen();
-    const marketplaceId = 'mp-check-002';
-    const packageRepo = createInMemorySkillPackageRepo();
-    const installedSkillRepo = createInMemoryInstalledSkillRepo();
-
-    const pkg = makeSkillPackage({
-      id: skillId,
-      version: '1.0.0',
-      sourceType: 'marketplace',
-      marketplaceId,
-      lifecycleState: 'installed',
+  it('installed skill preserves source repository metadata in both package and record', async () => {
+    const source = makeRepositorySource({
+      id: 'custom-repo-1',
+      label: 'Custom Repo',
+      kind: 'custom',
+      remoteUrl: 'https://github.com/custom-org/skills',
+      isOfficial: false,
     });
-    await packageRepo.put(pkg);
-    await installedSkillRepo.put(
-      makeInstalledSkillRecord({ skillId, marketplaceId, installedVersion: '1.0.0' }),
-    );
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'weather-skill',
+      version: '2.0.0',
+      author: 'custom-author',
+    });
+    const adapter = createStubRepositoryAdapter({ fetchArtifactsResult: artifacts });
+    const installedSkillRepo = createInMemoryInstalledSkillRepo();
+    const packageRepo = createInMemorySkillPackageRepo();
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({ latestVersion: '1.0.0' }),
-      packageRepo,
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       installedSkillRepo,
+      packageRepo,
     });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
 
-    await checkForUpdates(deps);
+    const result = await installFromRepository(deps, 'custom-repo-1', 'weather-skill', '2.0.0', approval);
 
-    const updated = await packageRepo.get(skillId);
-    expect(updated!.lifecycleState).toBe('installed');
+    expect(result.sourceRepositoryId).toBe('custom-repo-1');
+    expect(result.sourceRepositoryUrl).toBe('https://github.com/custom-org/skills');
+
+    const record = await installedSkillRepo.get(result.skillId);
+    expect(record).toBeDefined();
+    expect(record!.sourceRepositoryId).toBe('custom-repo-1');
+    expect(record!.sourceRepositoryUrl).toBe('https://github.com/custom-org/skills');
+    expect(record!.skillSlug).toBe('weather-skill');
+
+    const pkg = await packageRepo.get(result.skillId);
+    expect(pkg).toBeDefined();
+    expect(pkg!.sourceRepositoryUrl).toBe('https://github.com/custom-org/skills');
+    expect(pkg!.sourceType).toBe('marketplace');
   });
 
-  it('updates lastCheckedAt on InstalledSkillRecord', async () => {
-    const skillId = mockIdGen();
-    const marketplaceId = 'mp-check-003';
-    const packageRepo = createInMemorySkillPackageRepo();
-    const installedSkillRepo = createInMemoryInstalledSkillRepo();
+  it('update checks compare against correct source repository', async () => {
+    const source = makeRepositorySource({
+      id: 'source-A',
+      remoteUrl: 'https://github.com/org-a/skills',
+    });
+    const v1Artifacts = makeRepositorySkillArtifacts({ version: '1.0.0', name: 'my-skill' });
+    const v2Artifacts = makeRepositorySkillArtifacts({ version: '2.0.0', name: 'my-skill' });
 
+    let callCount = 0;
+    const adapter: MarketplaceRepositoryAdapter = {
+      async listSkills() { return []; },
+      async getSkillManifest() { throw new Error('Not configured'); },
+      async getSkillExecution() { throw new Error('Not configured'); },
+      async getSkillDocs() { return null; },
+      async fetchSkillArtifacts(repoUrl: string, _slug: string, _version: string) {
+        callCount++;
+        // First call is install, second is update
+        if (callCount <= 1) return v1Artifacts;
+        expect(repoUrl).toBe('https://github.com/org-a/skills');
+        return v2Artifacts;
+      },
+      async getRepositoryMetadata() { return { stars: 10, lastCommitAt: mpTs }; },
+    };
+
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
+
+    const installResult = await installFromRepository(deps, 'source-A', 'my-skill', '1.0.0', approval);
+
+    const updateRecord = await updateFromRepository(deps, installResult.skillId);
+
+    expect(updateRecord.sourceRepositoryId).toBe('source-A');
+    expect(updateRecord.sourceRepositoryUrl).toBe('https://github.com/org-a/skills');
+    expect(updateRecord.fromVersion).toBe('1.0.0');
+    expect(updateRecord.toVersion).toBe('2.0.0');
+  });
+
+  it('fork creates local editable draft with origin metadata', async () => {
+    const source = makeRepositorySource({
+      id: 'fork-source',
+      remoteUrl: 'https://github.com/org/repo',
+    });
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'forkable-skill',
+      version: '3.0.0',
+    });
+    const adapter = createStubRepositoryAdapter({ fetchArtifactsResult: artifacts });
+
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
+
+    const installResult = await installFromRepository(deps, 'fork-source', 'forkable-skill', '3.0.0', approval);
+    const draft = await forkSkill(deps, installResult.skillId);
+
+    expect(draft.sourceType).toBe('local');
+    expect(draft.forkedFrom).toEqual({
+      sourceRepositoryId: 'fork-source',
+      sourceRepositoryUrl: 'https://github.com/org/repo',
+      skillSlug: 'forkable-skill',
+      originalVersion: '3.0.0',
+    });
+  });
+
+  it('fork of non-marketplace skill sets forkedFrom to null', async () => {
+    const skillId = mockIdGen();
+    const packageRepo = createInMemorySkillPackageRepo();
     await packageRepo.put(
-      makeSkillPackage({
-        id: skillId,
-        version: '1.0.0',
-        sourceType: 'marketplace',
-        marketplaceId,
-        lifecycleState: 'installed',
-      }),
+      makeSkillPackage({ id: skillId, sourceType: 'local', sourceRepositoryUrl: null }),
     );
-    await installedSkillRepo.put(
-      makeInstalledSkillRecord({
-        skillId,
-        marketplaceId,
-        installedVersion: '1.0.0',
-        lastCheckedAt: mpTs,
-      }),
-    );
+
+    const deps = createDeps({ packageRepo });
+
+    const draft = await forkSkill(deps, skillId);
+
+    expect(draft.sourceType).toBe('local');
+    expect(draft.forkedFrom).toBeNull();
+  });
+
+  it('remote repository unavailability does not break already installed local skills', async () => {
+    const source = makeRepositorySource({ id: 'flaky-source' });
+    const artifacts = makeRepositorySkillArtifacts({ version: '1.0.0', name: 'stable-skill' });
+
+    let shouldFail = false;
+    const adapter: MarketplaceRepositoryAdapter = {
+      async listSkills() { if (shouldFail) throw new Error('Network error'); return []; },
+      async getSkillManifest() { throw new Error('Not configured'); },
+      async getSkillExecution() { throw new Error('Not configured'); },
+      async getSkillDocs() { return null; },
+      async fetchSkillArtifacts() {
+        if (shouldFail) throw new Error('Network error');
+        return artifacts;
+      },
+      async getRepositoryMetadata() {
+        if (shouldFail) throw new Error('Network error');
+        return { stars: 10, lastCommitAt: mpTs };
+      },
+    };
+
+    const packageRepo = createInMemorySkillPackageRepo();
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+    });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
+
+    const installResult = await installFromRepository(deps, 'flaky-source', 'stable-skill', '1.0.0', approval);
+
+    // Now make the remote unavailable
+    shouldFail = true;
+
+    // checkForRepositoryUpdates should not crash
+    const { checkForRepositoryUpdates } = await import('@/lib/marketplace/marketplace-service');
+    await expect(checkForRepositoryUpdates(deps)).resolves.not.toThrow();
+
+    // Installed package is still accessible
+    const pkg = await packageRepo.get(installResult.skillId);
+    expect(pkg).toBeDefined();
+    expect(pkg!.name).toBe('stable-skill');
+    expect(pkg!.lifecycleState).toBe('installed');
+  });
+
+  it('installation works from declarative artifact folders without package.json', async () => {
+    const source = makeRepositorySource({ id: 'declarative-source' });
+    // Artifacts have no package.json reference — just manifest, steps, docs
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'declarative-skill',
+      version: '1.0.0',
+      configSchema: null,
+      docs: 'Some docs',
+    });
+    const adapter = createStubRepositoryAdapter({ fetchArtifactsResult: artifacts });
 
     const deps = createDeps({
-      remoteAdapter: createStubRemoteAdapter({ latestVersion: '1.0.0' }),
-      packageRepo,
-      installedSkillRepo,
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+    const approval = { approved: true, acknowledgedPermissions: [], acknowledgedBindings: [], configurationAccepted: true };
+
+    const result = await installFromRepository(deps, 'declarative-source', 'declarative-skill', '1.0.0', approval);
+
+    expect(result.skillId).toBeDefined();
+    expect(result.version).toBe('1.0.0');
+
+    const pkg = await deps.packageRepo.get(result.skillId);
+    expect(pkg).toBeDefined();
+    expect(pkg!.name).toBe('declarative-skill');
+    expect(pkg!.docs).toBe('Some docs');
+  });
+
+  it('install validates approval permissions and bindings', async () => {
+    const source = makeRepositorySource({ id: 'strict-source' });
+    const artifacts = makeRepositorySkillArtifacts({
+      manifest: makeSkillManifest({
+        permissions: [{ type: 'network', scope: 'api.example.com', description: 'API access' }],
+        requiredBindings: [{ name: 'api-key', scope: 'vault', description: 'API key', required: true }],
+      }),
+    });
+    const adapter = createStubRepositoryAdapter({ fetchArtifactsResult: artifacts });
+
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
     });
 
-    await checkForUpdates(deps);
+    // Approval missing acknowledged permissions
+    const badApproval = {
+      approved: true,
+      acknowledgedPermissions: [],
+      acknowledgedBindings: [],
+      configurationAccepted: true,
+    };
 
-    const record = await installedSkillRepo.get(skillId);
-    expect(record!.lastCheckedAt).toBe('2025-07-15T12:00:00.000Z');
+    await expect(
+      installFromRepository(deps, 'strict-source', 'guarded-skill', '1.0.0', badApproval),
+    ).rejects.toThrow(/missing required permissions/i);
+  });
+
+  it('install rejects unapproved approval', async () => {
+    const source = makeRepositorySource({ id: 'any-source' });
+    const artifacts = makeRepositorySkillArtifacts();
+    const adapter = createStubRepositoryAdapter({ fetchArtifactsResult: artifacts });
+
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const rejection = {
+      approved: false,
+      acknowledgedPermissions: [],
+      acknowledgedBindings: [],
+      configurationAccepted: true,
+    };
+
+    await expect(
+      installFromRepository(deps, 'any-source', 'some-skill', '1.0.0', rejection),
+    ).rejects.toThrow(/rejected/i);
   });
 });

@@ -20,6 +20,7 @@ import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  RepositorySourceRepository,
   ScheduledRunRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -31,7 +32,8 @@ import {
   createLocalStorageInspectorHandler,
 } from '@/lib/tools';
 import { executeRun } from '@/lib/runtime/agent-runtime-engine';
-import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
+import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
@@ -52,9 +54,26 @@ export interface SchedulerRuntimeRunnerDeps {
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
+  repositorySourceRepo?: RepositorySourceRepository;
+  repositoryAdapter?: MarketplaceRepositoryAdapter;
   scheduledRunRepo: ScheduledRunRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+}
+
+function createNoopSchedulerRepoSourceRepo(): RepositorySourceRepository {
+  return {
+    async get() { return undefined; },
+    async getAll() { return []; },
+    async put() { return ''; },
+    async bulkPut() { return []; },
+    async delete() {},
+    async count() { return 0; },
+    async clear() {},
+    async getByUrl() { return undefined; },
+    async getEnabled() { return []; },
+    async getByKind() { return []; },
+  };
 }
 
 export function createSchedulerRuntimeRunner(
@@ -81,7 +100,8 @@ export function createSchedulerRuntimeRunner(
 
     const marketplaceDecisionHandler = createMarketplaceDecisionHandler({
       marketplaceServiceDeps: {
-        remoteAdapter: createNoopMarketplaceAdapter(),
+        repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
+        repositorySourceRepo: deps.repositorySourceRepo ?? createNoopSchedulerRepoSourceRepo(),
         installedSkillRepo: deps.installedSkillRepo,
         updateRecordRepo: deps.updateRecordRepo,
         cachedMetaRepo: deps.cachedMetaRepo,

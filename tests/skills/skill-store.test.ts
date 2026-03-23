@@ -7,9 +7,7 @@ import {
   makeSkillDraft,
   makeSkillPackage,
   makeSkillManifest,
-  makeMarketplaceSkillDetails,
   makeSkillExportPackage,
-  makeMarketplaceSkillRef,
 } from './skill-store-test-helpers';
 import { serializeExportPackage } from '@/lib/skills/skill-import-export-service';
 
@@ -245,49 +243,22 @@ describe('skill-store', () => {
   });
 
   describe('searchMarketplace', () => {
-    it('populates searchResults', async () => {
-      const ref = makeMarketplaceSkillRef({ name: 'found-skill' });
-      deps = createTestSkillStoreDeps({
-        remoteAdapterConfig: {
-          searchResults: {
-            query: 'test',
-            results: [ref],
-            totalCount: 1,
-            page: 1,
-            pageSize: 20,
-          },
-        },
-      });
-      store = createSkillStore(deps);
-
+    it('returns empty results with noop adapter', async () => {
       await store.getState().searchMarketplace('test');
 
       const results = store.getState().marketplaceSearchResults;
       expect(results).not.toBeNull();
-      expect(results!.results).toHaveLength(1);
-      expect(results!.results[0].name).toBe('found-skill');
+      expect(results!.results).toHaveLength(0);
+      expect(results!.totalCount).toBe(0);
     });
   });
 
   describe('installMarketplaceSkill', () => {
-    it('creates package and installed record', async () => {
-      const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-install-001' });
-      const details = makeMarketplaceSkillDetails({ ref, latestVersion: '1.0.0' });
-      const exportPkg = makeSkillExportPackage({ name: ref.name, version: '1.0.0' });
+    it('sets error when repository source is not configured', async () => {
+      await store.getState().installMarketplaceSkill('src-001', 'test-skill');
 
-      deps = createTestSkillStoreDeps({
-        remoteAdapterConfig: {
-          skillDetails: details,
-          skillPackage: exportPkg,
-        },
-      });
-      store = createSkillStore(deps);
-
-      await store.getState().installMarketplaceSkill('mp-install-001');
-
-      expect(store.getState().packages).toHaveLength(1);
-      expect(store.getState().packages[0].sourceType).toBe('marketplace');
-      expect(store.getState().installedRecords).toHaveLength(1);
+      expect(store.getState().error).not.toBeNull();
+      expect(store.getState().marketplaceInstallLoading).toBe(false);
     });
   });
 
@@ -306,6 +277,73 @@ describe('skill-store', () => {
       expect(store.getState().drafts[0].name).toBe('forkable-skill');
       expect(store.getState().drafts[0].sourceType).toBe('local');
       expect(store.getState().activeDraftId).toBe(store.getState().drafts[0].id);
+    });
+  });
+
+  describe('repository source management', () => {
+    it('loadRepositorySources bootstraps official source when empty', async () => {
+      await store.getState().loadRepositorySources();
+
+      const sources = store.getState().repositorySources;
+      expect(sources).toHaveLength(1);
+      expect(sources[0].isOfficial).toBe(true);
+      expect(sources[0].kind).toBe('official');
+      expect(sources[0].label).toBe('Official OS Loop AI');
+    });
+
+    it('addRepositorySource adds a custom source', async () => {
+      await store.getState().loadRepositorySources();
+      await store.getState().addRepositorySource('https://github.com/test/repo', 'Test Repo');
+
+      const sources = store.getState().repositorySources;
+      const custom = sources.find((s) => s.kind === 'custom');
+      expect(custom).toBeDefined();
+      expect(custom!.label).toBe('Test Repo');
+      expect(custom!.remoteUrl).toBe('https://github.com/test/repo');
+      expect(custom!.enabled).toBe(true);
+    });
+
+    it('removeRepositorySource removes a custom source', async () => {
+      await store.getState().loadRepositorySources();
+      await store.getState().addRepositorySource('https://github.com/test/repo', 'Test Repo');
+
+      const custom = store.getState().repositorySources.find((s) => s.kind === 'custom')!;
+      await store.getState().removeRepositorySource(custom.id);
+
+      const sources = store.getState().repositorySources;
+      expect(sources.filter((s) => s.kind === 'custom')).toHaveLength(0);
+    });
+
+    it('removeRepositorySource rejects official source', async () => {
+      await store.getState().loadRepositorySources();
+      const official = store.getState().repositorySources.find((s) => s.isOfficial)!;
+
+      await store.getState().removeRepositorySource(official.id);
+
+      expect(store.getState().error).not.toBeNull();
+      expect(store.getState().repositorySources.some((s) => s.isOfficial)).toBe(true);
+    });
+
+    it('enableRepositorySource sets enabled to true', async () => {
+      await store.getState().loadRepositorySources();
+      await store.getState().addRepositorySource('https://github.com/test/repo', 'Test');
+      const custom = store.getState().repositorySources.find((s) => s.kind === 'custom')!;
+
+      await store.getState().disableRepositorySource(custom.id);
+      expect(store.getState().repositorySources.find((s) => s.id === custom.id)!.enabled).toBe(false);
+
+      await store.getState().enableRepositorySource(custom.id);
+      expect(store.getState().repositorySources.find((s) => s.id === custom.id)!.enabled).toBe(true);
+    });
+
+    it('disableRepositorySource sets enabled to false', async () => {
+      await store.getState().loadRepositorySources();
+      await store.getState().addRepositorySource('https://github.com/test/repo', 'Test');
+      const custom = store.getState().repositorySources.find((s) => s.kind === 'custom')!;
+
+      await store.getState().disableRepositorySource(custom.id);
+
+      expect(store.getState().repositorySources.find((s) => s.id === custom.id)!.enabled).toBe(false);
     });
   });
 

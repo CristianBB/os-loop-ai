@@ -25,7 +25,7 @@ describe('DexieSkillPackageRepository', () => {
     version: '1.0.0',
     sourceType: 'local',
     lifecycleState: 'installed',
-    marketplaceId: null,
+    sourceRepositoryUrl: null,
     author: 'user',
     authorship: { origin: 'user' },
     manifest: {
@@ -98,6 +98,7 @@ describe('DexieSkillDraftRepository', () => {
     runtimeDependencies: [],
     requiredTools: [],
     docs: null,
+    forkedFrom: null,
     createdAt: ts,
     updatedAt: ts,
   };

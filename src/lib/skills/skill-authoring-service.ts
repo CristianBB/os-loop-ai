@@ -55,6 +55,7 @@ export async function createDraft(
     runtimeDependencies: [],
     requiredTools: [],
     docs: null,
+    forkedFrom: null,
     createdAt: now,
     updatedAt: now,
   };

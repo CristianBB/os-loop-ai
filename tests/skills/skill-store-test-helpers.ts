@@ -5,14 +5,14 @@ import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createSkillStore, type SkillStoreDeps } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
+import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import {
   createInMemorySkillDraftRepo,
   createInMemorySkillPackageRepo,
   createInMemoryInstalledSkillRepo,
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
-  createStubRemoteAdapter,
-  type StubRemoteAdapterConfig,
+  createInMemoryRepositorySourceRepo,
 } from '../marketplace/marketplace-test-helpers';
 
 export {
@@ -33,9 +33,9 @@ export {
   createInMemoryInstalledSkillRepo,
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
-  createStubRemoteAdapter,
-  makeMarketplaceSkillRef,
-  makeMarketplaceSkillDetails,
+  createInMemoryRepositorySourceRepo,
+  makeRepositorySkillRef,
+  makeRepositorySource,
   makeSkillExportPackage,
 } from '../marketplace/marketplace-test-helpers';
 
@@ -49,10 +49,9 @@ export function resetStoreIdCounter(): void {
 }
 
 export function createTestSkillStoreDeps(
-  overrides: Partial<SkillStoreDeps> & { remoteAdapterConfig?: StubRemoteAdapterConfig } = {},
+  overrides: Partial<SkillStoreDeps> = {},
 ): SkillStoreDeps {
-  const { remoteAdapterConfig, ...rest } = overrides;
-  const eventBus = rest.eventBus ?? createRuntimeEventBus({ idGen, tsGen });
+  const eventBus = overrides.eventBus ?? createRuntimeEventBus({ idGen, tsGen });
 
   return {
     draftRepo: createInMemorySkillDraftRepo(),
@@ -60,13 +59,14 @@ export function createTestSkillStoreDeps(
     installedSkillRepo: createInMemoryInstalledSkillRepo(),
     updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
     cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
-    marketplaceRemoteAdapter: createStubRemoteAdapter(remoteAdapterConfig),
+    repositorySourceRepo: createInMemoryRepositorySourceRepo(),
+    repositoryAdapter: createNoopRepositoryAdapter(),
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
     eventBus,
     idGen,
     tsGen,
-    ...rest,
+    ...overrides,
   };
 }
 

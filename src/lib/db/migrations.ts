@@ -127,4 +127,130 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
         delete cp.toMessageId;
       });
   },
+  9: async (tx: Transaction) => {
+    const OFFICIAL_REPO_URL = 'https://github.com/os-loop-ai/marketplace';
+    const existingSource = await tx.table('repositorySources').get(OFFICIAL_REPO_URL);
+    if (!existingSource) {
+      await tx.table('repositorySources').add({
+        url: OFFICIAL_REPO_URL,
+        name: 'Official OS Loop AI',
+        enabled: true,
+        official: true,
+        addedAt: new Date().toISOString(),
+      });
+    }
+
+    await tx
+      .table('installedSkillRecords')
+      .toCollection()
+      .modify((record) => {
+        if (!('sourceRepositoryUrl' in record)) {
+          record.sourceRepositoryUrl = undefined;
+        }
+      });
+
+    await tx
+      .table('skillPackages')
+      .toCollection()
+      .modify((pkg) => {
+        if (!('sourceRepositoryUrl' in pkg)) {
+          pkg.sourceRepositoryUrl = null;
+        }
+      });
+  },
+  10: async (tx: Transaction) => {
+    const OFFICIAL_REPO_URL = 'https://github.com/os-loop-ai/marketplace';
+    const now = new Date().toISOString();
+
+    // Migrate repositorySources: url→remoteUrl, name→label, official→isOfficial, addedAt→createdAt
+    const oldSources = await tx.table('repositorySources').toArray();
+    await tx.table('repositorySources').clear();
+    for (const old of oldSources) {
+      await tx.table('repositorySources').add({
+        id: old.official ? 'official' : `custom-${old.url.replace(/[^a-zA-Z0-9]/g, '-')}`,
+        label: old.name,
+        kind: old.official ? 'official' : 'custom',
+        remoteUrl: old.url,
+        enabled: old.enabled,
+        priority: old.official ? 0 : 100,
+        trustMode: old.official ? 'full' : 'manual_review',
+        isOfficial: old.official,
+        createdAt: old.addedAt ?? now,
+        updatedAt: now,
+      });
+    }
+
+    // Ensure official source exists
+    const officialExists = await tx.table('repositorySources').get('official');
+    if (!officialExists) {
+      await tx.table('repositorySources').add({
+        id: 'official',
+        label: 'Official OS Loop AI',
+        kind: 'official',
+        remoteUrl: OFFICIAL_REPO_URL,
+        enabled: true,
+        priority: 0,
+        trustMode: 'full',
+        isOfficial: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    // Migrate installedSkillRecords: marketplaceId → sourceRepositoryId + skillSlug
+    await tx
+      .table('installedSkillRecords')
+      .toCollection()
+      .modify((record) => {
+        const repoUrl = record.sourceRepositoryUrl ?? OFFICIAL_REPO_URL;
+        const marketplaceId = record.marketplaceId ?? '';
+        const slug = marketplaceId.includes('/')
+          ? marketplaceId.split('/').pop() ?? marketplaceId
+          : marketplaceId;
+
+        // Find source ID
+        const isOfficial = repoUrl === OFFICIAL_REPO_URL;
+        record.sourceRepositoryId = isOfficial ? 'official' : `custom-${repoUrl.replace(/[^a-zA-Z0-9]/g, '-')}`;
+        record.sourceRepositoryUrl = repoUrl;
+        record.skillSlug = slug;
+        delete record.marketplaceId;
+      });
+
+    // Clean TrustMetadata on skillPackages
+    await tx
+      .table('skillPackages')
+      .toCollection()
+      .modify((pkg) => {
+        if (pkg.trustMetadata) {
+          delete pkg.trustMetadata.installCount;
+          delete pkg.trustMetadata.rating;
+          delete pkg.trustMetadata.ratingCount;
+          if (pkg.trustMetadata.official !== undefined) {
+            pkg.trustMetadata.isOfficial = pkg.trustMetadata.official;
+            delete pkg.trustMetadata.official;
+          }
+          if (pkg.trustMetadata.isOfficial === undefined) {
+            pkg.trustMetadata.isOfficial = false;
+          }
+          if (pkg.trustMetadata.repositoryStars === undefined) {
+            pkg.trustMetadata.repositoryStars = null;
+          }
+          if (pkg.trustMetadata.lastCommitAt === undefined) {
+            pkg.trustMetadata.lastCommitAt = null;
+          }
+        }
+        delete pkg.marketplaceId;
+      });
+  },
+  11: async (tx: Transaction) => {
+    // Backfill forkedFrom: null on existing skill drafts
+    await tx
+      .table('skillDrafts')
+      .toCollection()
+      .modify((draft) => {
+        if (!('forkedFrom' in draft)) {
+          draft.forkedFrom = null;
+        }
+      });
+  },
 };

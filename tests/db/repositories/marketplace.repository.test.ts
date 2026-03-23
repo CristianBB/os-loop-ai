@@ -5,7 +5,7 @@ import {
   DexieInstalledSkillRepository,
   DexieMarketplaceCachedMetaRepository,
 } from '@/lib/db/repositories/marketplace.repository';
-import type { InstalledSkillRecord, MarketplaceSkillRef } from '@/types';
+import type { InstalledSkillRecord, MarketplaceRepositorySkillRef } from '@/types';
 
 describe('DexieInstalledSkillRepository', () => {
   let db: AppDatabase;
@@ -23,7 +23,9 @@ describe('DexieInstalledSkillRepository', () => {
 
   const record: InstalledSkillRecord = {
     skillId: makeId(1),
-    marketplaceId: 'mp-search-1',
+    sourceRepositoryId: 'repo-official',
+    sourceRepositoryUrl: 'https://github.com/example/skills',
+    skillSlug: 'web-search',
     installedVersion: '1.0.0',
     latestVersion: null,
     installedAt: ts,
@@ -34,19 +36,26 @@ describe('DexieInstalledSkillRepository', () => {
     await repo.put(record);
     const result = await repo.get(record.skillId);
     expect(result).toBeDefined();
-    expect(result!.marketplaceId).toBe('mp-search-1');
+    expect(result!.skillSlug).toBe('web-search');
   });
 
-  it('getByMarketplaceId returns matching record', async () => {
+  it('getBySkillSlug returns matching record', async () => {
     await repo.put(record);
-    const result = await repo.getByMarketplaceId('mp-search-1');
+    const result = await repo.getBySkillSlug('web-search', 'repo-official');
     expect(result).toBeDefined();
     expect(result!.skillId).toBe(record.skillId);
   });
 
-  it('getByMarketplaceId returns undefined for non-existent', async () => {
-    const result = await repo.getByMarketplaceId('non-existent');
+  it('getBySkillSlug returns undefined for non-existent', async () => {
+    const result = await repo.getBySkillSlug('non-existent', 'repo-official');
     expect(result).toBeUndefined();
+  });
+
+  it('getBySourceRepositoryId returns matching records', async () => {
+    await repo.put(record);
+    const results = await repo.getBySourceRepositoryId('repo-official');
+    expect(results).toHaveLength(1);
+    expect(results[0].skillId).toBe(record.skillId);
   });
 });
 
@@ -64,23 +73,37 @@ describe('DexieMarketplaceCachedMetaRepository', () => {
     await db.delete();
   });
 
-  const meta: MarketplaceSkillRef = {
-    marketplaceId: 'mp-1',
-    name: 'Web Search',
-    description: 'Search the web',
+  const meta: MarketplaceRepositorySkillRef = {
+    sourceRepositoryId: 'repo-official',
+    sourceRepositoryLabel: 'Official',
+    sourceRepositoryUrl: 'https://github.com/example/skills',
+    skillSlug: 'web-search',
+    folderPath: 'skills/web-search',
     version: '1.0.0',
-    author: 'dev',
+    title: 'Web Search',
+    shortDescription: 'Search the web',
+    tags: ['search'],
+    publisher: { name: 'dev' },
+    trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 120, lastCommitAt: null },
+    compatibility: { status: 'compatible', warnings: [] },
+    manifestResolved: true,
+    declarativeArtifactResolved: false,
   };
 
-  it('puts and gets by marketplaceId', async () => {
+  it('puts and gets cached metadata', async () => {
     await repo.put(meta);
-    const result = await repo.get('mp-1');
-    expect(result).toBeDefined();
-    expect(result!.name).toBe('Web Search');
+    const all = await repo.getAll();
+    expect(all).toHaveLength(1);
+    expect(all[0].title).toBe('Web Search');
   });
 
   it('getAll returns all cached metadata', async () => {
-    const meta2: MarketplaceSkillRef = { ...meta, marketplaceId: 'mp-2', name: 'Calculator' };
+    const meta2: MarketplaceRepositorySkillRef = {
+      ...meta,
+      skillSlug: 'calculator',
+      title: 'Calculator',
+      folderPath: 'skills/calculator',
+    };
     await repo.bulkPut([meta, meta2]);
     const all = await repo.getAll();
     expect(all).toHaveLength(2);

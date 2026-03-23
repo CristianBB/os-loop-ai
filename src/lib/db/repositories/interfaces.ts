@@ -21,7 +21,9 @@ import type {
   SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
-  MarketplaceSkillRef,
+  MarketplaceRepositorySource,
+  MarketplaceRepositorySkillRef,
+  RepositorySourceKind,
   SecretRecord,
   CredentialBinding,
   ApprovalRequest,
@@ -100,7 +102,14 @@ export interface SkillDraftRepository extends Repository<SkillDraft> {
 }
 
 export interface InstalledSkillRepository extends Repository<InstalledSkillRecord> {
-  getByMarketplaceId(id: string): Promise<InstalledSkillRecord | undefined>;
+  getBySkillSlug(slug: string, sourceRepositoryId: string): Promise<InstalledSkillRecord | undefined>;
+  getBySourceRepositoryId(id: string): Promise<InstalledSkillRecord[]>;
+}
+
+export interface RepositorySourceRepository extends Repository<MarketplaceRepositorySource, string> {
+  getByUrl(url: string): Promise<MarketplaceRepositorySource | undefined>;
+  getEnabled(): Promise<MarketplaceRepositorySource[]>;
+  getByKind(kind: RepositorySourceKind): Promise<MarketplaceRepositorySource[]>;
 }
 
 export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecord> {
@@ -108,7 +117,7 @@ export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecor
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceSkillRef> {}
+export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceRepositorySkillRef> {}
 
 export interface SecretRecordRepository extends Repository<SecretRecord> {
   getByName(name: string): Promise<SecretRecord | undefined>;

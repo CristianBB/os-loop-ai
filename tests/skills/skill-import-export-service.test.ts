@@ -75,7 +75,7 @@ describe('SkillImportExportService', () => {
 
     it('strips trustMetadata from export', async () => {
       const pkg = makeSkillPackage({
-        trustMetadata: { verified: true, installCount: 100, rating: 4.5, ratingCount: 10, lastAuditedAt: null, securityStatus: 'audited' },
+        trustMetadata: { verified: true, repositoryStars: 100, lastCommitAt: null, isOfficial: false, lastAuditedAt: null, securityStatus: 'audited' },
       });
       await packageRepo.put(pkg);
       const exported = await exportSkill(deps, pkg.id);

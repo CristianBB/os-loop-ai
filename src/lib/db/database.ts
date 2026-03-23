@@ -12,7 +12,8 @@ import type {
   SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
-  MarketplaceSkillRef,
+  MarketplaceRepositorySkillRef,
+  MarketplaceRepositorySource,
   SecretRecord,
   CredentialBinding,
   ApprovalRequest,
@@ -41,7 +42,8 @@ export class AppDatabase extends Dexie {
   skillDrafts!: Table<SkillDraft, string>;
   installedSkillRecords!: Table<InstalledSkillRecord, string>;
   skillUpdateRecords!: Table<SkillUpdateRecord, string>;
-  marketplaceCachedMeta!: Table<MarketplaceSkillRef, string>;
+  marketplaceCachedMeta!: Table<MarketplaceRepositorySkillRef, string>;
+  repositorySources!: Table<MarketplaceRepositorySource, string>;
   secretRecords!: Table<SecretRecord, string>;
   credentialBindings!: Table<CredentialBinding, string>;
   approvalRequests!: Table<ApprovalRequest, string>;

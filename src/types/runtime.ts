@@ -94,7 +94,8 @@ export interface MarketplaceSearchDecision {
 
 export interface SkillInstallDecision {
   readonly type: 'skill_install';
-  marketplaceSkillId: string;
+  sourceRepositoryId: string;
+  skillSlug: string;
 }
 
 export interface SkillGenerateLocalDecision {
@@ -179,13 +180,28 @@ export interface ConversationCompactionResultEntry {
 export interface MarketplaceSearchResultEntry {
   readonly type: 'marketplace_search';
   resultCount: number;
-  results: Array<{ id: string; name: string; description: string }>;
+  results: Array<{
+    sourceRepositoryId: string;
+    skillSlug: string;
+    title: string;
+    shortDescription: string;
+    sourceRepositoryUrl: string;
+  }>;
+  sourcesSummary: Array<{
+    sourceId: string;
+    sourceLabel: string;
+    status: string;
+    resultCount: number;
+    errorMessage?: string;
+  }>;
 }
 
 export interface SkillInstallResult {
   readonly type: 'skill_install';
   skillId: UUIDv7;
   version: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
 }
 
 export interface SkillGenerateLocalResult {

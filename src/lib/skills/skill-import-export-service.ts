@@ -90,6 +90,7 @@ export async function importSkill(
     runtimeDependencies: exportPkg.runtimeDependencies,
     requiredTools: exportPkg.requiredTools,
     docs: exportPkg.docs,
+    forkedFrom: null,
     createdAt: now,
     updatedAt: now,
   };

@@ -6,9 +6,9 @@ import type { TrustMetadata } from '@/types';
 function makeTrust(overrides: Partial<TrustMetadata> = {}): TrustMetadata {
   return {
     verified: true,
-    installCount: 1500,
-    rating: 4.5,
-    ratingCount: 42,
+    repositoryStars: 120,
+    lastCommitAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
+    isOfficial: false,
     lastAuditedAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
     securityStatus: 'audited',
     ...overrides,
@@ -26,15 +26,14 @@ describe('TrustBadge', () => {
     expect(screen.queryByText('Verified')).not.toBeInTheDocument();
   });
 
-  it('shows install count', () => {
-    render(<TrustBadge trust={makeTrust({ installCount: 1500 })} />);
+  it('shows repository stars', () => {
+    render(<TrustBadge trust={makeTrust({ repositoryStars: 1500 })} />);
     expect(screen.getByText(/1,?500/)).toBeInTheDocument();
   });
 
-  it('shows rating', () => {
-    render(<TrustBadge trust={makeTrust({ rating: 4.5, ratingCount: 42 })} />);
-    expect(screen.getByText('4.5')).toBeInTheDocument();
-    expect(screen.getByText(/42/)).toBeInTheDocument();
+  it('shows official badge', () => {
+    render(<TrustBadge trust={makeTrust({ isOfficial: true })} />);
+    expect(screen.getByText('Official')).toBeInTheDocument();
   });
 
   it('shows security status', () => {
