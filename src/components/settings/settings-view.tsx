@@ -7,6 +7,7 @@ import { CompactionSettingsSection } from './compaction-settings-section';
 import { MemorySettingsSection } from './memory-settings-section';
 import { UiPreferencesSection } from './ui-preferences-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
+import { DangerZoneSection } from './danger-zone-section';
 import { cn } from '@/lib/ui/cn';
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   { id: 'memory', label: 'Memory' },
   { id: 'ui', label: 'UI' },
   { id: 'sync', label: 'Sync' },
+  { id: 'danger', label: 'Danger Zone' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -54,6 +56,7 @@ export function SettingsView() {
         {activeTab === 'memory' && <MemorySettingsSection />}
         {activeTab === 'ui' && <UiPreferencesSection />}
         {activeTab === 'sync' && <SyncPreferencesSection />}
+        {activeTab === 'danger' && <DangerZoneSection />}
       </div>
     </div>
   );

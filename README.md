@@ -487,6 +487,89 @@ await resetAgent(repo, freshDocs);
 
 ---
 
+## First-Run Onboarding
+
+When a user visits OS Loop AI for the first time (no local environment exists), the app guides them through a polished onboarding flow entirely in the browser. The experience is designed to feel premium, intentional, and memorable.
+
+### Onboarding State Machine
+
+```
+not_started → environment_initializing → environment_ready → provider_configured → onboarding_complete
+```
+
+| Stage | What happens | UI |
+|---|---|---|
+| `not_started` | No agent documents in IndexedDB | Welcome screen with privacy badges and "Initialize Workspace" CTA |
+| `environment_initializing` | Bootstrap running step-by-step | Progress screen with ASCII bot assembly animation, progress bar, and phase labels |
+| `environment_ready` | Local env ready, no provider key yet | Provider selection screen with security reassurance |
+| `provider_configured` | API key validated and saved | First chat transition with ASCII bot ready state |
+| `onboarding_complete` | First chat created, personalization started | Normal app shell |
+
+### Visual Experience
+
+- **Welcome screen**: Monospace "OS" logomark, product subtitle ("Your local-first AI workspace"), privacy feature badges (Local-first, Private by default, No cloud), entrance animations with reduced-motion support.
+- **ASCII bot assembly**: A box-drawing character bot that evolves across 5 frames as bootstrap progresses — from empty shell to smiling face. Wrapped in a glowing container with smooth frame transitions.
+- **Progress system**: Phase labels (e.g., "Initializing core systems", "Establishing identity"), a horizontal progress bar with aria support, and step-by-step list with animated checkmarks.
+- **Completion state**: When all bootstrap steps finish, a success indicator appears before transitioning to provider setup.
+- **Multilingual support**: All UI copy is localized into 8 languages (EN, ES, FR, DE, PT, JA, ZH, KO) with automatic browser language detection.
+
+### Local Environment Initialization
+
+The bootstrap prepares the complete local environment in 11 steps:
+1. Setting up local storage (seeds 8 agent documents)
+2. Establishing agent identity
+3. Loading personality model
+4. Personalizing your experience
+5. Detecting language preferences
+6. Securing your private vault (PBKDF2 + AES-GCM)
+7. Initializing memory systems
+8. Loading available skills
+9. Connecting skill marketplace
+10. Starting task scheduler
+11. Running final checks
+
+### Provider Setup
+
+After bootstrap, the user must configure at least one LLM provider:
+- **Supported**: OpenAI, Google Gemini, Anthropic Claude
+- The API key is validated via a real API call before saving
+- Credentials are stored in the browser-local encrypted vault, never in plain state
+- Security note displayed: "Your key is encrypted and stored locally"
+- No account or remote service is required
+
+### Onboarding Personalization Chat
+
+After provider setup, an initial chat session is automatically created with a welcome message from the agent ("Loop"). The message asks personalization questions (name, use case, communication preferences) and is localized to the detected browser language. This is a real chat session using the normal runtime, not a fake modal.
+
+### Resumable Onboarding
+
+If the user closes the browser mid-onboarding, the app detects the current stage on next visit and resumes from the correct step.
+
+### Error Handling
+
+- **Bootstrap errors**: If any bootstrap step fails, the progress screen displays contextual error text with a "Try Again" button. Bootstrap is idempotent — retrying re-runs from the beginning safely.
+- **First-chat errors**: If creating the initial chat session fails, an error message and "Try Again" button are shown instead of an infinite spinner. The transition message is localized to the detected browser language.
+- **Reset errors**: If the reset operation fails, the error is displayed inline in the danger zone section so the user can try again.
+
+### Local Reset
+
+Settings → Danger Zone → "Reset All Local Data" wipes all local IndexedDB data (agent documents, conversations, memories, skills, vault secrets, scheduler tasks, provider keys, observability data) and returns the app to the first-run onboarding state. Requires typing "DELETE" to confirm, preventing accidental data loss. Errors during reset are displayed inline.
+
+### Accessibility
+
+- All animations respect `prefers-reduced-motion` via `motion-safe:` Tailwind prefixes
+- Error containers use `role="alert"` for screen reader announcements
+- Bootstrap progress uses `aria-live="polite"` and `role="progressbar"` with `aria-valuenow`
+- Provider cards use `role="radio"` with `focus-visible` ring styles
+- Responsive layouts adapt from mobile (375px) to desktop
+- ASCII bot art is marked `aria-hidden="true"`
+
+### Local-Only Usage
+
+No remote account is required for baseline functionality. The entire onboarding, bootstrap, provider setup, and chat experience runs locally in the browser.
+
+---
+
 ## Conversation System
 
 The conversation system provides persistent multi-chat with streaming message support and automatic compaction. All data stays local in IndexedDB.
