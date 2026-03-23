@@ -515,6 +515,30 @@ export class StubMemoryEntryRepository implements MemoryEntryRepository {
   }
 }
 
+// ─── Runtime Capability Snapshot Factory ───
+
+import type { RuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
+
+export function makeRuntimeCapabilitySnapshot(
+  overrides: Partial<RuntimeCapabilitySnapshot> = {},
+): RuntimeCapabilitySnapshot {
+  return {
+    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-4o (128,000 context, streaming, function calling)' },
+    voice: { name: 'Voice', state: 'not_configured', detail: 'Voice features available with providers that support them.' },
+    memory: { name: 'Memory', state: 'active', detail: 'Persistent memory system ready, no entries yet' },
+    vault: { name: 'Vault', state: 'active', detail: 'Encrypted storage available, no secrets stored yet' },
+    scheduler: { name: 'Scheduler', state: 'active', detail: 'Background task scheduling available' },
+    marketplace: { name: 'Marketplace', state: 'active', detail: 'Skill discovery and installation available' },
+    sync: { name: 'Sync', state: 'not_configured', detail: 'Cross-device sync available but disabled. Enable in Settings.' },
+    tools: [{ name: 'local_datetime', description: 'Returns current date/time' }],
+    skills: [],
+    onboardingStage: 'onboarding_complete',
+    locale: 'en',
+    pendingApprovalCount: 0,
+    ...overrides,
+  };
+}
+
 // ─── Stub LLM Provider ───
 
 export class StubLlmProvider implements LlmProvider {

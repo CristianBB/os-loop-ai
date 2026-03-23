@@ -20,6 +20,8 @@ import type {
   RepositorySourceRepository,
   ScheduledRunRepository,
   SecretRecordRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
@@ -33,9 +35,12 @@ import { executeRun } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
-import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
+import type { EmbeddingProvider } from '@/types';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
 import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
+import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/runtime/runtime-capability-snapshot';
+import { applySelfModification } from '@/lib/runtime/self-modification-service';
+import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 import { createSessionForScheduledTask } from './scheduler-session-service';
 
 export interface SchedulerRuntimeRunnerDeps {
@@ -56,6 +61,10 @@ export interface SchedulerRuntimeRunnerDeps {
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
   scheduledRunRepo: ScheduledRunRepository;
+  embeddingProvider: EmbeddingProvider;
+  approvalRequestRepo?: ApprovalRequestRepository;
+  approvalDecisionRepo?: ApprovalDecisionRepository;
+  changeLogRepo: AgentChangeLogRepository;
   secretRepo: SecretRecordRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -79,7 +88,7 @@ function createNoopSchedulerRepoSourceRepo(): RepositorySourceRepository {
 export function createSchedulerRuntimeRunner(
   deps: SchedulerRuntimeRunnerDeps,
 ): (task: ScheduledTask, run: ScheduledRun) => Promise<void> {
-  const embeddingProvider = new BrowserTransformersEmbeddingProvider();
+  const { embeddingProvider } = deps;
 
   return async (task: ScheduledTask, run: ScheduledRun): Promise<void> => {
     // Create or reuse a dedicated session for this scheduled task
@@ -178,7 +187,22 @@ export function createSchedulerRuntimeRunner(
       },
 
       async handleSelfModifyDocument(decision) {
-        return { type: 'self_modify_document', documentType: decision.documentType, newVersion: 1 };
+        const result = await applySelfModification(
+          {
+            agentDocumentRepo: deps.agentDocumentRepo,
+            changeLogRepo: deps.changeLogRepo,
+            eventBus: deps.eventBus,
+            idGen: deps.idGen,
+            tsGen: deps.tsGen,
+          },
+          decision,
+          deps.idGen(),
+        );
+        return {
+          type: 'self_modify_document' as const,
+          documentType: decision.documentType,
+          newVersion: result.newVersion ?? 1,
+        };
       },
     };
 
@@ -189,6 +213,23 @@ export function createSchedulerRuntimeRunner(
     try {
       const messages = await deps.messageRepo.getBySessionId(sessionId);
       const checkpoints = await deps.checkpointRepo.getBySessionId(sessionId);
+
+      const toolSummaries = toolRegistry.summaries();
+      const skillSummaries = skillRegistry.summaries();
+      const memoryCount = await deps.memoryRepo.count();
+      const isProviderConfigured = llmProvider.id !== 'local-fallback';
+      const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
+        llmProvider,
+        settings: agentState.settings,
+        toolSummaries,
+        skillSummaries,
+        memoryCount,
+        hasApiKey: isProviderConfigured,
+        vaultHasSecrets: isProviderConfigured,
+        onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
+        locale: agentState.settings?.preferredLanguage ?? 'en',
+        pendingApprovalCount: 0,
+      });
 
       const runResult = await executeRun(
         {
@@ -203,8 +244,11 @@ export function createSchedulerRuntimeRunner(
           decisionHandler,
           agentState,
           agentId: deps.agentId,
-          toolSummaries: toolRegistry.summaries(),
-          skillSummaries: skillRegistry.summaries(),
+          approvalRequestRepo: deps.approvalRequestRepo,
+          approvalDecisionRepo: deps.approvalDecisionRepo,
+          toolSummaries,
+          skillSummaries,
+          runtimeCapabilities,
           compactionConfig: {
             maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
             preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,

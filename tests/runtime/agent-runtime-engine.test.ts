@@ -20,9 +20,11 @@ import {
   makeConversationCompactDecision,
   makeMarketplaceSearchDecision,
   makeSkillGenerateLocalDecision,
+  makeSkillInstallDecision,
   makeRequestApprovalDecision,
   makeFinalizeRunDecision,
   makeSelfModifyDocumentDecision,
+  makePolicySet,
   makeUserMessage,
   StubAgentRunRepository,
   StubAgentRunStepRepository,
@@ -328,13 +330,27 @@ describe('AgentRuntimeEngine', () => {
     expect(failedEvents).toHaveLength(1);
   });
 
-  it('policy engine converts self_modify_document to request_approval', async () => {
+  it('self_modify_document executes without approval', async () => {
     const batches = [[makeSelfModifyDocumentDecision(), makeFinalizeRunDecision()]];
     const { deps, events } = makeDeps(batches);
 
     const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
 
-    // Should pause because self_modify_document requires approval
+    expect(result.paused).toBe(false);
+    expect(result.run.status).toBe('completed');
+    const approvalEvents = events.filter((e) => e.type === 'approval.requested');
+    expect(approvalEvents).toHaveLength(0);
+  });
+
+  it('policy engine converts gated skill_install to request_approval', async () => {
+    const batches = [[makeSkillInstallDecision(), makeFinalizeRunDecision()]];
+    const agentState = makeAgentStateBundle({
+      policySet: makePolicySet({ toolApprovalRequirements: { skill_install: true } }),
+    });
+    const { deps, events } = makeDeps(batches, { agentState });
+
+    const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
+
     expect(result.paused).toBe(true);
     const approvalEvents = events.filter((e) => e.type === 'approval.requested');
     expect(approvalEvents).toHaveLength(1);
@@ -359,9 +375,12 @@ describe('AgentRuntimeEngine', () => {
 
   describe('approval pausing', () => {
     it('sets run status to paused when approval is required', async () => {
-      // self_modify_document requires approval per policy engine
-      const batches = [[makeSelfModifyDocumentDecision(), makeFinalizeRunDecision()]];
-      const { deps } = makeDeps(batches);
+      // skill_install requires approval when toolApprovalRequirements.skill_install is true
+      const batches = [[makeSkillInstallDecision(), makeFinalizeRunDecision()]];
+      const agentState = makeAgentStateBundle({
+        policySet: makePolicySet({ toolApprovalRequirements: { skill_install: true } }),
+      });
+      const { deps } = makeDeps(batches, { agentState });
 
       const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
 
@@ -370,8 +389,11 @@ describe('AgentRuntimeEngine', () => {
     });
 
     it('emits run.paused event when pausing', async () => {
-      const batches = [[makeSelfModifyDocumentDecision(), makeFinalizeRunDecision()]];
-      const { deps, events } = makeDeps(batches);
+      const batches = [[makeSkillInstallDecision(), makeFinalizeRunDecision()]];
+      const agentState = makeAgentStateBundle({
+        policySet: makePolicySet({ toolApprovalRequirements: { skill_install: true } }),
+      });
+      const { deps, events } = makeDeps(batches, { agentState });
 
       const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
 
@@ -380,7 +402,7 @@ describe('AgentRuntimeEngine', () => {
       expect(pausedEvents).toHaveLength(1);
       expect(pausedEvents[0].payload).toEqual({
         runId: result.run.id,
-        reason: expect.stringContaining('self_modify_document'),
+        reason: expect.stringContaining('skill_install'),
       });
     });
   });

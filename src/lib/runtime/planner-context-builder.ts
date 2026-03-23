@@ -5,6 +5,9 @@ import type {
   MemoryCategory,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
+import { buildCoreAgentPrompt } from '@/lib/runtime/core-agent-prompt';
+import type { RuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
+import { formatCapabilitySnapshotForPrompt } from '@/lib/runtime/runtime-capability-snapshot';
 
 export interface PlannerContextBuilderInput {
   agentState: AgentStateBundle;
@@ -20,20 +23,25 @@ export interface PlannerContextBuilderInput {
   }>;
   activeObjective: string;
   maxRecentTurns?: number;
+  runtimeCapabilities?: RuntimeCapabilitySnapshot;
 }
 
 const DEFAULT_MAX_RECENT_TURNS = 15;
 
-function buildSystemPreamble(agentState: AgentStateBundle): string {
+function buildSystemPreamble(
+  agentState: AgentStateBundle,
+  runtimeCapabilities?: RuntimeCapabilitySnapshot,
+): string {
   const parts: string[] = [];
 
-  if (agentState.bootDefinition?.systemPromptPreamble) {
-    parts.push(agentState.bootDefinition.systemPromptPreamble);
-  }
+  const agentName = agentState.profile?.name ?? 'Loop';
+  const language = agentState.settings?.preferredLanguage ?? 'en';
+  const onboardingStage = runtimeCapabilities?.onboardingStage ?? 'onboarding_complete';
 
-  if (agentState.profile) {
-    const bio = agentState.profile.bio ? ` ${agentState.profile.bio}` : '';
-    parts.push(`You are ${agentState.profile.name}.${bio}`);
+  parts.push(buildCoreAgentPrompt({ agentName, language, onboardingStage }));
+
+  if (agentState.profile?.bio) {
+    parts.push(`Bio: ${agentState.profile.bio}`);
   }
 
   if (agentState.identity) {
@@ -49,6 +57,10 @@ function buildSystemPreamble(agentState: AgentStateBundle): string {
     const values = agentState.soul.values.join(', ');
     const tone = agentState.soul.toneGuidelines.join(', ');
     parts.push(`Principles: ${principles}. Values: ${values}. Tone: ${tone}.`);
+  }
+
+  if (runtimeCapabilities) {
+    parts.push(formatCapabilitySnapshotForPrompt(runtimeCapabilities));
   }
 
   return parts.join('\n\n');
@@ -103,7 +115,7 @@ export function buildPlannerContext(input: PlannerContextBuilderInput): PlannerC
       : input.recentRawMessages;
 
   return {
-    systemPreamble: buildSystemPreamble(input.agentState),
+    systemPreamble: buildSystemPreamble(input.agentState, input.runtimeCapabilities),
     policies: buildPoliciesString(input.agentState),
     userModel: buildUserModelString(input.agentState),
     toolSummaries: input.toolSummaries,

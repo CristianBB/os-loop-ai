@@ -1,0 +1,278 @@
+import { describe, it, expect } from 'vitest';
+import {
+  buildRuntimeCapabilitySnapshot,
+  formatCapabilitySnapshotForPrompt,
+  resolveOnboardingStage,
+} from '@/lib/runtime/runtime-capability-snapshot';
+import type { RuntimeCapabilitySnapshotInput } from '@/lib/runtime/runtime-capability-snapshot';
+import type { LlmProvider, LlmProviderCapabilities, LlmTextChunk, PlannerContext, AgentDecision } from '@/types';
+import { makeAgentSettings } from './runtime-test-helpers';
+
+function makeMockProvider(overrides: Partial<LlmProvider> & { capabilities?: Partial<LlmProviderCapabilities> } = {}): LlmProvider {
+  const { capabilities: capOverrides, ...rest } = overrides;
+  return {
+    id: 'openai',
+    name: 'OpenAI',
+    capabilities: {
+      streaming: true,
+      functionCalling: true,
+      vision: true,
+      maxContextTokens: 128000,
+      ...capOverrides,
+    },
+    async *generateStream(): AsyncGenerator<LlmTextChunk> {
+      yield { content: '', done: true };
+    },
+    async generateDecisions(): Promise<AgentDecision[]> {
+      return [{ type: 'finalize_run' }];
+    },
+    ...rest,
+  };
+}
+
+function makeInput(overrides: Partial<RuntimeCapabilitySnapshotInput> = {}): RuntimeCapabilitySnapshotInput {
+  return {
+    llmProvider: makeMockProvider(),
+    settings: makeAgentSettings(),
+    toolSummaries: [
+      { id: 't1', name: 'local_datetime', description: 'Returns current date/time' },
+    ],
+    skillSummaries: [],
+    memoryCount: 10,
+    hasApiKey: true,
+    vaultHasSecrets: true,
+    onboardingStage: 'onboarding_complete',
+    locale: 'en',
+    pendingApprovalCount: 0,
+    ...overrides,
+  };
+}
+
+describe('buildRuntimeCapabilitySnapshot', () => {
+  it('marks llmProvider as active when provider is configured with API key', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.llmProvider.state).toBe('active');
+    expect(snapshot.llmProvider.detail).toContain('OpenAI');
+  });
+
+  it('marks llmProvider as not_configured when using local fallback', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        llmProvider: makeMockProvider({ id: 'local-fallback', name: 'Local fallback' }),
+        hasApiKey: false,
+      }),
+    );
+    expect(snapshot.llmProvider.state).toBe('not_configured');
+  });
+
+  it('marks voice as active when provider has voice capabilities', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        llmProvider: makeMockProvider({
+          capabilities: {
+            voiceInput: { supportedFormats: ['audio/webm'], transcribe: async () => '' },
+            voiceOutput: { supportedVoices: ['alloy'], synthesize: async () => new Blob() },
+          },
+        }),
+      }),
+    );
+    expect(snapshot.voice.state).toBe('active');
+    expect(snapshot.voice.detail).toMatch(/input|output/i);
+  });
+
+  it('marks voice as not_configured when provider lacks voice capabilities', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.voice.state).toBe('not_configured');
+  });
+
+  it('marks memory as active regardless of count (system always exists)', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ memoryCount: 0 }));
+    expect(snapshot.memory.state).toBe('active');
+  });
+
+  it('includes memory count in detail when entries exist', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ memoryCount: 42 }));
+    expect(snapshot.memory.detail).toContain('42');
+  });
+
+  it('marks vault as active when secrets are stored', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ vaultHasSecrets: true }));
+    expect(snapshot.vault.state).toBe('active');
+  });
+
+  it('marks vault as active even without secrets (system always exists)', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ vaultHasSecrets: false }));
+    expect(snapshot.vault.state).toBe('active');
+  });
+
+  it('marks scheduler as active (always available)', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.scheduler.state).toBe('active');
+  });
+
+  it('marks marketplace as active (always available)', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.marketplace.state).toBe('active');
+  });
+
+  it('marks sync as active when enabled in settings', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        settings: makeAgentSettings({
+          syncPreferences: { enabled: true, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null },
+        }),
+      }),
+    );
+    expect(snapshot.sync.state).toBe('active');
+  });
+
+  it('marks sync as not_configured when disabled in settings', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.sync.state).toBe('not_configured');
+  });
+
+  it('passes tools through correctly', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.tools).toHaveLength(1);
+    expect(snapshot.tools[0].name).toBe('local_datetime');
+  });
+
+  it('passes skills through correctly', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text'] }],
+      }),
+    );
+    expect(snapshot.skills).toHaveLength(1);
+    expect(snapshot.skills[0].name).toBe('summarize');
+  });
+
+  it('includes onboardingStage from input', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ onboardingStage: 'environment_ready' }));
+    expect(snapshot.onboardingStage).toBe('environment_ready');
+  });
+
+  it('includes locale from input', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ locale: 'es' }));
+    expect(snapshot.locale).toBe('es');
+  });
+
+  it('includes pendingApprovalCount from input', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 3 }));
+    expect(snapshot.pendingApprovalCount).toBe(3);
+  });
+
+  it('passes through zero pendingApprovalCount', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 0 }));
+    expect(snapshot.pendingApprovalCount).toBe(0);
+  });
+});
+
+describe('formatCapabilitySnapshotForPrompt', () => {
+  it('produces a markdown string with Runtime Status header', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('## Runtime Status');
+  });
+
+  it('includes capability state labels in brackets', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('[active]');
+  });
+
+  it('lists registered tools', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('local_datetime');
+  });
+
+  it('shows (none) when no skills are installed', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ skillSummaries: [] }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toMatch(/\(none\)/i);
+  });
+
+  it('lists installed skills with capabilities', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text', 'analysis'] }],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('summarize');
+    expect(text).toContain('text, analysis');
+  });
+
+  it('shows not_configured state for sync when disabled', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toMatch(/Sync.*not_configured/i);
+  });
+
+  it('includes onboarding stage in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ onboardingStage: 'environment_ready' }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Onboarding: environment_ready');
+  });
+
+  it('includes locale in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ locale: 'es' }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Language: es');
+  });
+
+  it('includes pending approval count when non-zero in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 3 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Pending Approvals: 3');
+  });
+
+  it('omits pending approvals line when count is zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 0 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Pending Approvals');
+  });
+});
+
+describe('resolveOnboardingStage', () => {
+  it('returns onboarding_complete when completed is true', () => {
+    expect(
+      resolveOnboardingStage({ completed: true, onboardingFlow: { stage: 'provider_configured' } }),
+    ).toBe('onboarding_complete');
+  });
+
+  it('returns environment_ready from onboardingFlow.stage', () => {
+    expect(
+      resolveOnboardingStage({ completed: false, onboardingFlow: { stage: 'environment_ready' } }),
+    ).toBe('environment_ready');
+  });
+
+  it('returns provider_configured from onboardingFlow.stage', () => {
+    expect(
+      resolveOnboardingStage({ completed: false, onboardingFlow: { stage: 'provider_configured' } }),
+    ).toBe('provider_configured');
+  });
+
+  it('returns environment_initializing from onboardingFlow.stage', () => {
+    expect(
+      resolveOnboardingStage({ completed: false, onboardingFlow: { stage: 'environment_initializing' } }),
+    ).toBe('environment_initializing');
+  });
+
+  it('returns not_started when flow is empty object', () => {
+    expect(resolveOnboardingStage({ completed: false, onboardingFlow: {} })).toBe('not_started');
+  });
+
+  it('returns not_started when bootstrapDefinition is null', () => {
+    expect(resolveOnboardingStage(null)).toBe('not_started');
+  });
+
+  it('returns not_started when bootstrapDefinition is undefined', () => {
+    expect(resolveOnboardingStage(undefined)).toBe('not_started');
+  });
+
+  it('returns not_started when onboardingFlow is missing', () => {
+    expect(resolveOnboardingStage({ completed: false })).toBe('not_started');
+  });
+});

@@ -33,6 +33,8 @@ import type {
   ConversationMessageRepository,
   CheckpointSummaryRepository,
   MemoryEntryRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { AgentStateBundle } from '@/lib/agent/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -46,7 +48,9 @@ import {
   finalizeMessage,
 } from '@/lib/conversations/message-service';
 import { buildPlannerContext } from './planner-context-builder';
+import type { RuntimeCapabilitySnapshot } from './runtime-capability-snapshot';
 import { evaluatePolicy } from './policy-engine';
+import { createApprovalRequest } from './approval-workflow-service';
 import { createThinkingSummaryEmitter } from './thinking-summary-emitter';
 
 const VALID_DECISION_TYPES = new Set<string>([
@@ -102,11 +106,14 @@ export interface AgentRuntimeEngineDeps {
     description: string;
     capabilities: string[];
   }>;
+  approvalRequestRepo?: ApprovalRequestRepository;
+  approvalDecisionRepo?: ApprovalDecisionRepository;
   compactionConfig: CompactionConfig;
   summarizer: Summarizer;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
   maxLoopIterations?: number;
+  runtimeCapabilities?: RuntimeCapabilitySnapshot;
 }
 
 export interface RunResult {
@@ -212,6 +219,7 @@ export async function executeRun(
           toolSummaries,
           skillSummaries,
           activeObjective,
+          runtimeCapabilities: deps.runtimeCapabilities,
         });
 
         // Call LLM
@@ -252,14 +260,36 @@ export async function executeRun(
         }
 
         if (policyResult.requiresApproval && decision.type !== 'request_approval') {
-          // Convert to request_approval
-          const approvalAction = `${decision.type}: ${JSON.stringify(decision).slice(0, 100)}`;
+          // Convert to request_approval and persist it
+          const approvalAction = `${decision.type}: ${JSON.stringify(decision).slice(0, 200)}`;
+          let requestId = idGen();
+
+          if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+            const approvalRequest = await createApprovalRequest(
+              {
+                approvalRequestRepo: deps.approvalRequestRepo,
+                approvalDecisionRepo: deps.approvalDecisionRepo,
+                eventBus,
+                idGen,
+                tsGen,
+              },
+              runId,
+              sessionId,
+              approvalAction,
+              policyResult.reason,
+              ['approve', 'deny'],
+              decision,
+            );
+            requestId = approvalRequest.id;
+          }
+
           eventBus.emit({
             eventId: idGen(),
             runId,
             timestamp: tsGen(),
             type: 'approval.requested',
             payload: {
+              requestId,
               action: approvalAction,
               reason: policyResult.reason,
               options: ['approve', 'deny'],
@@ -580,7 +610,7 @@ export async function executeRun(
       runId,
       timestamp: tsGen(),
       type: 'memory.persisted',
-      payload: { memoryId: entry.id, category: decision.category, summary: decision.content.slice(0, 100) },
+      payload: { memoryId: entry.id, category: decision.category, summary: decision.content.slice(0, 300) },
     });
 
     return { type: 'memory_write', memoryId: entry.id };
@@ -712,15 +742,37 @@ export async function executeRun(
     return await decisionHandler.handleSelfModifyDocument(decision);
   }
 
-  function handleRequestApproval(
+  async function handleRequestApproval(
     decision: AgentDecision & { type: 'request_approval' },
-  ): ExecutionResult {
+  ): Promise<ExecutionResult> {
+    let requestId = idGen();
+
+    if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+      const approvalRequest = await createApprovalRequest(
+        {
+          approvalRequestRepo: deps.approvalRequestRepo,
+          approvalDecisionRepo: deps.approvalDecisionRepo,
+          eventBus,
+          idGen,
+          tsGen,
+        },
+        runId,
+        sessionId,
+        decision.action,
+        decision.reason,
+        decision.options,
+        null,
+      );
+      requestId = approvalRequest.id;
+    }
+
     eventBus.emit({
       eventId: idGen(),
       runId,
       timestamp: tsGen(),
       type: 'approval.requested',
       payload: {
+        requestId,
         action: decision.action,
         reason: decision.reason,
         options: decision.options,

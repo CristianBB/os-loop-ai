@@ -1,17 +1,20 @@
 import type { AgentDocumentRepository, SecretRecordRepository } from '@/lib/db/repositories/interfaces';
-import type { UUIDv7, IsoDateString, BootstrapDefinition, AgentSettings } from '@/types';
+import type { UUIDv7, IsoDateString, BootstrapDefinition, AgentSettings, EmbeddingProvider } from '@/types';
 import { seedAgent } from '@/lib/agent/services/bootstrap-seeder';
 import { createDefaultBootstrapDocuments } from '@/lib/agent/defaults/default-bootstrap-definition';
 import { setupVault, isVaultInitialized, unlockVault } from '@/lib/vault/vault-unlock-service';
 import { BOOTSTRAP_STEPS } from './onboarding-types';
 
 export const VAULT_DEFAULT_PASSPHRASE = 'os-loop-local-default';
+export const BOOTSTRAP_STEP_MIN_DELAY_MS = 300;
 
 export interface BootstrapDeps {
   agentDocumentRepo: AgentDocumentRepository;
   secretRepo: SecretRecordRepository;
+  embeddingProvider: EmbeddingProvider;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  stepMinDelayMs?: number;
 }
 
 export async function runBootstrap(
@@ -40,6 +43,7 @@ export async function runBootstrap(
   }
 
   for (let i = 0; i < total; i++) {
+    const stepStart = Date.now();
     const step = BOOTSTRAP_STEPS[i];
     onProgress(i, total, step.label);
 
@@ -101,8 +105,9 @@ export async function runBootstrap(
       }
 
       case 'prepare_memory': {
-        // Embeddings model is loaded lazily on first use.
-        // Mark readiness by noting the subsystem is available.
+        if (deps.embeddingProvider.initialize) {
+          await deps.embeddingProvider.initialize();
+        }
         break;
       }
 
@@ -145,6 +150,14 @@ export async function runBootstrap(
         }
         break;
       }
+    }
+
+    // Ensure each step is visible for at least the minimum delay
+    const minDelay = deps.stepMinDelayMs ?? BOOTSTRAP_STEP_MIN_DELAY_MS;
+    const elapsed = Date.now() - stepStart;
+    const remaining = minDelay - elapsed;
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining));
     }
   }
 }

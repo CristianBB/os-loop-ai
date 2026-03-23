@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { runBootstrap } from '@/lib/onboarding/onboarding-bootstrap-service';
 import { detectOnboardingStage } from '@/lib/onboarding/onboarding-detection-service';
 import { BOOTSTRAP_STEPS } from '@/lib/onboarding/onboarding-types';
-import type { BootstrapDefinition, AgentSettings, AgentProfile } from '@/types';
+import type { BootstrapDefinition, AgentSettings, AgentProfile, EmbeddingProvider } from '@/types';
 import {
   StubAgentDocumentRepository,
   StubSecretRecordRepository,
@@ -11,15 +11,27 @@ import {
 } from './onboarding-test-helpers';
 import { _resetKeyForTesting } from '@/lib/vault/vault-unlock-service';
 
+function createMockEmbeddingProvider(): EmbeddingProvider & { initialize: ReturnType<typeof vi.fn> } {
+  return {
+    model: 'Xenova/all-MiniLM-L6-v2',
+    dimensions: 384,
+    initialize: vi.fn().mockResolvedValue(undefined),
+    embed: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+    embedBatch: vi.fn().mockResolvedValue([]),
+  };
+}
+
 describe('runBootstrap', () => {
   let agentDocRepo: StubAgentDocumentRepository;
   let secretRepo: StubSecretRecordRepository;
+  let embeddingProvider: ReturnType<typeof createMockEmbeddingProvider>;
   let idGen: ReturnType<typeof makeIdGen>;
   let tsGen: ReturnType<typeof makeTsGen>;
 
   beforeEach(() => {
     agentDocRepo = new StubAgentDocumentRepository();
     secretRepo = new StubSecretRecordRepository();
+    embeddingProvider = createMockEmbeddingProvider();
     idGen = makeIdGen();
     tsGen = makeTsGen();
     _resetKeyForTesting();
@@ -29,7 +41,7 @@ describe('runBootstrap', () => {
     const progress: Array<{ step: number; total: number; label: string }> = [];
 
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       (step, total, label) => progress.push({ step, total, label }),
     );
@@ -44,7 +56,7 @@ describe('runBootstrap', () => {
 
   it('seeds agent documents into the repository', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -59,7 +71,7 @@ describe('runBootstrap', () => {
 
   it('sets the preferred language from browser detection', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'es',
       vi.fn(),
     );
@@ -71,7 +83,7 @@ describe('runBootstrap', () => {
 
   it('initializes and unlocks the vault', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -85,7 +97,7 @@ describe('runBootstrap', () => {
 
   it('marks the onboarding flow stage as environment_ready after completion', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -99,7 +111,7 @@ describe('runBootstrap', () => {
 
   it('results in environment_ready when checked with detection service', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -110,7 +122,7 @@ describe('runBootstrap', () => {
 
   it('is idempotent when re-run on an already-bootstrapped environment', async () => {
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -119,7 +131,7 @@ describe('runBootstrap', () => {
 
     // Re-run should not fail or double-seed
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       vi.fn(),
     );
@@ -128,11 +140,35 @@ describe('runBootstrap', () => {
     expect(countAfter).toBe(countBefore);
   });
 
+  it('enforces minimum step delay for visual pacing', async () => {
+    const start = Date.now();
+
+    await runBootstrap(
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 50 },
+      'en',
+      vi.fn(),
+    );
+
+    const elapsed = Date.now() - start;
+    // 11 steps × 50ms = 550ms minimum
+    expect(elapsed).toBeGreaterThanOrEqual(500);
+  });
+
+  it('eagerly initializes the embedding provider during prepare_memory step', async () => {
+    await runBootstrap(
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
+      'en',
+      vi.fn(),
+    );
+
+    expect(embeddingProvider.initialize).toHaveBeenCalledTimes(1);
+  });
+
   it('persists the current bootstrap step for resume capability', async () => {
     const stepsSeen: number[] = [];
 
     await runBootstrap(
-      { agentDocumentRepo: agentDocRepo, secretRepo, idGen, tsGen },
+      { agentDocumentRepo: agentDocRepo, secretRepo, embeddingProvider, idGen, tsGen, stepMinDelayMs: 0 },
       'en',
       (step) => stepsSeen.push(step),
     );

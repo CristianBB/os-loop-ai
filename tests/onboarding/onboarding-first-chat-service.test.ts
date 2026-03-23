@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createFirstChat } from '@/lib/onboarding/onboarding-first-chat-service';
-import type { UUIDv7, IsoDateString } from '@/types';
+import type { UUIDv7 } from '@/types';
 import {
   StubConversationSessionRepository,
   StubConversationMessageRepository,
@@ -62,7 +62,6 @@ describe('createFirstChat', () => {
 
     const text = (message!.contentBlocks[0] as { type: 'text'; text: string }).text;
     expect(text.length).toBeGreaterThan(50);
-    // Should contain personalization-related content
     expect(text.toLowerCase()).toMatch(/name|call you|prefer|help|use/i);
   });
 
@@ -99,7 +98,6 @@ describe('createFirstChat', () => {
 
     const message = await messageRepo.get(result.messageId);
     const text = (message!.contentBlocks[0] as { type: 'text'; text: string }).text;
-    // Spanish content should not be English
     expect(text).toMatch(/[áéíóúñ¿¡]/i);
   });
 
@@ -113,5 +111,23 @@ describe('createFirstChat', () => {
     const message = await messageRepo.get(result.messageId);
     const text = (message!.contentBlocks[0] as { type: 'text'; text: string }).text;
     expect(text.length).toBeGreaterThan(50);
+  });
+
+  it('welcome message does not contain technical capability details', async () => {
+    const result = await createFirstChat(
+      { sessionRepo, messageRepo, idGen, tsGen },
+      agentId,
+      'en',
+    );
+
+    const message = await messageRepo.get(result.messageId);
+    const text = (message!.contentBlocks[0] as { type: 'text'; text: string }).text;
+    const forbidden = [
+      'LLM Provider', 'Vault', 'Scheduler', 'Marketplace',
+      'Sync', 'Voice', 'API key', 'streaming', 'function calling',
+    ];
+    for (const term of forbidden) {
+      expect(text.toLowerCase()).not.toContain(term.toLowerCase());
+    }
   });
 });

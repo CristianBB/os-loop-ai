@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { AppDatabase } from '@/lib/db/database';
 import { createOnboardingStore } from '@/stores/onboarding-store';
 import { createDefaultBootstrapDocuments } from '@/lib/agent/defaults/default-bootstrap-definition';
-import type { BootstrapDefinition, UUIDv7, IsoDateString, AgentSettings } from '@/types';
+import type { BootstrapDefinition, UUIDv7, IsoDateString, AgentSettings, EmbeddingProvider } from '@/types';
 import {
   StubAgentDocumentRepository,
   StubSecretRecordRepository,
@@ -23,6 +23,16 @@ import { validateApiKey } from '@/lib/onboarding/onboarding-provider-validation-
 
 const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
 
+function createStubEmbeddingProvider(): EmbeddingProvider {
+  return {
+    model: 'Xenova/all-MiniLM-L6-v2',
+    dimensions: 384,
+    initialize: async () => {},
+    embed: async () => new Float32Array(384).fill(0.1),
+    embedBatch: async () => [],
+  };
+}
+
 function makeDeps() {
   return {
     agentDocumentRepo: new StubAgentDocumentRepository(),
@@ -31,6 +41,8 @@ function makeDeps() {
     sessionRepo: new StubConversationSessionRepository(),
     messageRepo: new StubConversationMessageRepository(),
     db: null as AppDatabase | null, // reset is tested separately with real DB
+    embeddingProvider: createStubEmbeddingProvider(),
+    stepMinDelayMs: 0,
     agentId: DEFAULT_AGENT_ID,
     idGen: makeIdGen(),
     tsGen: makeTsGen(),

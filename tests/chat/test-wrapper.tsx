@@ -3,7 +3,9 @@ import { createStore } from 'zustand/vanilla';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
+import { ApprovalStoreContext } from '@/stores/approval-store-context';
 import type { OnboardingStoreState } from '@/stores/onboarding-store';
+import type { ApprovalStoreState } from '@/stores/approval-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UUIDv7, IsoDateString } from '@/types';
 import {
@@ -35,6 +37,21 @@ function createStubOnboardingStore() {
   }));
 }
 
+function createStubApprovalStore() {
+  return createStore<ApprovalStoreState>(() => ({
+    pendingApprovals: [],
+    resolvedApprovals: [],
+    selectedApprovalId: null,
+    loading: false,
+    loadPendingApprovals: async () => {},
+    loadResolvedApprovals: async () => {},
+    approveRequest: async () => {},
+    denyRequest: async () => {},
+    cancelRequest: async () => {},
+    selectApproval: () => {},
+  }));
+}
+
 export function TestProviders({ children }: { children: React.ReactNode }) {
   const bus = React.useMemo(() => createRuntimeEventBus({ idGen, tsGen }), []);
   const store = React.useMemo(
@@ -51,12 +68,15 @@ export function TestProviders({ children }: { children: React.ReactNode }) {
     [bus],
   );
   const onboardingStore = React.useMemo(() => createStubOnboardingStore(), []);
+  const approvalStore = React.useMemo(() => createStubApprovalStore(), []);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
-      <ChatStoreContext.Provider value={store}>
-        <EventBusContext.Provider value={bus}>{children}</EventBusContext.Provider>
-      </ChatStoreContext.Provider>
+      <ApprovalStoreContext.Provider value={approvalStore}>
+        <ChatStoreContext.Provider value={store}>
+          <EventBusContext.Provider value={bus}>{children}</EventBusContext.Provider>
+        </ChatStoreContext.Provider>
+      </ApprovalStoreContext.Provider>
     </OnboardingStoreContext.Provider>
   );
 }

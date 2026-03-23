@@ -49,13 +49,18 @@ function getPhaseLabel(step: number): string {
   return 'Finalizing';
 }
 
-export function BootstrapProgressScreen() {
+interface BootstrapProgressScreenProps {
+  completed?: boolean;
+  onContinue?: () => void;
+}
+
+export function BootstrapProgressScreen({ completed, onContinue }: BootstrapProgressScreenProps = {}) {
   const progress = useOnboardingStore((s) => s.bootstrapProgress);
   const error = useOnboardingStore((s) => s.bootstrapError);
   const retryBootstrap = useOnboardingStore((s) => s.retryBootstrap);
 
   const currentStep = progress?.step ?? 0;
-  const isComplete = currentStep >= BOOTSTRAP_STEPS.length && !error;
+  const isComplete = completed || (currentStep >= BOOTSTRAP_STEPS.length && !error);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-background via-background to-accent/10 p-4 sm:p-8">
@@ -70,26 +75,18 @@ export function BootstrapProgressScreen() {
         </div>
 
         <div className="rounded-xl border border-border/50 bg-accent/20 p-6 motion-safe:animate-[pulse-glow_3s_ease-in-out_infinite]">
-          <pre
-            className="mx-auto text-center font-mono text-primary text-lg leading-tight transition-all duration-700"
-            aria-hidden="true"
-            data-testid="ascii-bot"
-          >
-            {getAsciiFrame(currentStep)}
-          </pre>
+          <div className="flex justify-center">
+            <pre
+              className="inline-block text-left font-mono text-primary text-lg leading-tight transition-all duration-700"
+              aria-hidden="true"
+              data-testid="ascii-bot"
+            >
+              {getAsciiFrame(isComplete ? BOOTSTRAP_STEPS.length : currentStep)}
+            </pre>
+          </div>
         </div>
 
-        {isComplete ? (
-          <div
-            className="text-center space-y-2 motion-safe:animate-[scale-in_400ms_ease-out]"
-            data-testid="bootstrap-complete"
-          >
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-500/10">
-              <span className="text-2xl text-green-500">&#10003;</span>
-            </div>
-            <p className="text-sm font-medium text-foreground">Environment ready</p>
-          </div>
-        ) : (
+        {!isComplete && (
           <>
             <div
               role="progressbar"
@@ -112,34 +109,57 @@ export function BootstrapProgressScreen() {
             >
               {getPhaseLabel(currentStep)}
             </p>
-
-            <div className="space-y-1" role="list" aria-label="Bootstrap steps" aria-live="polite">
-              {BOOTSTRAP_STEPS.map((step, i) => (
-                <div
-                  key={step.id}
-                  role="listitem"
-                  className={`flex items-center gap-3 rounded-md px-4 py-1.5 text-xs sm:text-sm transition-all duration-300 ${
-                    i < currentStep
-                      ? 'text-foreground'
-                      : i === currentStep
-                        ? 'text-foreground bg-accent/40'
-                        : 'text-muted-foreground/60'
-                  }`}
-                >
-                  <span className="w-5 flex items-center justify-center" aria-hidden="true">
-                    {i < currentStep ? (
-                      <span className="text-green-500 inline-block motion-safe:animate-[check-pop_300ms_ease-out]">&#10003;</span>
-                    ) : i === currentStep ? (
-                      <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-                    ) : (
-                      <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/30" />
-                    )}
-                  </span>
-                  <span>{step.label}</span>
-                </div>
-              ))}
-            </div>
           </>
+        )}
+
+        <div className="space-y-1" role="list" aria-label="Bootstrap steps" aria-live="polite">
+          {BOOTSTRAP_STEPS.map((step, i) => {
+            const stepDone = isComplete || i < currentStep;
+            const stepActive = !isComplete && i === currentStep;
+            return (
+              <div
+                key={step.id}
+                role="listitem"
+                className={`flex items-center gap-3 rounded-md px-4 py-1.5 text-xs sm:text-sm transition-all duration-300 ${
+                  stepDone
+                    ? 'text-foreground'
+                    : stepActive
+                      ? 'text-foreground bg-accent/40'
+                      : 'text-muted-foreground/60'
+                }`}
+              >
+                <span className="w-5 flex items-center justify-center" aria-hidden="true">
+                  {stepDone ? (
+                    <span className="text-green-500 inline-block motion-safe:animate-[check-pop_300ms_ease-out]">&#10003;</span>
+                  ) : stepActive ? (
+                    <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/30" />
+                  )}
+                </span>
+                <span>{step.label}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {isComplete && (
+          <div
+            className="text-center space-y-4 motion-safe:animate-[scale-in_400ms_ease-out]"
+            data-testid="bootstrap-complete"
+          >
+            <p className="text-sm font-medium text-foreground">Environment ready</p>
+            {onContinue && (
+              <Button
+                size="lg"
+                onClick={onContinue}
+                className="w-full max-w-xs mx-auto active:scale-[0.98] transition-transform duration-150"
+                data-testid="continue-button"
+              >
+                Continue
+              </Button>
+            )}
+          </div>
         )}
 
         {error && (

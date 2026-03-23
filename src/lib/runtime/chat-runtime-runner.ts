@@ -14,6 +14,8 @@ import type {
   MarketplaceCachedMetaRepository,
   RepositorySourceRepository,
   SecretRecordRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -28,9 +30,12 @@ import { executeRun } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
-import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
+import type { EmbeddingProvider } from '@/types';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
 import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
+import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/runtime/runtime-capability-snapshot';
+import { applySelfModification } from '@/lib/runtime/self-modification-service';
+import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -58,6 +63,10 @@ export interface ChatRuntimeRunnerDeps {
   cachedMetaRepo: MarketplaceCachedMetaRepository;
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
+  embeddingProvider: EmbeddingProvider;
+  approvalRequestRepo?: ApprovalRequestRepository;
+  approvalDecisionRepo?: ApprovalDecisionRepository;
+  changeLogRepo: AgentChangeLogRepository;
   secretRepo: SecretRecordRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -79,7 +88,7 @@ function createNoopRepositorySourceRepo(): RepositorySourceRepository {
 }
 
 export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntimeRunner {
-  const embeddingProvider = new BrowserTransformersEmbeddingProvider();
+  const { embeddingProvider } = deps;
 
   return {
     async run(input: ChatRuntimeRunInput): Promise<void> {
@@ -194,13 +203,41 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
 
         async handleSelfModifyDocument(decision) {
+          const result = await applySelfModification(
+            {
+              agentDocumentRepo: deps.agentDocumentRepo,
+              changeLogRepo: deps.changeLogRepo,
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+            },
+            decision,
+            deps.idGen(),
+          );
           return {
-            type: 'self_modify_document',
+            type: 'self_modify_document' as const,
             documentType: decision.documentType,
-            newVersion: 1,
+            newVersion: result.newVersion ?? 1,
           };
         },
       };
+
+      const toolSummaries = toolRegistry.summaries();
+      const skillSummaries = skillRegistry.summaries();
+      const memoryCount = await deps.memoryRepo.count();
+      const isProviderConfigured = llmProvider.id !== 'local-fallback';
+      const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
+        llmProvider,
+        settings: agentState.settings,
+        toolSummaries,
+        skillSummaries,
+        memoryCount,
+        hasApiKey: isProviderConfigured,
+        vaultHasSecrets: isProviderConfigured,
+        onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
+        locale: agentState.settings?.preferredLanguage ?? 'en',
+        pendingApprovalCount: 0,
+      });
 
       await executeRun(
         {
@@ -215,8 +252,11 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           decisionHandler,
           agentState,
           agentId: deps.agentId,
-          toolSummaries: toolRegistry.summaries(),
-          skillSummaries: skillRegistry.summaries(),
+          toolSummaries,
+          skillSummaries,
+          runtimeCapabilities,
+          approvalRequestRepo: deps.approvalRequestRepo,
+          approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
             maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
             preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,

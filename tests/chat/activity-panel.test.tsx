@@ -3,10 +3,14 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { createChatStore, type ChatStoreDeps } from '@/stores/chat-store';
 import { ChatStoreContext } from '@/stores/chat-store-context';
+import { ApprovalStoreContext } from '@/stores/approval-store-context';
 import { ActivityPanel } from '@/components/chat/activity-panel';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
 import type { ChatStoreState } from '@/stores/chat-store';
+import type { ApprovalStoreState } from '@/stores/approval-store';
+import type { UUIDv7 } from '@/types';
 import {
   makeRuntimeEvent,
   makeIdGen,
@@ -29,9 +33,27 @@ function createDeps(): ChatStoreDeps {
   };
 }
 
+function createStubApprovalStore(): StoreApi<ApprovalStoreState> {
+  return createStore<ApprovalStoreState>(() => ({
+    pendingApprovals: [],
+    resolvedApprovals: [],
+    selectedApprovalId: null,
+    loading: false,
+    loadPendingApprovals: async () => {},
+    loadResolvedApprovals: async () => {},
+    approveRequest: async () => {},
+    denyRequest: async () => {},
+    cancelRequest: async () => {},
+    selectApproval: () => {},
+  }));
+}
+
 function renderWithStore(ui: React.ReactElement, store: StoreApi<ChatStoreState>) {
+  const approvalStore = createStubApprovalStore();
   return render(
-    <ChatStoreContext.Provider value={store}>{ui}</ChatStoreContext.Provider>,
+    <ApprovalStoreContext.Provider value={approvalStore}>
+      <ChatStoreContext.Provider value={store}>{ui}</ChatStoreContext.Provider>
+    </ApprovalStoreContext.Provider>,
   );
 }
 

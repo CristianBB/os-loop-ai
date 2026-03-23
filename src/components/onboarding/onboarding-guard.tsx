@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useOnboardingStore } from '@/stores/onboarding-store-context';
 import { Loading } from '@/components/primitives/loading';
 import { WelcomeScreen } from './welcome-screen';
@@ -13,9 +13,16 @@ export function OnboardingGuard({ children }: { children: React.ReactNode }) {
   const loading = useOnboardingStore((s) => s.loading);
   const detect = useOnboardingStore((s) => s.detect);
 
+  const sawInitializing = useRef(false);
+  const [bootstrapAcknowledged, setBootstrapAcknowledged] = useState(false);
+
   useEffect(() => {
     detect();
   }, [detect]);
+
+  if (stage === 'environment_initializing') {
+    sawInitializing.current = true;
+  }
 
   if (loading) {
     return (
@@ -31,6 +38,14 @@ export function OnboardingGuard({ children }: { children: React.ReactNode }) {
     case 'environment_initializing':
       return <BootstrapProgressScreen />;
     case 'environment_ready':
+      if (sawInitializing.current && !bootstrapAcknowledged) {
+        return (
+          <BootstrapProgressScreen
+            completed
+            onContinue={() => setBootstrapAcknowledged(true)}
+          />
+        );
+      }
       return <ProviderSetupScreen />;
     case 'provider_configured':
       return <FirstChatTransition />;

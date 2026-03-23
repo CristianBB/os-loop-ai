@@ -14,18 +14,44 @@ import {
 } from './runtime-test-helpers';
 
 describe('PolicyEngine', () => {
-  it('self_modify_document always requires approval', () => {
+  it('self_modify_document on user_model is allowed without approval', () => {
     const result = evaluatePolicy(makePolicySet(), makeSelfModifyDocumentDecision());
     expect(result.allowed).toBe(true);
-    expect(result.requiresApproval).toBe(true);
-    expect(result.reason).toContain('approval');
+    expect(result.requiresApproval).toBe(false);
   });
 
-  it('memory_write with user category requires approval', () => {
+  it('self_modify_document on agent_profile is allowed without approval', () => {
+    const decision = { type: 'self_modify_document' as const, documentType: 'agent_profile' as const, patch: { name: 'Padawan' } };
+    const result = evaluatePolicy(makePolicySet(), decision);
+    expect(result.allowed).toBe(true);
+    expect(result.requiresApproval).toBe(false);
+  });
+
+  it('self_modify_document on identity_definition is allowed without approval', () => {
+    const decision = { type: 'self_modify_document' as const, documentType: 'identity_definition' as const, patch: { traits: ['friendly'] } };
+    const result = evaluatePolicy(makePolicySet(), decision);
+    expect(result.allowed).toBe(true);
+    expect(result.requiresApproval).toBe(false);
+  });
+
+  it('self_modify_document on boot_definition is blocked', () => {
+    const decision = { type: 'self_modify_document' as const, documentType: 'boot_definition' as const, patch: {} };
+    const result = evaluatePolicy(makePolicySet(), decision);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('blocked');
+  });
+
+  it('self_modify_document on bootstrap_definition is blocked', () => {
+    const decision = { type: 'self_modify_document' as const, documentType: 'bootstrap_definition' as const, patch: {} };
+    const result = evaluatePolicy(makePolicySet(), decision);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('blocked');
+  });
+
+  it('memory_write with user category is allowed without approval', () => {
     const result = evaluatePolicy(makePolicySet(), makeMemoryWriteDecision('user', 'test'));
     expect(result.allowed).toBe(true);
-    expect(result.requiresApproval).toBe(true);
-    expect(result.reason).toContain('approval');
+    expect(result.requiresApproval).toBe(false);
   });
 
   it('memory_write with non-user category is allowed without approval', () => {
@@ -67,8 +93,7 @@ describe('PolicyEngine', () => {
   it('null PolicySet defaults to permissive', () => {
     const result = evaluatePolicy(null, makeSelfModifyDocumentDecision());
     expect(result.allowed).toBe(true);
-    expect(result.requiresApproval).toBe(true);
-    // self_modify_document still requires approval even with null policy
+    expect(result.requiresApproval).toBe(false);
   });
 
   it('custom rules are evaluated before built-in rules', () => {

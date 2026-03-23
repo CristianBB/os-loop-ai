@@ -156,6 +156,7 @@ export interface SkillGenerateCompletedPayload {
 }
 
 export interface ApprovalRequestedPayload {
+  requestId: string;
   action: string;
   reason: string;
   options: string[];

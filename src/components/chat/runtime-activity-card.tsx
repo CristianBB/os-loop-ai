@@ -3,21 +3,31 @@
 import type { RuntimeEvent } from '@/types';
 import { cn } from '@/lib/ui/cn';
 
+export interface RuntimeActivityCardProps {
+  event: RuntimeEvent;
+  className?: string;
+  onApprove?: (requestId: string) => void;
+  onDeny?: (requestId: string) => void;
+}
+
 export function RuntimeActivityCard({
   event,
   className,
-}: {
-  event: RuntimeEvent;
-  className?: string;
-}) {
+  onApprove,
+  onDeny,
+}: RuntimeActivityCardProps) {
   return (
-    <div className={cn('rounded-lg border border-border p-3 text-sm', className)}>
-      {renderContent(event)}
+    <div className={cn('rounded-lg border border-border p-3 text-sm overflow-hidden', className)}>
+      {renderContent(event, onApprove, onDeny)}
     </div>
   );
 }
 
-function renderContent(event: RuntimeEvent) {
+function renderContent(
+  event: RuntimeEvent,
+  onApprove?: (requestId: string) => void,
+  onDeny?: (requestId: string) => void,
+) {
   switch (event.type) {
     case 'thinking.started':
       return (
@@ -164,26 +174,51 @@ function renderContent(event: RuntimeEvent) {
         </div>
       );
 
-    case 'approval.requested':
+    case 'approval.requested': {
+      const actionLabel = formatApprovalAction(event.payload.action);
       return (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <ShieldIcon className="h-3 w-3 text-amber-500" />
-            <span className="font-medium">{event.payload.action}</span>
+        <div className="space-y-2 overflow-hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldIcon className="h-3 w-3 shrink-0 text-amber-500" />
+            <span className="font-medium truncate">{actionLabel}</span>
           </div>
-          <p className="text-xs text-muted-foreground">{event.payload.reason}</p>
-          <div className="flex gap-2">
-            {event.payload.options.map((opt) => (
-              <span
-                key={opt}
-                className="rounded-md border border-border px-2 py-0.5 text-xs"
-              >
-                {opt}
-              </span>
-            ))}
-          </div>
+          <p className="text-xs text-muted-foreground break-words">{event.payload.reason}</p>
+          {(onApprove || onDeny) && event.payload.requestId ? (
+            <div className="flex gap-2">
+              {onApprove && (
+                <button
+                  type="button"
+                  onClick={() => onApprove(event.payload.requestId)}
+                  className="rounded-md border border-green-500/30 bg-green-500/10 px-3 py-1 text-xs font-medium text-green-600 hover:bg-green-500/20 dark:text-green-400"
+                >
+                  Approve
+                </button>
+              )}
+              {onDeny && (
+                <button
+                  type="button"
+                  onClick={() => onDeny(event.payload.requestId)}
+                  className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-500/20 dark:text-red-400"
+                >
+                  Deny
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              {event.payload.options.map((opt: string) => (
+                <span
+                  key={opt}
+                  className="rounded-md border border-border px-2 py-0.5 text-xs"
+                >
+                  {opt}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       );
+    }
 
     case 'approval.resolved':
       return (
@@ -246,9 +281,12 @@ function renderContent(event: RuntimeEvent) {
 
     case 'memory.persisted':
       return (
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <BrainIcon className="h-3 w-3" />
-          <span>Memory saved: {event.payload.summary}</span>
+        <div className="space-y-1 text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <BrainIcon className="h-3 w-3 shrink-0" />
+            <span className="font-medium">Memory saved ({event.payload.category})</span>
+          </div>
+          <p className="text-xs pl-5 break-words">{event.payload.summary}</p>
         </div>
       );
 
@@ -270,6 +308,38 @@ function renderContent(event: RuntimeEvent) {
     default:
       return null;
   }
+}
+
+// ─── Helpers ───
+
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  user_model: 'Update user model',
+  agent_profile: 'Update agent profile',
+  identity_definition: 'Update identity',
+  soul_definition: 'Update soul',
+  policy_set: 'Update policies',
+  agent_settings: 'Update settings',
+};
+
+function formatApprovalAction(action: string): string {
+  // Try to parse as JSON (e.g. {"type":"self_modify_document","documentType":"user_model",...})
+  try {
+    const parsed = JSON.parse(action);
+    if (parsed && typeof parsed === 'object' && parsed.documentType) {
+      return DOCUMENT_TYPE_LABELS[parsed.documentType] ?? `Modify ${parsed.documentType}`;
+    }
+  } catch {
+    // Not JSON — check if it contains a known document type pattern like "self_modify_document: user_model"
+  }
+
+  for (const [docType, label] of Object.entries(DOCUMENT_TYPE_LABELS)) {
+    if (action.includes(docType)) {
+      return label;
+    }
+  }
+
+  // Return as-is but truncate if too long
+  return action.length > 80 ? `${action.slice(0, 77)}...` : action;
 }
 
 // ─── Icons ───

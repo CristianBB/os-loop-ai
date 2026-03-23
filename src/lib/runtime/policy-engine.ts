@@ -10,26 +10,16 @@ export interface PolicyRule {
   evaluate(policySet: PolicySet | null, decision: AgentDecision): PolicyCheckResult | null;
 }
 
-const selfModifyRule: PolicyRule = {
+const blockedDocumentRule: PolicyRule = {
   evaluate(_policySet, decision) {
-    if (decision.type === 'self_modify_document') {
+    if (
+      decision.type === 'self_modify_document' &&
+      (decision.documentType === 'boot_definition' || decision.documentType === 'bootstrap_definition')
+    ) {
       return {
-        allowed: true,
-        requiresApproval: true,
-        reason: 'Self-modification requires user approval',
-      };
-    }
-    return null;
-  },
-};
-
-const userMemoryRule: PolicyRule = {
-  evaluate(_policySet, decision) {
-    if (decision.type === 'memory_write' && decision.category === 'user') {
-      return {
-        allowed: true,
-        requiresApproval: true,
-        reason: 'User memory writes require approval',
+        allowed: false,
+        requiresApproval: false,
+        reason: `Modification of ${decision.documentType} is blocked — system document`,
       };
     }
     return null;
@@ -79,8 +69,7 @@ const sensitiveBindingRule: PolicyRule = {
 };
 
 const BUILT_IN_RULES: PolicyRule[] = [
-  selfModifyRule,
-  userMemoryRule,
+  blockedDocumentRule,
   skillInstallRule,
   sensitiveToolRule,
   sensitiveBindingRule,

@@ -78,6 +78,7 @@ export interface EmbeddingProvider {
   readonly model: string;
   readonly dimensions: number;
 
+  initialize?(): Promise<void>;
   embed(text: string): Promise<Float32Array>;
   embedBatch(texts: string[]): Promise<Float32Array[]>;
 }

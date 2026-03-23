@@ -515,7 +515,7 @@ not_started → environment_initializing → environment_ready → provider_conf
 - **Welcome screen**: Monospace "OS" logomark, product subtitle ("Your local-first AI workspace"), privacy feature badges (Local-first, Private by default, Your API keys), entrance animations with reduced-motion support.
 - **ASCII bot assembly**: A box-drawing character bot that evolves across 5 frames as bootstrap progresses — from empty shell to smiling face. Wrapped in a glowing container with smooth frame transitions.
 - **Progress system**: Phase labels (e.g., "Initializing core systems", "Establishing identity"), a horizontal progress bar with aria support, and step-by-step list with animated checkmarks.
-- **Completion state**: When all bootstrap steps finish, a success indicator appears before transitioning to provider setup.
+- **Completion state**: When all bootstrap steps finish, a success indicator appears with a "Continue" button. The user must click Continue to proceed to provider setup — this avoids the completed state flashing away before the user can see it.
 - **Multilingual support**: All UI copy is localized into 8 languages (EN, ES, FR, DE, PT, JA, ZH, KO) with automatic browser language detection.
 
 ### Local Environment Initialization
@@ -544,7 +544,20 @@ After bootstrap, the user must configure at least one LLM provider:
 
 ### Onboarding Personalization Chat
 
-After provider setup, an initial chat session is automatically created with a welcome message from the agent ("Loop"). The message asks personalization questions (name, use case, communication preferences) and is localized to the detected browser language. This is a real chat session using the normal runtime, not a fake modal.
+After provider setup, an initial chat session is automatically created with a welcome message from the agent ("Loop"). The welcome message is a **personal agent introduction** — it introduces Loop by name, explains its role in human terms (help you think, organize, automate, adapt), and asks three personalization questions (name, use case, communication style). The message deliberately avoids listing technical capabilities (providers, vault, scheduler, etc.) to keep cognitive load low. Capabilities are explained on demand when the user asks "What can you do?", using the 4-tier model from the core agent prompt backed by the live `RuntimeCapabilitySnapshot`. The welcome is localized to the detected browser language (8 languages). This is a real chat session using the normal runtime, not a fake modal. After session creation, the `FirstChatTransition` component navigates to `/chat/{sessionId}` so the user lands directly in the welcome conversation.
+
+### Capability Discovery UX
+
+The chat interface provides lightweight capability discovery via **suggestion chips** — small pill-shaped buttons shown in two contexts:
+
+1. **Empty state** (no active session): chips appear below the "Start a conversation" prompt. Clicking a chip creates a new session and sends the chip text as the first message.
+2. **Post-welcome state** (first chat, only the welcome message exists): chips appear below the welcome message, inviting the user to explore.
+
+Default chips (localized for 8 languages): "What can you do?", "Show my skills", "Search marketplace". When clicked, the agent responds using the 4-tier capability explanation model from the core agent prompt (available now / available after setup / installable / not available), drawing from the live `RuntimeCapabilitySnapshot`.
+
+Key files:
+- `src/lib/onboarding/capability-aware-welcome.ts` — pure functions: `buildCapabilitySummary()` (for runtime context) and `buildWelcomeMessage()` (personal welcome, no capability dump)
+- `src/components/chat/suggestion-chips.tsx` — `SuggestionChips` component and `DEFAULT_DISCOVERY_CHIPS` constants
 
 ### Data Loading Gate
 
@@ -673,7 +686,7 @@ Each memory entry stores: `id`, `agentId`, `title`, `category`, `content`, `embe
 
 ### Local Embedding Model
 
-Embeddings are generated in-browser using `@xenova/transformers` with the `Xenova/all-MiniLM-L6-v2` model (384-dimensional vectors). The model loads lazily on first use and is cached by the browser.
+Embeddings are generated in-browser using `@xenova/transformers` with the `Xenova/all-MiniLM-L6-v2` model (384-dimensional vectors). The model is eagerly downloaded during the onboarding bootstrap (`prepare_memory` step) so it is ready when memory operations are first needed. The browser caches the model files for subsequent visits.
 
 ```typescript
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory';
@@ -1017,7 +1030,7 @@ The planner context is assembled from multiple sources, with strict budget contr
 
 | Slot | Source | Budget Rule |
 |------|--------|-------------|
-| System preamble | BootDefinition + AgentProfile + IdentityDefinition + SoulDefinition | Full inclusion |
+| System preamble | Core agent prompt + AgentProfile + IdentityDefinition + SoulDefinition + Runtime capability snapshot | Full inclusion |
 | Policies | PolicySet (serialized) | Full inclusion |
 | User model | UserModel (serialized) | Full inclusion |
 | Recent raw turns | Last N messages (default 15) | Bounded, most recent only |
@@ -1039,8 +1052,49 @@ const context = buildPlannerContext({
   skillSummaries,
   activeObjective: 'Help user debug their app',
   maxRecentTurns: 15,           // Default
+  runtimeCapabilities: snapshot, // Optional: RuntimeCapabilitySnapshot
 });
 ```
+
+### Agent Prompting Architecture
+
+The system prompt is assembled from three layers:
+
+1. **Core Agent Prompt** (`src/lib/runtime/core-agent-prompt.ts`): A static, code-defined prompt that gives the agent its product identity ("OS Loop AI"), architecture awareness (local-first, encrypted vault, etc.), and behavioral rules. This is a pure function — not a stored document — so the agent cannot self-modify its own truthfulness rules. The core prompt includes these sections:
+   - **Architecture** — local-first, encrypted vault, API key model
+   - **Operating Model** — persistent identity, memory continuity, action types, careful memory use
+   - **Subsystems** — Memory, Vault, Skills, Marketplace (availability ≠ installed), Scheduler, Sync (doesn't define baseline), Voice (provider-dependent)
+   - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
+   - **Capability Explanation Behavior** — 4-tier response structure for "what can you do?" queries: (1) Available now, (2) Available after setup, (3) Installable from marketplace, (4) Not available
+   - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
+   - **Decision Types** — all 12 decision types and usage guidance
+   - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
+   - **Self-Modification Rules** — which agent documents can be modified and which require approval
+   - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
+   - **Onboarding Behavior** — conditional section included only during onboarding (stage-specific guidance)
+   - **Communication Style** — direct, factual, user-owned assistant tone (general personality delegated to soul document)
+   - **Language** — respond in the user's preferred language
+
+2. **Agent Personality** (from persistent agent documents): Profile bio, identity role/traits/behavioral anchors, and soul principles/values/tone. These are user-customizable via the agent document system.
+
+3. **Runtime Capability Snapshot** (`src/lib/runtime/runtime-capability-snapshot.ts`): A dynamic block computed fresh each run from real runtime state. It tells the agent exactly what is available right now:
+
+| Capability | State Logic |
+|------------|-------------|
+| LLM Provider | `active` if provider configured with API key; `not_configured` if using local fallback |
+| Voice | `active` if provider has voiceInput/voiceOutput/realtimeConversation capabilities |
+| Memory | Always `active` (system always exists) |
+| Vault | Always `active` (system always exists) |
+| Scheduler | Always `active` |
+| Marketplace | Always `active` |
+| Sync | `active` if enabled in settings; `not_configured` if disabled |
+| Onboarding | Current onboarding stage (not_started, environment_ready, provider_configured, onboarding_complete) |
+| Language | User's preferred locale (BCP-47 code) |
+| Pending Approvals | Count of pending approval requests (shown only when non-zero) |
+
+Capability states: `active` (working now), `not_configured` (needs user action), `unavailable` (not in environment).
+
+The agent is instructed to only describe capabilities that appear in its Runtime Status section and to never claim capabilities it cannot verify.
 
 ### Policy Engine
 

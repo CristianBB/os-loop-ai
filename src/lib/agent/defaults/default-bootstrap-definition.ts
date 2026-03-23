@@ -92,7 +92,7 @@ export function createDefaultBootstrapDocuments(
     id: id(),
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4',
+    model: 'gpt-4o',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -119,8 +119,7 @@ export function createDefaultBootstrapDocuments(
   const bootDefinition: BootDefinition = {
     id: id(),
     documentType: 'boot_definition',
-    systemPromptPreamble:
-      'You are Loop, a persistent AI assistant. You have long-term memory and maintain continuity across conversations.',
+    systemPromptPreamble: '',
     mandatoryContextInjection: [],
     startupBehaviors: ['load_user_context', 'check_pending_tasks'],
     version: 1,

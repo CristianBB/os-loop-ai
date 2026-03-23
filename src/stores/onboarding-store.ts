@@ -8,6 +8,7 @@ import type {
   ConversationMessageRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { AppDatabase } from '@/lib/db/database';
+import type { EmbeddingProvider } from '@/types';
 import type { ProviderVendor } from '@/lib/providers/provider-config';
 import type { OnboardingStage } from '@/lib/onboarding/onboarding-types';
 import { detectOnboardingStage, detectBrowserLanguage } from '@/lib/onboarding/onboarding-detection-service';
@@ -43,9 +44,11 @@ export interface OnboardingStoreDeps {
   sessionRepo: ConversationSessionRepository;
   messageRepo: ConversationMessageRepository;
   db: AppDatabase | null;
+  embeddingProvider: EmbeddingProvider;
   agentId: UUIDv7;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  stepMinDelayMs?: number;
 }
 
 export function createOnboardingStore(deps: OnboardingStoreDeps): StoreApi<OnboardingStoreState> {
@@ -87,7 +90,7 @@ export function createOnboardingStore(deps: OnboardingStoreDeps): StoreApi<Onboa
 
       try {
         await runBootstrap(
-          { agentDocumentRepo, secretRepo, idGen, tsGen },
+          { agentDocumentRepo, secretRepo, embeddingProvider: deps.embeddingProvider, idGen, tsGen, stepMinDelayMs: deps.stepMinDelayMs },
           language,
           (step, total, label) => {
             set({ bootstrapProgress: { step, total, label } });

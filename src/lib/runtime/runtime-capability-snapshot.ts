@@ -1,0 +1,210 @@
+import type { LlmProvider, AgentSettings } from '@/types';
+
+export type CapabilityState = 'active' | 'not_configured' | 'unavailable';
+
+export interface CapabilityEntry {
+  name: string;
+  state: CapabilityState;
+  detail: string;
+}
+
+export interface RuntimeCapabilitySnapshot {
+  llmProvider: CapabilityEntry;
+  voice: CapabilityEntry;
+  memory: CapabilityEntry;
+  vault: CapabilityEntry;
+  scheduler: CapabilityEntry;
+  marketplace: CapabilityEntry;
+  sync: CapabilityEntry;
+  tools: Array<{ name: string; description: string }>;
+  skills: Array<{ name: string; description: string; capabilities: string[] }>;
+  onboardingStage: string;
+  locale: string;
+  pendingApprovalCount: number;
+}
+
+export interface RuntimeCapabilitySnapshotInput {
+  llmProvider: LlmProvider;
+  settings: AgentSettings | null;
+  toolSummaries: Array<{ id: string; name: string; description: string }>;
+  skillSummaries: Array<{
+    id: string;
+    name: string;
+    description: string;
+    capabilities: string[];
+  }>;
+  memoryCount: number;
+  hasApiKey: boolean;
+  vaultHasSecrets: boolean;
+  onboardingStage: string;
+  locale: string;
+  pendingApprovalCount: number;
+}
+
+export function buildRuntimeCapabilitySnapshot(
+  input: RuntimeCapabilitySnapshotInput,
+): RuntimeCapabilitySnapshot {
+  const { llmProvider, settings, memoryCount } = input;
+  const isLocalFallback = llmProvider.id === 'local-fallback';
+  const caps = llmProvider.capabilities;
+
+  const providerName = settings?.defaultProvider ?? 'unknown';
+  const modelName = settings?.model ?? 'unknown';
+
+  const capFeatures: string[] = [];
+  if (caps.streaming) capFeatures.push('streaming');
+  if (caps.vision) capFeatures.push('vision');
+  if (caps.functionCalling) capFeatures.push('function calling');
+
+  const llmProviderEntry: CapabilityEntry = isLocalFallback
+    ? {
+        name: 'LLM Provider',
+        state: 'not_configured',
+        detail: 'No LLM provider configured. Add an API key in Settings to enable AI responses.',
+      }
+    : {
+        name: 'LLM Provider',
+        state: 'active',
+        detail: `${llmProvider.name} ${modelName} (${caps.maxContextTokens.toLocaleString()} context${capFeatures.length > 0 ? ', ' + capFeatures.join(', ') : ''})`,
+      };
+
+  const hasVoiceInput = caps.voiceInput !== undefined;
+  const hasVoiceOutput = caps.voiceOutput !== undefined;
+  const hasRealtime = caps.realtimeConversation !== undefined;
+  const hasAnyVoice = hasVoiceInput || hasVoiceOutput || hasRealtime;
+
+  const voiceFeatures: string[] = [];
+  if (hasVoiceInput) voiceFeatures.push('input');
+  if (hasVoiceOutput) voiceFeatures.push('output');
+  if (hasRealtime) voiceFeatures.push('realtime');
+
+  const voiceEntry: CapabilityEntry = hasAnyVoice
+    ? {
+        name: 'Voice',
+        state: 'active',
+        detail: `Voice ${voiceFeatures.join(', ')} available via ${providerName}`,
+      }
+    : {
+        name: 'Voice',
+        state: 'not_configured',
+        detail: 'Voice features available with providers that support them (e.g., OpenAI).',
+      };
+
+  const memoryEntry: CapabilityEntry = {
+    name: 'Memory',
+    state: 'active',
+    detail:
+      memoryCount > 0
+        ? `${memoryCount} entries stored, retrieval enabled`
+        : 'Persistent memory system ready, no entries yet',
+  };
+
+  const vaultEntry: CapabilityEntry = {
+    name: 'Vault',
+    state: 'active',
+    detail: input.vaultHasSecrets
+      ? 'Encrypted storage with stored secrets'
+      : 'Encrypted storage available, no secrets stored yet',
+  };
+
+  const schedulerEntry: CapabilityEntry = {
+    name: 'Scheduler',
+    state: 'active',
+    detail: 'Background task scheduling available',
+  };
+
+  const marketplaceEntry: CapabilityEntry = {
+    name: 'Marketplace',
+    state: 'active',
+    detail: 'Skill discovery and installation available',
+  };
+
+  const syncEnabled = settings?.syncPreferences?.enabled === true;
+  const syncEntry: CapabilityEntry = syncEnabled
+    ? {
+        name: 'Sync',
+        state: 'active',
+        detail: 'Cross-device sync enabled',
+      }
+    : {
+        name: 'Sync',
+        state: 'not_configured',
+        detail: 'Cross-device sync available but disabled. Enable in Settings.',
+      };
+
+  return {
+    llmProvider: llmProviderEntry,
+    voice: voiceEntry,
+    memory: memoryEntry,
+    vault: vaultEntry,
+    scheduler: schedulerEntry,
+    marketplace: marketplaceEntry,
+    sync: syncEntry,
+    tools: input.toolSummaries.map((t) => ({ name: t.name, description: t.description })),
+    skills: input.skillSummaries.map((s) => ({
+      name: s.name,
+      description: s.description,
+      capabilities: s.capabilities,
+    })),
+    onboardingStage: input.onboardingStage,
+    locale: input.locale,
+    pendingApprovalCount: input.pendingApprovalCount,
+  };
+}
+
+export function resolveOnboardingStage(
+  bootstrapDefinition: { completed?: boolean; onboardingFlow?: unknown } | null | undefined,
+): string {
+  if (bootstrapDefinition?.completed) return 'onboarding_complete';
+  const flow = bootstrapDefinition?.onboardingFlow as { stage?: string } | undefined;
+  return flow?.stage ?? 'not_started';
+}
+
+export function formatCapabilitySnapshotForPrompt(
+  snapshot: RuntimeCapabilitySnapshot,
+): string {
+  const sections: string[] = ['## Runtime Status'];
+
+  const entries: CapabilityEntry[] = [
+    snapshot.llmProvider,
+    snapshot.voice,
+    snapshot.memory,
+    snapshot.vault,
+    snapshot.scheduler,
+    snapshot.marketplace,
+    snapshot.sync,
+  ];
+
+  for (const entry of entries) {
+    sections.push(`- ${entry.name}: [${entry.state}] ${entry.detail}`);
+  }
+
+  sections.push(`- Onboarding: ${snapshot.onboardingStage}`);
+  sections.push(`- Language: ${snapshot.locale}`);
+  if (snapshot.pendingApprovalCount > 0) {
+    sections.push(`- Pending Approvals: ${snapshot.pendingApprovalCount}`);
+  }
+
+  if (snapshot.tools.length > 0) {
+    const toolLines = snapshot.tools
+      .map((t) => `- ${t.name}: ${t.description}`)
+      .join('\n');
+    sections.push(`\n### Registered Tools\n${toolLines}`);
+  } else {
+    sections.push('\n### Registered Tools\n(none)');
+  }
+
+  if (snapshot.skills.length > 0) {
+    const skillLines = snapshot.skills
+      .map((s) => {
+        const caps = s.capabilities.length > 0 ? ` [${s.capabilities.join(', ')}]` : '';
+        return `- ${s.name}: ${s.description}${caps}`;
+      })
+      .join('\n');
+    sections.push(`\n### Installed Skills\n${skillLines}`);
+  } else {
+    sections.push('\n### Installed Skills\n(none)');
+  }
+
+  return sections.join('\n');
+}

@@ -38,6 +38,7 @@ import {
   DexieApprovalRequestRepository,
   DexieApprovalDecisionRepository,
 } from '@/lib/db/repositories/approval.repository';
+import { DexieAgentChangeLogRepository } from '@/lib/db/repositories/change-log.repository';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
@@ -52,6 +53,7 @@ import { createVaultStore } from '@/stores/vault-store';
 import { VaultStoreContext } from '@/stores/vault-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
+import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import {
   DexieScheduledTaskRepository,
   DexieScheduledRunRepository,
@@ -101,6 +103,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
     const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
     const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const approvalDecisionRepo = new DexieApprovalDecisionRepository(db.approvalDecisions);
+    const changeLogRepo = new DexieAgentChangeLogRepository(db.agentChangeLogs);
 
     const bus = createRuntimeEventBus({
       idGen: generateId,
@@ -108,6 +113,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventLogRepo,
     });
 
+    const embeddingProvider = new BrowserTransformersEmbeddingProvider();
     const skillRegistry = createSkillRegistry();
     const toolRegistry = createToolRegistry();
     const repositoryAdapter = createOfficialGitHubMarketplaceAdapter();
@@ -129,6 +135,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       cachedMetaRepo,
       repositorySourceRepo,
       repositoryAdapter,
+      embeddingProvider,
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      changeLogRepo,
       secretRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -168,9 +178,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
-    const approvalDecisionRepo = new DexieApprovalDecisionRepository(db.approvalDecisions);
-
     const approval = createApprovalStore({
       approvalRequestRepo,
       approvalDecisionRepo,
@@ -201,6 +208,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       repositorySourceRepo,
       repositoryAdapter,
       scheduledRunRepo,
+      embeddingProvider,
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      changeLogRepo,
       secretRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -227,6 +238,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       sessionRepo,
       messageRepo,
       db,
+      embeddingProvider,
       agentId: DEFAULT_AGENT_ID,
       idGen: generateId,
       tsGen: generateTimestamp,

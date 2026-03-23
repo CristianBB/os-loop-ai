@@ -1,13 +1,27 @@
 'use client';
 
+import { useCallback } from 'react';
 import { cn } from '@/lib/ui/cn';
 import { useChatStore } from '@/stores/chat-store-context';
+import { useApprovalStoreApi } from '@/stores/approval-store-context';
 import { RuntimeActivityCard } from './runtime-activity-card';
+import type { UUIDv7 } from '@/types';
 
 export function ActivityPanel({ className }: { className?: string }) {
   const runStatus = useChatStore((s) => s.runStatus);
   const activeEvents = useChatStore((s) => s.activeEvents);
   const runError = useChatStore((s) => s.runError);
+  const approvalStore = useApprovalStoreApi();
+
+  const handleApprove = useCallback(
+    (requestId: string) => approvalStore.getState().approveRequest(requestId as UUIDv7),
+    [approvalStore],
+  );
+
+  const handleDeny = useCallback(
+    (requestId: string) => approvalStore.getState().denyRequest(requestId as UUIDv7),
+    [approvalStore],
+  );
 
   return (
     <div className={cn('flex min-h-0 h-full flex-col', className)}>
@@ -27,7 +41,12 @@ export function ActivityPanel({ className }: { className?: string }) {
         )}
         <div className="space-y-2">
           {activeEvents.map((event) => (
-            <RuntimeActivityCard key={event.eventId} event={event} />
+            <RuntimeActivityCard
+              key={event.eventId}
+              event={event}
+              onApprove={handleApprove}
+              onDeny={handleDeny}
+            />
           ))}
         </div>
         {runStatus === 'completed' && activeEvents.length > 0 && (

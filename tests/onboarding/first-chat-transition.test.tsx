@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRouter } from 'next/navigation';
 import { FirstChatTransition } from '@/components/onboarding/first-chat-transition';
 import {
   OnboardingTestProviders,
@@ -9,6 +10,35 @@ import {
 import type { UUIDv7 } from '@/types';
 
 describe('FirstChatTransition', () => {
+  beforeEach(() => {
+    const router = useRouter();
+    vi.mocked(router.push).mockClear();
+  });
+
+  it('navigates to the chat route after creating the first chat', async () => {
+    const sessionId = '01942e8f-0000-7000-8000-000000000099' as UUIDv7;
+    const startFirstChat = vi.fn().mockResolvedValue(sessionId);
+    const store = createTestOnboardingStore({
+      stage: 'provider_configured',
+      startFirstChat,
+    });
+
+    render(
+      <OnboardingTestProviders onboardingStore={store}>
+        <FirstChatTransition />
+      </OnboardingTestProviders>,
+    );
+
+    await waitFor(() => {
+      expect(startFirstChat).toHaveBeenCalled();
+    });
+
+    const router = useRouter();
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/chat/${sessionId}`);
+    });
+  });
+
   it('renders transition message on mount', () => {
     const store = createTestOnboardingStore({ stage: 'provider_configured' });
 

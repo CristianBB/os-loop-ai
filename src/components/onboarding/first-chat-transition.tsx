@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { useOnboardingStore } from '@/stores/onboarding-store-context';
 import { useChatStore } from '@/stores/chat-store-context';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ const ASCII_READY = `  ┌───────┐
     ╱   ╲`;
 
 export function FirstChatTransition() {
+  const router = useRouter();
   const startFirstChat = useOnboardingStore((s) => s.startFirstChat);
   const language = useOnboardingStore((s) => s.detectedLanguage);
   const switchChat = useChatStore((s) => s.switchChat);
@@ -35,12 +37,13 @@ export function FirstChatTransition() {
       const sessionId = await startFirstChat();
       if (sessionId && switchChat) {
         await switchChat(sessionId);
+        router.push(`/chat/${sessionId}`);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create first conversation';
       setError(message);
     }
-  }, [startFirstChat, switchChat]);
+  }, [startFirstChat, switchChat, router]);
 
   useEffect(() => {
     if (started.current) return;
@@ -61,12 +64,14 @@ export function FirstChatTransition() {
       <div className="text-center space-y-6 motion-safe:animate-[fade-in_500ms_ease-out]">
         {!error && (
           <>
-            <pre
-              className="mx-auto text-center font-mono text-primary text-sm leading-tight opacity-60"
-              aria-hidden="true"
-            >
-              {ASCII_READY}
-            </pre>
+            <div className="flex justify-center">
+              <pre
+                className="inline-block text-left font-mono text-primary text-sm leading-tight opacity-60"
+                aria-hidden="true"
+              >
+                {ASCII_READY}
+              </pre>
+            </div>
             <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </>
         )}
