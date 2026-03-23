@@ -16,6 +16,8 @@ import { validateApiKey } from '@/lib/onboarding/onboarding-provider-validation-
 import { saveProviderApiKey } from '@/lib/settings/provider-config-service';
 import { createFirstChat } from '@/lib/onboarding/onboarding-first-chat-service';
 import { resetEnvironment } from '@/lib/onboarding/onboarding-reset-service';
+import { isVaultUnlocked, unlockVault } from '@/lib/vault/vault-unlock-service';
+import { VAULT_DEFAULT_PASSPHRASE } from '@/lib/onboarding/onboarding-bootstrap-service';
 
 export interface OnboardingStoreState {
   stage: OnboardingStage;
@@ -106,6 +108,11 @@ export function createOnboardingStore(deps: OnboardingStoreDeps): StoreApi<Onboa
         if (!result.valid) {
           set({ providerValidating: false, providerError: result.error });
           return;
+        }
+
+        // Ensure vault is unlocked (key may be lost due to HMR or page refresh)
+        if (!isVaultUnlocked()) {
+          await unlockVault(VAULT_DEFAULT_PASSPHRASE, secretRepo);
         }
 
         await saveProviderApiKey(

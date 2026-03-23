@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import Page from '@/app/page';
+import { AppLayout } from '@/components/layout/app-layout';
 import { TestProviders } from './chat/test-wrapper';
 
 const unexpectedRequests: string[] = [];
@@ -28,13 +29,21 @@ describe('Bootstrap Without Remote Dependencies', () => {
   afterAll(() => server.close());
 
   it('renders the app without any environment variables', () => {
-    render(<TestProviders><Page /></TestProviders>);
+    render(
+      <TestProviders>
+        <AppLayout><Page /></AppLayout>
+      </TestProviders>,
+    );
     expect(screen.getByRole('navigation')).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
   });
 
   it('makes no network requests to external services during initial render', () => {
-    render(<TestProviders><Page /></TestProviders>);
+    render(
+      <TestProviders>
+        <AppLayout><Page /></AppLayout>
+      </TestProviders>,
+    );
     expect(unexpectedRequests).toHaveLength(0);
   });
 });

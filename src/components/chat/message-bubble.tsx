@@ -2,6 +2,7 @@
 
 import type { ConversationMessage } from '@/types';
 import { cn } from '@/lib/ui/cn';
+import Markdown from 'react-markdown';
 
 export function MessageBubble({
   message,
@@ -32,7 +33,9 @@ export function MessageBubble({
         {message.contentBlocks.map((block, i) => {
           switch (block.type) {
             case 'text':
-              return <p key={i}>{block.text}</p>;
+              return isUser
+                ? <p key={i}>{block.text}</p>
+                : <div key={i} className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown>{block.text}</Markdown></div>;
             case 'tool_activity_reference':
               return (
                 <span
@@ -102,7 +105,7 @@ export function StreamingBubble({
   return (
     <div data-role="assistant" className={cn('flex w-full justify-start', className)}>
       <div className="max-w-[80%] rounded-2xl bg-muted px-4 py-2.5 text-sm text-foreground">
-        <p>{text}</p>
+        <div className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown>{text}</Markdown></div>
         <span className="inline-block h-4 w-1 animate-pulse bg-foreground/50" />
       </div>
     </div>

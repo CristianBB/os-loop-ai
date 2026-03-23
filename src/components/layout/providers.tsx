@@ -46,6 +46,10 @@ import { createSettingsStore } from '@/stores/settings-store';
 import { SettingsStoreContext } from '@/stores/settings-store-context';
 import { createApprovalStore } from '@/stores/approval-store';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
+import { createMemoryStore } from '@/stores/memory-store';
+import { MemoryStoreContext } from '@/stores/memory-store-context';
+import { createVaultStore } from '@/stores/vault-store';
+import { VaultStoreContext } from '@/stores/vault-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import {
@@ -77,7 +81,7 @@ function RuntimeEventConnector() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, settingsStore, approvalStore, schedulerStore, observabilityStore, onboardingStore, eventBus } = useMemo(() => {
+  const stores = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -94,6 +98,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const installedSkillRepo = new DexieInstalledSkillRepository(db.installedSkillRecords);
     const updateRecordRepo = new DexieSkillUpdateRecordRepository(db.skillUpdateRecords);
     const cachedMetaRepo = new DexieMarketplaceCachedMetaRepository(db.marketplaceCachedMeta);
+
+    const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
+    const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
 
     const bus = createRuntimeEventBus({
       idGen: generateId,
@@ -122,6 +129,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       cachedMetaRepo,
       repositorySourceRepo,
       repositoryAdapter,
+      secretRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -151,9 +159,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       idGen: generateId,
       tsGen: generateTimestamp,
     });
-
-    const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
-    const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
 
     const settings = createSettingsStore({
       agentDocumentRepo,
@@ -196,6 +201,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       repositorySourceRepo,
       repositoryAdapter,
       scheduledRunRepo,
+      secretRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -226,23 +232,70 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, settingsStore: settings, approvalStore: approval, schedulerStore: scheduler, observabilityStore: observability, onboardingStore: onboarding, eventBus: bus };
+    const memory = createMemoryStore({ memoryRepo });
+
+    const vault = createVaultStore({
+      secretRepo,
+      bindingRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return {
+      chatStore: chat,
+      skillStore: skill,
+      settingsStore: settings,
+      approvalStore: approval,
+      schedulerStore: scheduler,
+      observabilityStore: observability,
+      onboardingStore: onboarding,
+      memoryStore: memory,
+      vaultStore: vault,
+      eventBus: bus,
+    };
   }, []);
 
+  const {
+    chatStore, skillStore, settingsStore, approvalStore,
+    schedulerStore, observabilityStore, onboardingStore,
+    memoryStore, vaultStore, eventBus,
+  } = stores;
+
   useEffect(() => {
-    chatStore.getState().loadSessions();
-    skillStore.getState().loadDrafts();
-    skillStore.getState().loadPackages();
-    skillStore.getState().loadInstalledRecords();
-    skillStore.getState().loadRepositorySources();
-    settingsStore.getState().loadSettings();
-    approvalStore.getState().loadPendingApprovals();
-    schedulerStore.getState().loadTasks();
-    schedulerStore.getState().startReconciler();
+    let loaded = false;
+    const runLoaders = () => {
+      if (loaded) return;
+      loaded = true;
+      chatStore.getState().loadSessions();
+      skillStore.getState().loadDrafts();
+      skillStore.getState().loadPackages();
+      skillStore.getState().loadInstalledRecords();
+      skillStore.getState().loadRepositorySources();
+      settingsStore.getState().loadSettings();
+      approvalStore.getState().loadPendingApprovals();
+      schedulerStore.getState().loadTasks();
+      schedulerStore.getState().startReconciler();
+      memoryStore.getState().loadEntries();
+      vaultStore.getState().loadSecrets();
+      vaultStore.getState().loadBindings();
+    };
+
+    if (onboardingStore.getState().stage === 'onboarding_complete') {
+      runLoaders();
+    }
+
+    const unsub = onboardingStore.subscribe((state) => {
+      if (state.stage === 'onboarding_complete') {
+        runLoaders();
+        unsub();
+      }
+    });
+
     return () => {
+      unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, vaultStore]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -252,10 +305,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <ApprovalStoreContext.Provider value={approvalStore}>
               <SchedulerStoreContext.Provider value={schedulerStore}>
                 <ObservabilityStoreContext.Provider value={observabilityStore}>
-                  <EventBusContext.Provider value={eventBus}>
-                    <RuntimeEventConnector />
-                    {children}
-                  </EventBusContext.Provider>
+                  <MemoryStoreContext.Provider value={memoryStore}>
+                    <VaultStoreContext.Provider value={vaultStore}>
+                      <EventBusContext.Provider value={eventBus}>
+                        <RuntimeEventConnector />
+                        {children}
+                      </EventBusContext.Provider>
+                    </VaultStoreContext.Provider>
+                  </MemoryStoreContext.Provider>
                 </ObservabilityStoreContext.Provider>
               </SchedulerStoreContext.Provider>
             </ApprovalStoreContext.Provider>

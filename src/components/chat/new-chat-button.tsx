@@ -1,18 +1,25 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/ui/cn';
 import { Button } from '@/components/ui/button';
 import { useChatStore } from '@/stores/chat-store-context';
 
 export function NewChatButton({ className }: { className?: string }) {
+  const router = useRouter();
   const createChat = useChatStore((s) => s.createChat);
+
+  async function handleNewChat() {
+    const sessionId = await createChat();
+    router.push(`/chat/${sessionId}`);
+  }
 
   return (
     <Button
       variant="outline"
       size="sm"
       className={cn('w-full justify-start gap-2', className)}
-      onClick={() => createChat()}
+      onClick={() => void handleNewChat()}
       aria-label="New chat"
     >
       <PlusIcon className="h-4 w-4" />

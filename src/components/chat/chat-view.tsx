@@ -23,7 +23,7 @@ export function ChatView({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn('flex h-full flex-col', className)}>
+    <div className={cn('flex min-h-0 h-full flex-col', className)}>
       <MessageList
         messages={messages}
         pendingText={pendingAssistantText}

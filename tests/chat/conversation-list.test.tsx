@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { useRouter } from 'next/navigation';
 import { createChatStore, type ChatStoreDeps } from '@/stores/chat-store';
 import { ChatStoreContext } from '@/stores/chat-store-context';
 import { ConversationList } from '@/components/chat/conversation-list';
@@ -59,7 +60,7 @@ describe('ConversationList', () => {
     expect(within(list).getByText('Second chat')).toBeInTheDocument();
   });
 
-  it('clicking a session calls switchChat', async () => {
+  it('clicking a session calls switchChat and navigates to home', async () => {
     const s1 = makeSession({ title: 'First' });
     const s2 = makeSession({ title: 'Second' });
     await deps.sessionRepo.put(s1);
@@ -72,6 +73,7 @@ describe('ConversationList', () => {
     await user.click(screen.getByText('Second'));
 
     expect(store.getState().activeSessionId).toBe(s2.id);
+    expect(useRouter().push).toHaveBeenCalledWith(`/chat/${s2.id}`);
   });
 
   it('shows empty state when no sessions', () => {

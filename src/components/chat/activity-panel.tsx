@@ -10,11 +10,11 @@ export function ActivityPanel({ className }: { className?: string }) {
   const runError = useChatStore((s) => s.runError);
 
   return (
-    <div className={cn('flex h-full flex-col', className)}>
+    <div className={cn('flex min-h-0 h-full flex-col', className)}>
       <div className="flex h-14 items-center border-b border-border px-4">
         <h2 className="text-sm font-medium text-muted-foreground">Activity</h2>
       </div>
-      <div className="flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {runStatus === 'idle' && activeEvents.length === 0 && (
           <div className="flex flex-1 items-center justify-center p-4">
             <p className="text-sm text-muted-foreground">No active run</p>

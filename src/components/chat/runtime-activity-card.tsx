@@ -202,11 +202,8 @@ function renderContent(event: RuntimeEvent) {
       );
 
     case 'assistant.message.delta':
-      return (
-        <div className="text-foreground">
-          <p>{event.payload.content}</p>
-        </div>
-      );
+      // Deltas are rendered in the chat view; not shown in activity.
+      return null;
 
     case 'assistant.message.completed':
       return (

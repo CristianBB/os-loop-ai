@@ -148,38 +148,41 @@ Events map to 6 visual activity states in the UI:
 | **Skill Execution** | `skill.started`, `skill.progress`, `skill.completed`, `skill.failed` | Zap icon + skill name + progress |
 | **Marketplace Activity** | `marketplace.search.started`, `marketplace.search.completed`, `skill.install.*`, `skill.generate.*` | Search icon + query / download progress |
 | **Approval Waiting** | `approval.requested`, `approval.resolved` | Shield icon + action + approve/deny options |
-| **Assistant Streaming** | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` | Text appearing progressively with cursor |
+| **Assistant Response** | `assistant.message.started`, `assistant.message.completed` | "Generating response..." / "Response complete" |
 
 Key behaviors:
 - `run.created` registers `runId -> sessionId`; only active-session runs become the active UI run
 - non-active-session and non-active-run events are ignored by chat UI state
-- `assistant.message.delta` events append progressively to `pendingAssistantText`
+- `assistant.message.delta` events append progressively to `pendingAssistantText` in the chat view but are **excluded from the Activity panel** to avoid duplicating content already visible in the chat bubble
 - `run.completed` / `assistant.message.completed` finalize pending state, reload active history from DB, and allow auto-title updates for untitled chats
 - `run.failed` sets the error state without corrupting message history
 - Tool/skill/marketplace/approval events are rendered as distinct activity cards in the inspector panel, not flattened into text bubbles
 
 ### Runtime Runner
 
-Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. The default runner uses a local fallback provider path so baseline chat remains browser-local and account-free.
+Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. On each run, the runner resolves the configured LLM provider (OpenAI, Claude, or Gemini) from agent settings and the encrypted vault. If no provider is configured or the vault is locked, it falls back to a local echo provider. Provider resolution happens per-run so that settings and API key changes take effect immediately without restarting the app.
 
-### Three-Panel Layout
+### App Layout
+
+The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps every route with `OnboardingGuard` + a 2-column grid: sidebar (260px) + main content. The sidebar is visible on all pages. The inspector panel is only rendered on the home/chat page.
 
 ```
-┌────────────────┬──────────────────────┬────────────────┐
-│   Left Sidebar │   Central Panel      │  Right Panel   │
-│   260px        │   flex-1             │  320px         │
-│                │                      │                │
-│  [New Chat]    │  MessageList         │  Activity      │
-│  ConvList      │   MessageBubble      │   EventCard    │
-│   ConvItem     │   StreamingBubble    │   EventCard    │
-│   ConvItem     │                      │   EventCard    │
-│   ...          │  ErrorAlert?         │   ...          │
-│                │  Composer            │                │
-│  ─────────     │                      │                │
-│  Skills        │                      │                │
-│  Memory        │                      │                │
-│  Settings      │                      │                │
-└────────────────┴──────────────────────┴────────────────┘
+┌────────────────┬──────────────────────────────────────┐
+│   Left Sidebar │   Route Content                      │
+│   260px        │   flex-1                             │
+│                │                                      │
+│  [New Chat]    │  / → ChatView + InspectorPanel       │
+│  ConvList      │  /skills → SkillsLayout              │
+│   ConvItem     │  /settings → SettingsView (tabs)     │
+│   ...          │  /memory → MemoryView (filter/search)│
+│  ─────────     │  /vault → VaultView (CRUD + edit)    │
+│  Skills        │  /approvals → ApprovalsPage          │
+│  Approvals     │  /history → HistoryView              │
+│  Memory        │  /scheduler → SchedulerView          │
+│  Vault         │                                      │
+│  History       │                                      │
+│  Settings      │                                      │
+└────────────────┴──────────────────────────────────────┘
 ```
 
 ---
@@ -192,10 +195,12 @@ os-loop-ai/
 ├── e2e/                      # Playwright end-to-end tests
 ├── public/                   # Static assets
 ├── src/
-│   ├── app/                  # Next.js App Router (layout, pages, /skills route)
+│   ├── app/                  # Next.js App Router (layout, /, /skills, /settings, /memory, /vault, /approvals, /history, /scheduler)
 │   ├── components/
 │   │   ├── chat/             # Chat product UI (sidebar, messages, composer, activity)
-│   │   ├── layout/           # App shell, sidebar, workspace, inspector, providers
+│   │   ├── layout/           # App layout, sidebar, workspace, inspector, providers
+│   │   ├── memory/           # Memory browser UI (view, card, list)
+│   │   ├── vault/            # Vault management UI (secrets CRUD, bindings, add/edit dialogs)
 │   │   ├── primitives/       # Loading, empty state, error boundary
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
@@ -219,7 +224,7 @@ os-loop-ai/
 │   │   ├── ui/               # UI utilities (cn)
 │   │   ├── vault/            # Vault encryption
 │   │   └── workers/          # Web Worker entry points
-│   ├── stores/               # Zustand stores (chat-store, skill-store, contexts)
+│   ├── stores/               # Zustand stores (chat, skill, settings, memory, vault, approval, scheduler, observability, onboarding)
 │   └── types/                # Shared type contracts (source of truth)
 │       ├── common.ts         # Branded primitives (IsoDateString, UUIDv7)
 │       ├── agent.ts          # 8 agent persistent document types
@@ -507,7 +512,7 @@ not_started → environment_initializing → environment_ready → provider_conf
 
 ### Visual Experience
 
-- **Welcome screen**: Monospace "OS" logomark, product subtitle ("Your local-first AI workspace"), privacy feature badges (Local-first, Private by default, No cloud), entrance animations with reduced-motion support.
+- **Welcome screen**: Monospace "OS" logomark, product subtitle ("Your local-first AI workspace"), privacy feature badges (Local-first, Private by default, Your API keys), entrance animations with reduced-motion support.
 - **ASCII bot assembly**: A box-drawing character bot that evolves across 5 frames as bootstrap progresses — from empty shell to smiling face. Wrapped in a glowing container with smooth frame transitions.
 - **Progress system**: Phase labels (e.g., "Initializing core systems", "Establishing identity"), a horizontal progress bar with aria support, and step-by-step list with animated checkmarks.
 - **Completion state**: When all bootstrap steps finish, a success indicator appears before transitioning to provider setup.
@@ -541,9 +546,13 @@ After bootstrap, the user must configure at least one LLM provider:
 
 After provider setup, an initial chat session is automatically created with a welcome message from the agent ("Loop"). The message asks personalization questions (name, use case, communication preferences) and is localized to the detected browser language. This is a real chat session using the normal runtime, not a fake modal.
 
+### Data Loading Gate
+
+All Zustand store data loaders (sessions, skills, settings, approvals, scheduler, memory, vault) are deferred until onboarding completes. This prevents race conditions where `loadSettings()` could create documents before `seedAgent()` runs, and ensures no data is loaded for pages the user cannot yet access.
+
 ### Resumable Onboarding
 
-If the user closes the browser mid-onboarding, the app detects the current stage on next visit and resumes from the correct step.
+If the user closes the browser mid-onboarding, the app detects the current stage on next visit and resumes from the correct step. Detection relies exclusively on `onboardingFlow.stage` in the bootstrap definition document — the `bootstrap.completed` flag alone is not sufficient (it may be set by legacy seeders without proper onboarding flow state).
 
 ### Error Handling
 
@@ -994,6 +1003,7 @@ User Message / System Event
    │         │                               │
    │  If tool/skill → loop back to LLM      │
    │  If finalize_run → exit loop            │
+   │  If respond (no tools) → auto-complete  │
    │  If request_approval → pause            │
    └─────────────────────────────────────────┘
         │

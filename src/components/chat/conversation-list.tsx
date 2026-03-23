@@ -1,10 +1,12 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/ui/cn';
 import { useChatStore } from '@/stores/chat-store-context';
 import { ConversationItem } from './conversation-item';
 
 export function ConversationList({ className }: { className?: string }) {
+  const router = useRouter();
   const sessions = useChatStore((s) => s.sessions);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const switchChat = useChatStore((s) => s.switchChat);
@@ -26,7 +28,7 @@ export function ConversationList({ className }: { className?: string }) {
           key={session.id}
           session={session}
           isActive={session.id === activeSessionId}
-          onSelect={() => switchChat(session.id)}
+          onSelect={() => { switchChat(session.id); router.push(`/chat/${session.id}`); }}
           onRename={(title) => renameChat(session.id, title)}
           onArchive={() => archiveChat(session.id)}
         />

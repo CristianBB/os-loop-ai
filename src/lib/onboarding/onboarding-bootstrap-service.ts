@@ -5,7 +5,7 @@ import { createDefaultBootstrapDocuments } from '@/lib/agent/defaults/default-bo
 import { setupVault, isVaultInitialized, unlockVault } from '@/lib/vault/vault-unlock-service';
 import { BOOTSTRAP_STEPS } from './onboarding-types';
 
-const VAULT_DEFAULT_PASSPHRASE = 'os-loop-local-default';
+export const VAULT_DEFAULT_PASSPHRASE = 'os-loop-local-default';
 
 export interface BootstrapDeps {
   agentDocumentRepo: AgentDocumentRepository;

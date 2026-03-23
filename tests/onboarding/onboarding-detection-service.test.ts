@@ -118,11 +118,11 @@ describe('detectOnboardingStage', () => {
     expect(stage).toBe('onboarding_complete');
   });
 
-  it('returns environment_ready when docs exist but no flow state and bootstrap completed', async () => {
+  it('returns not_started for legacy DB with bootstrap completed but no onboardingFlow stage', async () => {
     const docs = createDefaultBootstrapDocuments(idGen, tsGen);
     await agentDocRepo.bulkPut(docs);
 
-    // seedAgent marks bootstrap as completed but doesn't set onboardingFlow
+    // Legacy seedAgent marks bootstrap as completed but doesn't set onboardingFlow.stage
     const bootstrapDocs = await agentDocRepo.getByDocumentType('bootstrap_definition');
     const bootstrap = bootstrapDocs[0] as BootstrapDefinition;
     await agentDocRepo.put({
@@ -132,7 +132,7 @@ describe('detectOnboardingStage', () => {
     });
 
     const stage = await detectOnboardingStage(agentDocRepo, secretRepo);
-    expect(stage).toBe('environment_ready');
+    expect(stage).toBe('not_started');
   });
 });
 

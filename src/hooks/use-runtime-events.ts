@@ -56,7 +56,11 @@ export function useRuntimeEvents(): void {
           break;
       }
 
-      state.pushEvent(event);
+      // Delta events are already rendered in the chat view via appendDelta;
+      // showing them in the activity panel duplicates content.
+      if (event.type !== 'assistant.message.delta') {
+        state.pushEvent(event);
+      }
     });
 
     return unsubscribe;

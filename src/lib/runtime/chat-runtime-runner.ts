@@ -1,4 +1,4 @@
-import type { UUIDv7, IsoDateString, AgentDecision, LlmTextChunk, PlannerContext } from '@/types';
+import type { UUIDv7, IsoDateString } from '@/types';
 import type {
   AgentDocumentRepository,
   AgentRunRepository,
@@ -13,6 +13,7 @@ import type {
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   RepositorySourceRepository,
+  SecretRecordRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -29,6 +30,7 @@ import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-a
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
+import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -56,6 +58,7 @@ export interface ChatRuntimeRunnerDeps {
   cachedMetaRepo: MarketplaceCachedMetaRepository;
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
+  secretRepo: SecretRecordRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -91,7 +94,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       }
 
       const agentState = await loadAgentStateBundle(deps.agentDocumentRepo);
-      const llmProvider = new LocalFallbackProvider();
+      const llmProvider = await resolveLlmProvider(agentState.settings, deps.secretRepo);
       const toolRegistry = createToolRegistry();
       const skillRegistry = createSkillRegistry();
 
@@ -308,43 +311,3 @@ async function registerInstalledSkills(
   }
 }
 
-class LocalFallbackProvider {
-  readonly id = 'local-fallback';
-  readonly name = 'Local fallback';
-  readonly capabilities = {
-    streaming: true,
-    functionCalling: false,
-    vision: false,
-    maxContextTokens: 8192,
-  };
-
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: this.buildResponse(context), done: true };
-  }
-
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    return [
-      {
-        type: 'respond',
-        content: this.buildResponse(context),
-      },
-      {
-        type: 'finalize_run',
-      },
-    ];
-  }
-
-  private buildResponse(context: PlannerContext): string {
-    const lastUserMessage =
-      [...context.recentRawTurns]
-        .reverse()
-        .find((turn) => turn.role === 'user')
-        ?.contentBlocks.find((block): block is Extract<typeof block, { type: 'text' }> => block.type === 'text' && 'text' in block && Boolean(block.text.trim()))?.text ?? '';
-
-    if (!lastUserMessage) {
-      return 'Ready when you are.';
-    }
-
-    return `I received: ${lastUserMessage}`;
-  }
-}

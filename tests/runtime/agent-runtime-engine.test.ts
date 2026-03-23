@@ -385,6 +385,38 @@ describe('AgentRuntimeEngine', () => {
     });
   });
 
+  it('respond-only batch without finalize_run auto-completes the run', async () => {
+    // Real LLM providers may return [respond] without finalize_run
+    const batches = [[makeRespondDecision('Hello from LLM')]];
+    const { deps, events } = makeDeps(batches);
+
+    const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
+
+    expect(result.run.status).toBe('completed');
+    expect(result.paused).toBe(false);
+    const failedEvents = events.filter((e) => e.type === 'run.failed');
+    expect(failedEvents).toHaveLength(0);
+    const completedEvents = events.filter((e) => e.type === 'run.completed');
+    expect(completedEvents).toHaveLength(1);
+  });
+
+  it('max iterations exceeded still fails when tools loop endlessly', async () => {
+    // Each iteration returns a tool decision, causing the loop to continue
+    const batches = [
+      [makeToolDecision('web_search', { q: '1' })],
+      [makeToolDecision('web_search', { q: '2' })],
+      [makeToolDecision('web_search', { q: '3' })],
+    ];
+    const { deps, events } = makeDeps(batches, { maxLoopIterations: 2 });
+
+    const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
+
+    expect(result.run.status).toBe('failed');
+    expect(result.run.error).toBe('Max loop iterations exceeded');
+    const failedEvents = events.filter((e) => e.type === 'run.failed');
+    expect(failedEvents).toHaveLength(1);
+  });
+
   describe('initialDecisions parameter', () => {
     it('executes initial decisions without calling LLM in first iteration', async () => {
       // Pass initialDecisions with a respond + finalize_run

@@ -192,6 +192,8 @@ export async function executeRun(
     sensitivePatterns,
   });
 
+  let exitReason: 'finalized' | 'paused' | 'no_more_work' | 'max_iterations' = 'max_iterations';
+
   try {
     for (let iteration = 0; iteration < maxIterations; iteration++) {
       let decisions: AgentDecision[];
@@ -344,24 +346,48 @@ export async function executeRun(
         }
       }
 
-      if (finalized || paused) break;
-      if (!shouldContinueLoop) break;
+      if (finalized || paused) {
+        exitReason = finalized ? 'finalized' : 'paused';
+        break;
+      }
+      if (!shouldContinueLoop) {
+        exitReason = 'no_more_work';
+        break;
+      }
       // Loop back: tool/skill results feed back to planner
     }
 
-    // If we exited the loop without finalizing or pausing
+    // Handle post-loop state based on exit reason
     if (run.status === 'running' && !paused) {
-      run.status = 'failed';
-      run.error = 'Max loop iterations exceeded';
-      run.completedAt = tsGen();
-      await runRepo.put(run);
-      eventBus.emit({
-        eventId: idGen(),
-        runId,
-        timestamp: tsGen(),
-        type: 'run.failed',
-        payload: { error: 'Max loop iterations exceeded', recoverable: false, partialResults: steps.length > 0 },
-      });
+      if (exitReason === 'max_iterations') {
+        run.status = 'failed';
+        run.error = 'Max loop iterations exceeded';
+        run.completedAt = tsGen();
+        await runRepo.put(run);
+        eventBus.emit({
+          eventId: idGen(),
+          runId,
+          timestamp: tsGen(),
+          type: 'run.failed',
+          payload: { error: 'Max loop iterations exceeded', recoverable: false, partialResults: steps.length > 0 },
+        });
+      } else {
+        // exitReason === 'no_more_work': LLM returned a non-looping batch (e.g. respond without finalize_run)
+        run.status = 'completed';
+        run.completedAt = tsGen();
+        await runRepo.put(run);
+        eventBus.emit({
+          eventId: idGen(),
+          runId,
+          timestamp: tsGen(),
+          type: 'run.completed',
+          payload: {
+            summary: `Run completed with ${stepNumber} decisions`,
+            decisionsExecuted: stepNumber,
+            duration: 0,
+          },
+        });
+      }
     } else {
       await runRepo.put(run);
     }

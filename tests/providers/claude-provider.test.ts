@@ -97,7 +97,7 @@ describe('ClaudeProvider', () => {
               type: 'tool_use',
               id: 'tu-1',
               name: 'emit_decisions',
-              input: decisions,
+              input: { decisions },
             },
           ],
           stop_reason: 'tool_use',
@@ -123,7 +123,7 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
+          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: { decisions: [] } }],
           stop_reason: 'tool_use',
         });
       }),
@@ -148,7 +148,7 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
+          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: { decisions: [] } }],
           stop_reason: 'tool_use',
         });
       }),
@@ -189,7 +189,7 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
+          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: { decisions: [] } }],
           stop_reason: 'tool_use',
         });
       }),
@@ -210,7 +210,7 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
+          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: { decisions: [] } }],
           stop_reason: 'tool_use',
         });
       }),

@@ -7,13 +7,13 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has version 1', () => {
-    expect(SCHEMA_VERSIONS[1]).toBeDefined();
+  it('has exactly one version', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1']);
   });
 
-  it('version 1 declares all 20 tables', () => {
+  it('version 1 declares all 25 tables', () => {
     const tables = Object.keys(SCHEMA_VERSIONS[1]);
-    expect(tables).toHaveLength(20);
+    expect(tables).toHaveLength(25);
 
     const expected = [
       'agentDocuments',
@@ -28,6 +28,8 @@ describe('SCHEMA_VERSIONS', () => {
       'skillDrafts',
       'installedSkillRecords',
       'marketplaceCachedMeta',
+      'skillUpdateRecords',
+      'repositorySources',
       'secretRecords',
       'credentialBindings',
       'approvalRequests',
@@ -36,6 +38,9 @@ describe('SCHEMA_VERSIONS', () => {
       'scheduledRuns',
       'syncOperations',
       'deviceRecords',
+      'voiceSessions',
+      'agentChangeLogs',
+      'syncChangeRecords',
     ];
 
     for (const table of expected) {
@@ -67,14 +72,20 @@ describe('SCHEMA_VERSIONS', () => {
     expect(idx).toContain('&skillId');
   });
 
-  it('marketplaceCachedMeta uses marketplaceId as primary key', () => {
+  it('marketplaceCachedMeta uses composite primary key', () => {
     const idx = SCHEMA_VERSIONS[1].marketplaceCachedMeta;
-    expect(idx).toContain('&marketplaceId');
+    expect(idx).toContain('&[sourceRepositoryId+skillSlug]');
+  });
+
+  it('repositorySources uses id as primary key', () => {
+    const idx = SCHEMA_VERSIONS[1].repositorySources;
+    expect(idx).toContain('&id');
+    expect(idx).toContain('remoteUrl');
   });
 
   it('all tables have a unique primary key', () => {
     for (const [table, idx] of Object.entries(SCHEMA_VERSIONS[1])) {
-      expect(idx, `${table} must have a unique primary key (&)`).toMatch(/&\w+/);
+      expect(idx, `${table} must have a unique primary key (&)`).toMatch(/&/);
     }
   });
 });

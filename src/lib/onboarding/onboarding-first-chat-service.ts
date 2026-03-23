@@ -63,7 +63,7 @@ const WELCOME_TITLES: Record<string, string> = {
 };
 
 const WELCOME_MESSAGES: Record<string, string> = {
-  en: `Hello! I'm Loop, your personal AI assistant. I run entirely in your browser — your data stays local and private.
+  en: `Hello! I'm Loop, your personal AI assistant. Your conversations and data stay on this device — I use your API keys to connect to LLM providers, and nothing is stored on external servers.
 
 Before we begin, I'd love to get to know you a little so I can be more helpful:
 
@@ -73,7 +73,7 @@ Before we begin, I'd love to get to know you a little so I can be more helpful:
 
 Feel free to answer any or all of these — or just start chatting and I'll adapt as we go!`,
 
-  es: `¡Hola! Soy Loop, tu asistente personal de inteligencia artificial. Funciono completamente en tu navegador — tus datos se quedan locales y privados.
+  es: `¡Hola! Soy Loop, tu asistente personal de inteligencia artificial. Tus conversaciones y datos se quedan en este dispositivo — uso tus claves API para conectar con proveedores de LLM, y nada se almacena en servidores externos.
 
 Antes de comenzar, me encantaría conocerte un poco para poder ayudarte mejor:
 
@@ -83,7 +83,7 @@ Antes de comenzar, me encantaría conocerte un poco para poder ayudarte mejor:
 
 ¡Siéntete libre de responder cualquiera o todas estas preguntas, o simplemente empieza a chatear y me adaptaré sobre la marcha!`,
 
-  fr: `Bonjour ! Je suis Loop, votre assistant IA personnel. Je fonctionne entièrement dans votre navigateur — vos données restent locales et privées.
+  fr: `Bonjour ! Je suis Loop, votre assistant IA personnel. Vos conversations et données restent sur cet appareil — j'utilise vos clés API pour me connecter aux fournisseurs LLM, et rien n'est stocké sur des serveurs externes.
 
 Avant de commencer, j'aimerais mieux vous connaître pour vous aider efficacement :
 
@@ -93,7 +93,7 @@ Avant de commencer, j'aimerais mieux vous connaître pour vous aider efficacemen
 
 N'hésitez pas à répondre à une ou toutes ces questions, ou commencez simplement à discuter !`,
 
-  de: `Hallo! Ich bin Loop, Ihr persönlicher KI-Assistent. Ich laufe vollständig in Ihrem Browser — Ihre Daten bleiben lokal und privat.
+  de: `Hallo! Ich bin Loop, Ihr persönlicher KI-Assistent. Ihre Gespräche und Daten bleiben auf diesem Gerät — ich verwende Ihre API-Schlüssel zur Verbindung mit LLM-Anbietern, und nichts wird auf externen Servern gespeichert.
 
 Bevor wir beginnen, würde ich Sie gerne ein wenig kennenlernen, um Ihnen besser helfen zu können:
 
@@ -103,7 +103,7 @@ Bevor wir beginnen, würde ich Sie gerne ein wenig kennenlernen, um Ihnen besser
 
 Beantworten Sie gerne eine oder alle Fragen — oder legen Sie einfach los!`,
 
-  pt: `Olá! Eu sou o Loop, seu assistente pessoal de IA. Funciono completamente no seu navegador — seus dados permanecem locais e privados.
+  pt: `Olá! Eu sou o Loop, seu assistente pessoal de IA. Suas conversas e dados ficam neste dispositivo — uso suas chaves API para conectar com provedores de LLM, e nada é armazenado em servidores externos.
 
 Antes de começarmos, gostaria de te conhecer um pouco para poder ajudar melhor:
 
@@ -113,7 +113,7 @@ Antes de começarmos, gostaria de te conhecer um pouco para poder ajudar melhor:
 
 Fique à vontade para responder qualquer uma ou todas essas perguntas, ou simplesmente comece a conversar!`,
 
-  ja: `こんにちは！Loopです。あなた専用のAIアシスタントです。ブラウザ内で完全に動作し、データはローカルでプライベートに保たれます。
+  ja: `こんにちは！Loopです。あなた専用のAIアシスタントです。会話やデータはこのデバイスに保存されます。LLMプロバイダーへの接続にはご自身のAPIキーを使用し、外部サーバーには何も保存されません。
 
 始める前に、より良いサポートができるよう少しお聞きしたいことがあります：
 
@@ -123,7 +123,7 @@ Fique à vontade para responder qualquer uma ou todas essas perguntas, ou simple
 
 どれでもお気軽にお答えください。または、そのままチャットを始めていただければ、自然に適応していきます！`,
 
-  zh: `你好！我是Loop，你的个人AI助手。我完全在你的浏览器中运行——你的数据保持本地和私密。
+  zh: `你好！我是Loop，你的个人AI助手。你的对话和数据保存在此设备上——我使用你的API密钥连接LLM提供商，不会在外部服务器上存储任何内容。
 
 在我们开始之前，我想稍微了解你一下，以便更好地帮助你：
 
@@ -133,7 +133,7 @@ Fique à vontade para responder qualquer uma ou todas essas perguntas, ou simple
 
 随意回答任何一个或所有问题，或者直接开始聊天，我会逐渐适应！`,
 
-  ko: `안녕하세요! 저는 Loop, 당신의 개인 AI 어시스턴트입니다. 저는 완전히 브라우저에서 실행되며, 데이터는 로컬에서 비공개로 유지됩니다.
+  ko: `안녕하세요! 저는 Loop, 당신의 개인 AI 어시스턴트입니다. 대화와 데이터는 이 기기에 저장됩니다 — LLM 제공자 연결에 사용자의 API 키를 사용하며, 외부 서버에는 아무것도 저장되지 않습니다.
 
 시작하기 전에, 더 잘 도와드릴 수 있도록 몇 가지 여쭤보고 싶습니다:
 

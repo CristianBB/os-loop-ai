@@ -25,7 +25,7 @@ export function MessageList({ messages, pendingText, isStreaming, className }: M
     <div
       role="log"
       aria-label="Message history"
-      className={cn('flex-1 space-y-4 overflow-y-auto p-4', className)}
+      className={cn('min-h-0 flex-1 space-y-4 overflow-y-auto p-4', className)}
     >
       {messages.map((msg) => (
         <MessageBubble key={msg.id} message={msg} />

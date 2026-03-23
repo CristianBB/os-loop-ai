@@ -127,7 +127,13 @@ export class ClaudeProvider implements LlmProvider {
       name: 'emit_decisions',
       description:
         'Emit the array of decisions the agent should execute. Always call this tool with the decisions array.',
-      input_schema: DECISION_ARRAY_SCHEMA,
+      input_schema: {
+        type: 'object',
+        properties: {
+          decisions: DECISION_ARRAY_SCHEMA,
+        },
+        required: ['decisions'],
+      },
     };
 
     const response = await this.fetchWithErrorHandling(
@@ -167,10 +173,13 @@ export class ClaudeProvider implements LlmProvider {
       });
     }
 
-    const raw =
+    // Extract the decisions array from the wrapper object
+    const inputObj =
       typeof toolUse.input === 'string'
-        ? toolUse.input
-        : JSON.stringify(toolUse.input);
+        ? JSON.parse(toolUse.input)
+        : toolUse.input;
+    const decisions = (inputObj as Record<string, unknown>).decisions ?? inputObj;
+    const raw = JSON.stringify(decisions);
 
     return parseDecisionsFromJson(raw, this.id);
   }

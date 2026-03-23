@@ -98,6 +98,22 @@ describe('validateApiKey', () => {
       expect(result.valid).toBe(false);
       expect(result.error).toBeTruthy();
     });
+
+    it('sends anthropic-dangerous-direct-browser-access header for CORS', async () => {
+      let capturedHeaders: Headers | undefined;
+      server.use(
+        http.post('https://api.anthropic.com/v1/messages', ({ request }) => {
+          capturedHeaders = request.headers;
+          return HttpResponse.json(
+            { type: 'error', error: { type: 'invalid_request_error', message: 'messages: is required' } },
+            { status: 400 },
+          );
+        }),
+      );
+
+      await validateApiKey('claude', 'valid-claude-key');
+      expect(capturedHeaders?.get('anthropic-dangerous-direct-browser-access')).toBe('true');
+    });
   });
 
   describe('network error', () => {

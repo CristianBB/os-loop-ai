@@ -89,6 +89,7 @@ async function validateClaude(apiKey: string): Promise<ApiKeyValidationResult> {
         'x-api-key': apiKey,
         'content-type': 'application/json',
         'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({}),
       signal: controller.signal,

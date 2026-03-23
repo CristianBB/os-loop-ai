@@ -49,12 +49,12 @@ describe('RuntimeActivityCard', () => {
     expect(screen.getByText('deny')).toBeInTheDocument();
   });
 
-  it('assistant streaming renders accumulated text', () => {
+  it('assistant message delta renders nothing (content shown in chat view)', () => {
     const event = makeRuntimeEvent('assistant.message.delta', {
       messageId: '01942e8f-8e3a-7000-8000-000000000001',
       content: 'Hello world',
     });
-    render(<RuntimeActivityCard event={event} />);
-    expect(screen.getByText('Hello world')).toBeInTheDocument();
+    const { container } = render(<RuntimeActivityCard event={event} />);
+    expect(container.textContent).toBe('');
   });
 });

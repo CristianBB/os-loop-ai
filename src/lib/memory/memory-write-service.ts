@@ -7,6 +7,12 @@ import type {
 } from '@/types';
 import type { EmbeddingProvider } from '@/types/providers';
 import type { MemoryEntryRepository } from '@/lib/db/repositories/interfaces';
+import { cosineSimilarity } from './vector-math';
+
+const DEDUP_SIMILARITY_THRESHOLD = 0.85;
+
+/** Categories that allow at most one entry — always update instead of creating duplicates. */
+const SINGLETON_CATEGORIES = new Set(['user']);
 
 export async function acceptAndPersistMemory(
   candidate: MemoryCandidateExtraction,
@@ -25,6 +31,23 @@ export async function acceptAndPersistMemory(
     checkpointId: null,
     extractionMethod: candidate.category === 'checkpoint' ? 'compaction' : 'conversation',
   };
+
+  // Singleton categories always update the existing entry; others use similarity dedup
+  const existing = SINGLETON_CATEGORIES.has(candidate.category)
+    ? await findFirstInCategory(memoryRepo, candidate.category)
+    : await findSimilarInCategory(memoryRepo, candidate.category, embedding);
+
+  if (existing) {
+    // Update the existing entry instead of creating a duplicate
+    existing.content = candidate.content;
+    existing.embedding = embedding;
+    existing.confidence = Math.max(existing.confidence, candidate.confidence);
+    existing.importance = Math.max(existing.importance, candidate.importance);
+    existing.sourceRefs = [...existing.sourceRefs, sourceRef];
+    existing.updatedAt = now;
+    await memoryRepo.put(existing);
+    return existing;
+  }
 
   const entry: MemoryEntry = {
     id: idGen(),
@@ -48,4 +71,39 @@ export async function acceptAndPersistMemory(
 
   await memoryRepo.put(entry);
   return entry;
+}
+
+async function findFirstInCategory(
+  memoryRepo: MemoryEntryRepository,
+  category: MemoryCandidateExtraction['category'],
+): Promise<MemoryEntry | null> {
+  const entries = await memoryRepo.getByCategory(category);
+  return entries[0] ?? null;
+}
+
+async function findSimilarInCategory(
+  memoryRepo: MemoryEntryRepository,
+  category: MemoryCandidateExtraction['category'],
+  embedding: Float32Array,
+): Promise<MemoryEntry | null> {
+  const entries = await memoryRepo.getByCategory(category);
+  if (entries.length === 0) return null;
+
+  let bestMatch: MemoryEntry | null = null;
+  let bestScore = -1;
+
+  for (const entry of entries) {
+    if (entry.embedding.length !== embedding.length) continue;
+    const score = cosineSimilarity(entry.embedding, embedding);
+    if (score > bestScore) {
+      bestScore = score;
+      bestMatch = entry;
+    }
+  }
+
+  if (bestScore >= DEDUP_SIMILARITY_THRESHOLD && bestMatch) {
+    return bestMatch;
+  }
+
+  return null;
 }

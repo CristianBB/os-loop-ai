@@ -3,9 +3,6 @@ import type {
   IsoDateString,
   ScheduledTask,
   ScheduledRun,
-  AgentDecision,
-  PlannerContext,
-  LlmTextChunk,
 } from '@/types';
 import type {
   AgentDocumentRepository,
@@ -22,6 +19,7 @@ import type {
   MarketplaceCachedMetaRepository,
   RepositorySourceRepository,
   ScheduledRunRepository,
+  SecretRecordRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
@@ -37,6 +35,7 @@ import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-a
 import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
+import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
 import { createSessionForScheduledTask } from './scheduler-session-service';
 
 export interface SchedulerRuntimeRunnerDeps {
@@ -57,6 +56,7 @@ export interface SchedulerRuntimeRunnerDeps {
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
   scheduledRunRepo: ScheduledRunRepository;
+  secretRepo: SecretRecordRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -91,7 +91,7 @@ export function createSchedulerRuntimeRunner(
     );
 
     const agentState = await loadAgentStateBundle(deps.agentDocumentRepo);
-    const llmProvider = new SchedulerFallbackProvider();
+    const llmProvider = await resolveLlmProvider(agentState.settings, deps.secretRepo);
     const toolRegistry = createToolRegistry();
     const skillRegistry = createSkillRegistry();
 
@@ -317,24 +317,3 @@ async function registerInstalledSkills(
   }
 }
 
-class SchedulerFallbackProvider {
-  readonly id = 'scheduler-fallback';
-  readonly name = 'Scheduler fallback';
-  readonly capabilities = {
-    streaming: true,
-    functionCalling: false,
-    vision: false,
-    maxContextTokens: 8192,
-  };
-
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: `Scheduled task: ${context.activeObjective}`, done: true };
-  }
-
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    return [
-      { type: 'respond', content: `Executed scheduled task: ${context.activeObjective}` },
-      { type: 'finalize_run' },
-    ];
-  }
-}

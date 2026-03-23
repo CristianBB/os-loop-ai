@@ -7,62 +7,62 @@ const WELCOME_COPY: Record<string, { heading: string; subtitle: string; tagline:
   en: {
     heading: 'Welcome to OS Loop AI',
     subtitle: 'Your local-first AI workspace',
-    tagline: 'A private AI assistant that runs entirely on your device. No cloud required. Your data never leaves this browser.',
+    tagline: 'A private AI assistant that keeps your data on your device. LLM calls use your own API keys — nothing is stored remotely.',
     cta: 'Initialize Workspace',
-    noAccount: 'Everything runs locally — no sign-up needed.',
+    noAccount: 'Your data stays local — no sign-up needed.',
   },
   es: {
     heading: 'Bienvenido a OS Loop AI',
     subtitle: 'Tu espacio de trabajo de IA local',
-    tagline: 'Un asistente de IA privado que se ejecuta completamente en tu dispositivo. Sin nube. Tus datos nunca salen de este navegador.',
+    tagline: 'Un asistente de IA privado que mantiene tus datos en tu dispositivo. Las llamadas a LLM usan tus propias claves API — nada se almacena remotamente.',
     cta: 'Inicializar espacio',
-    noAccount: 'Todo se ejecuta localmente — no se necesita registro.',
+    noAccount: 'Tus datos se quedan en local — no se necesita registro.',
   },
   fr: {
     heading: 'Bienvenue sur OS Loop AI',
     subtitle: 'Votre espace de travail IA local',
-    tagline: 'Un assistant IA privé qui fonctionne entièrement sur votre appareil. Pas de cloud. Vos données ne quittent jamais ce navigateur.',
+    tagline: 'Un assistant IA privé qui garde vos données sur votre appareil. Les appels LLM utilisent vos propres clés API — rien n\'est stocké à distance.',
     cta: 'Initialiser l\'espace',
-    noAccount: 'Tout fonctionne localement — aucune inscription requise.',
+    noAccount: 'Vos données restent locales — aucune inscription requise.',
   },
   de: {
     heading: 'Willkommen bei OS Loop AI',
     subtitle: 'Ihr lokaler KI-Arbeitsbereich',
-    tagline: 'Ein privater KI-Assistent, der vollständig auf Ihrem Gerät läuft. Keine Cloud. Ihre Daten verlassen diesen Browser nie.',
+    tagline: 'Ein privater KI-Assistent, der Ihre Daten auf Ihrem Gerät behält. LLM-Aufrufe verwenden Ihre eigenen API-Schlüssel — nichts wird extern gespeichert.',
     cta: 'Arbeitsbereich initialisieren',
-    noAccount: 'Alles läuft lokal — keine Anmeldung nötig.',
+    noAccount: 'Ihre Daten bleiben lokal — keine Anmeldung nötig.',
   },
   pt: {
     heading: 'Bem-vindo ao OS Loop AI',
     subtitle: 'Seu espaço de trabalho de IA local',
-    tagline: 'Um assistente de IA privado que roda inteiramente no seu dispositivo. Sem nuvem. Seus dados nunca saem deste navegador.',
+    tagline: 'Um assistente de IA privado que mantém seus dados no seu dispositivo. As chamadas LLM usam suas próprias chaves API — nada é armazenado remotamente.',
     cta: 'Inicializar espaço',
-    noAccount: 'Tudo funciona localmente — sem necessidade de cadastro.',
+    noAccount: 'Seus dados ficam locais — sem necessidade de cadastro.',
   },
   ja: {
     heading: 'OS Loop AI へようこそ',
     subtitle: 'ローカルファーストのAIワークスペース',
-    tagline: 'デバイス上で完全に動作するプライベートAIアシスタント。クラウド不要。データはこのブラウザから出ません。',
+    tagline: 'データをデバイスに保持するプライベートAIアシスタント。LLM呼び出しにはご自身のAPIキーを使用し、外部にデータは保存されません。',
     cta: 'ワークスペースを初期化',
-    noAccount: 'すべてローカルで動作 — 登録不要。',
+    noAccount: 'データはローカルに保存 — 登録不要。',
   },
   zh: {
     heading: '欢迎使用 OS Loop AI',
     subtitle: '本地优先的AI工作空间',
-    tagline: '完全在您的设备上运行的私人AI助手。无需云端。您的数据永远不会离开此浏览器。',
+    tagline: '将数据保存在您设备上的私人AI助手。LLM调用使用您自己的API密钥——不会远程存储任何内容。',
     cta: '初始化工作空间',
-    noAccount: '一切在本地运行 — 无需注册。',
+    noAccount: '数据保存在本地 — 无需注册。',
   },
   ko: {
     heading: 'OS Loop AI에 오신 것을 환영합니다',
     subtitle: '로컬 우선 AI 워크스페이스',
-    tagline: '기기에서 완전히 실행되는 프라이빗 AI 어시스턴트. 클라우드 불필요. 데이터는 이 브라우저를 떠나지 않습니다.',
+    tagline: '데이터를 기기에 보관하는 프라이빗 AI 어시스턴트. LLM 호출은 사용자의 API 키를 사용하며, 외부에 데이터가 저장되지 않습니다.',
     cta: '워크스페이스 초기화',
-    noAccount: '모든 것이 로컬에서 실행 — 가입 불필요.',
+    noAccount: '데이터는 로컬에 보관 — 가입 불필요.',
   },
 };
 
-const PRIVACY_BADGES = ['Local-first', 'Private by default', 'No cloud'];
+const PRIVACY_BADGES = ['Local-first', 'Private by default', 'Your API keys'];
 
 export function WelcomeScreen() {
   const runBootstrap = useOnboardingStore((s) => s.runBootstrap);

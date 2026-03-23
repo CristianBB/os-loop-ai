@@ -1,12 +1,13 @@
 'use client';
 
-import { OnboardingGuard } from '@/components/onboarding/onboarding-guard';
-import { AppShell } from '@/components/layout/app-shell';
+import { WorkspacePanel } from '@/components/layout/workspace-panel';
+import { InspectorPanel } from '@/components/layout/inspector-panel';
 
 export default function Home() {
   return (
-    <OnboardingGuard>
-      <AppShell />
-    </OnboardingGuard>
+    <div className="grid h-full grid-cols-[1fr_320px]">
+      <WorkspacePanel />
+      <InspectorPanel />
+    </div>
   );
 }

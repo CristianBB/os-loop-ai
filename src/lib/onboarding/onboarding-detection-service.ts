@@ -31,7 +31,7 @@ export async function detectOnboardingStage(
     return 'provider_configured';
   }
 
-  if (flowState?.stage === 'environment_ready' || bootstrap.completed) {
+  if (flowState?.stage === 'environment_ready') {
     const allSecrets = await secretRepo.getAll();
     const hasProviderKey = allSecrets.some((s) =>
       s.name.startsWith('provider_') && s.name.endsWith('_api_key'),

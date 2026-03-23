@@ -127,6 +127,10 @@ describe('useRuntimeEvents', () => {
     });
 
     expect(store.getState().pendingAssistantText).toBe('Hello world');
+
+    // Delta events should NOT appear in activeEvents (they duplicate chat content)
+    const deltaEvents = store.getState().activeEvents.filter((e) => e.type === 'assistant.message.delta');
+    expect(deltaEvents).toHaveLength(0);
   });
 
   it('ignores run events for non-active sessions', async () => {
