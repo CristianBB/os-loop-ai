@@ -2,6 +2,7 @@ import type { SecretRecordRepository, CredentialBindingRepository } from '@/lib/
 import type { UUIDv7, IsoDateString } from '@/types';
 import { MODEL_CATALOG, type ProviderModelConfig, type ProviderVendor } from '@/lib/providers/provider-config';
 import { validateModelForProvider, type ValidationResult } from './settings-validation-service';
+import { addSecret, updateSecretValue, deleteSecret } from '@/lib/vault/vault-management-service';
 
 export interface ProviderConfigServiceDeps {
   secretRepo: SecretRecordRepository;
@@ -61,27 +62,11 @@ export async function saveProviderApiKey(
 ): Promise<void> {
   const name = getSecretNameForProvider(vendor);
   const existing = await deps.secretRepo.getByName(name);
-  const now = deps.tsGen();
-  const encoder = new TextEncoder();
-  const encoded = encoder.encode(apiKey);
 
   if (existing) {
-    await deps.secretRepo.put({
-      ...existing,
-      encryptedValue: encoded.buffer as ArrayBuffer,
-      iv: new Uint8Array(12),
-      updatedAt: now,
-    });
+    await updateSecretValue(existing.id, apiKey, deps.secretRepo, deps.tsGen);
   } else {
-    const id = deps.idGen();
-    await deps.secretRepo.put({
-      id,
-      name,
-      encryptedValue: encoded.buffer as ArrayBuffer,
-      iv: new Uint8Array(12),
-      createdAt: now,
-      updatedAt: now,
-    });
+    await addSecret(name, apiKey, deps.secretRepo, deps.idGen, deps.tsGen);
   }
 }
 
@@ -93,12 +78,5 @@ export async function removeProviderApiKey(
   const existing = await deps.secretRepo.getByName(name);
   if (!existing) return;
 
-  const bindings = await deps.bindingRepo.getBySecretId(existing.id);
-  const now = deps.tsGen();
-  for (const binding of bindings) {
-    if (binding.revokedAt === null) {
-      await deps.bindingRepo.put({ ...binding, revokedAt: now });
-    }
-  }
-  await deps.secretRepo.delete(existing.id);
+  await deleteSecret(existing.id, deps.secretRepo, deps.bindingRepo, deps.tsGen);
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createSettingsStore } from '@/stores/settings-store';
 import type { SettingsStoreState } from '@/stores/settings-store';
 import type { StoreApi } from 'zustand/vanilla';
@@ -10,6 +10,7 @@ import {
   makeTsGen,
   makeAgentSettings,
 } from './settings-test-helpers';
+import { setupVault, _resetKeyForTesting } from '@/lib/vault/vault-unlock-service';
 
 class StubSecretRecordRepository implements SecretRecordRepository {
   private store = new Map<string, SecretRecord>();
@@ -45,10 +46,18 @@ describe('settings-store', () => {
   let secretRepo: StubSecretRecordRepository;
   let bindingRepo: StubCredentialBindingRepository;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    _resetKeyForTesting();
     agentDocumentRepo = new StubAgentDocumentRepository();
     secretRepo = new StubSecretRecordRepository();
     bindingRepo = new StubCredentialBindingRepository();
+
+    const idGen = makeIdGen();
+    const tsGen = makeTsGen();
+
+    // Unlock vault so provider key operations work
+    await setupVault('test-passphrase', secretRepo, idGen, tsGen);
+
     store = createSettingsStore({
       agentDocumentRepo,
       secretRepo,
@@ -56,6 +65,10 @@ describe('settings-store', () => {
       idGen: makeIdGen(),
       tsGen: makeTsGen(),
     });
+  });
+
+  afterEach(() => {
+    _resetKeyForTesting();
   });
 
   describe('loadSettings', () => {

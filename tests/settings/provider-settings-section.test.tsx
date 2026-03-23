@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ProviderSettingsSection } from '@/components/settings/provider-settings-section';
@@ -13,6 +13,7 @@ import {
   makeTsGen,
 } from './settings-test-helpers';
 import { SettingsTestWrapper } from './settings-test-wrapper';
+import { setupVault, _resetKeyForTesting } from '@/lib/vault/vault-unlock-service';
 
 class StubSecretRecordRepository implements SecretRecordRepository {
   private store = new Map<string, SecretRecord>();
@@ -42,10 +43,18 @@ class StubCredentialBindingRepository implements CredentialBindingRepository {
   async getActive() { return [...this.store.values()].filter((b) => b.revokedAt === null); }
 }
 
-function createTestStore() {
+async function createTestStore() {
+  const secretRepo = new StubSecretRecordRepository();
+  const idGen = makeIdGen();
+  const tsGen = makeTsGen();
+
+  // Unlock vault so provider key operations work
+  _resetKeyForTesting();
+  await setupVault('test-passphrase', secretRepo, idGen, tsGen);
+
   return createSettingsStore({
     agentDocumentRepo: new StubAgentDocumentRepository(),
-    secretRepo: new StubSecretRecordRepository(),
+    secretRepo,
     bindingRepo: new StubCredentialBindingRepository(),
     idGen: makeIdGen(),
     tsGen: makeTsGen(),
@@ -56,8 +65,12 @@ describe('ProviderSettingsSection', () => {
   let store: StoreApi<SettingsStoreState>;
 
   beforeEach(async () => {
-    store = createTestStore();
+    store = await createTestStore();
     await store.getState().loadSettings();
+  });
+
+  afterEach(() => {
+    _resetKeyForTesting();
   });
 
   it('renders provider cards for openai, gemini, and claude', () => {

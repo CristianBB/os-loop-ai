@@ -29,7 +29,7 @@ OS Loop AI is not a chatbot wrapper. It is an agent with persistent identity, lo
 
 ```bash
 git clone <repo-url>
-cd walla-walla
+cd os-loop-ai
 npm install
 cp .env.example .env.local
 npm run dev
@@ -187,7 +187,7 @@ Chat submission is wired through `ChatRuntimeRunner`, which invokes the real loc
 ## Project Structure
 
 ```
-walla-walla/
+os-loop-ai/
 ├── docs/architecture/        # Locked architecture documentation
 ├── e2e/                      # Playwright end-to-end tests
 ├── public/                   # Static assets
@@ -309,7 +309,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v10 — 25 tables)
+### Schema (v11 — 25 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|

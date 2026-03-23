@@ -5,6 +5,7 @@ import type {
   DeviceRecord,
   AgentSettings,
   SyncRemoteRecord,
+  SyncEntityType,
 } from '@/types';
 import type {
   SyncChangeRecordRepository,
@@ -24,6 +25,12 @@ import {
 } from './sync-queue-service';
 import { registerDevice, getLocalDevice } from './device-registration-service';
 
+export interface EntityDataResolver {
+  resolve(entityType: SyncEntityType, entityId: UUIDv7): Promise<Record<string, unknown> | undefined>;
+  apply(entityType: SyncEntityType, entityId: UUIDv7, data: Record<string, unknown>): Promise<void>;
+  remove(entityType: SyncEntityType, entityId: UUIDv7): Promise<void>;
+}
+
 export interface SyncEngineDeps {
   changeRecordRepo: SyncChangeRecordRepository;
   syncOpRepo: SyncOperationRepository;
@@ -32,6 +39,7 @@ export interface SyncEngineDeps {
   adapter: SyncRemoteAdapter;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  entityDataResolver?: EntityDataResolver;
 }
 
 async function loadSyncEnabled(deps: SyncEngineDeps): Promise<boolean> {
@@ -71,8 +79,57 @@ export async function executeSyncCycle(deps: SyncEngineDeps): Promise<SyncOperat
     // Apply merge for pulled records (conflict resolution)
     let mergedCount = 0;
     for (const remoteRecord of pullResponse.records) {
-      // For simplicity, remote records from pull are applied directly
-      // In a full implementation, this would check against local data
+      if (deps.entityDataResolver) {
+        const localData = await deps.entityDataResolver.resolve(
+          remoteRecord.entityType,
+          remoteRecord.entityId,
+        );
+
+        if (localData) {
+          // Build a local SyncRemoteRecord for conflict resolution
+          const localChanges = await deps.changeRecordRepo.getByEntityId(remoteRecord.entityId);
+          const latestLocal = localChanges.sort(
+            (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+          )[0];
+
+          const localRecord: SyncRemoteRecord = {
+            entityType: remoteRecord.entityType,
+            entityId: remoteRecord.entityId,
+            data: localData,
+            updatedAt: latestLocal?.timestamp ?? ('1970-01-01T00:00:00.000Z' as IsoDateString),
+            deviceId: device.id,
+            syncVersion: latestLocal?.syncVersion ?? 0,
+            deletedAt: null,
+          };
+
+          const policy = getPolicyForEntity(remoteRecord.entityType);
+          const winner = resolveConflict(policy, localRecord, remoteRecord);
+
+          if (winner === remoteRecord) {
+            if (remoteRecord.deletedAt) {
+              await deps.entityDataResolver.remove(remoteRecord.entityType, remoteRecord.entityId);
+            } else {
+              await deps.entityDataResolver.apply(
+                remoteRecord.entityType,
+                remoteRecord.entityId,
+                remoteRecord.data,
+              );
+            }
+          }
+          // If local wins, no change needed
+        } else {
+          // No local data — apply remote directly
+          if (remoteRecord.deletedAt) {
+            await deps.entityDataResolver.remove(remoteRecord.entityType, remoteRecord.entityId);
+          } else {
+            await deps.entityDataResolver.apply(
+              remoteRecord.entityType,
+              remoteRecord.entityId,
+              remoteRecord.data,
+            );
+          }
+        }
+      }
       mergedCount++;
     }
 
@@ -106,16 +163,29 @@ export async function executeSyncCycle(deps: SyncEngineDeps): Promise<SyncOperat
     const unsynced = await getUnsyncedChanges({ changeRecordRepo: deps.changeRecordRepo });
 
     // Build remote records from unsynced changes, filtering out vault types
-    const recordsToSync: SyncRemoteRecord[] = unsynced
-      .map((change) => ({
+    const recordsToSync: SyncRemoteRecord[] = [];
+    for (const change of unsynced) {
+      let data: Record<string, unknown> = {};
+
+      if (change.changeType !== 'delete' && deps.entityDataResolver) {
+        const resolved = await deps.entityDataResolver.resolve(change.entityType, change.entityId);
+        if (!resolved) {
+          // Entity data not found and not a delete — skip orphan record
+          continue;
+        }
+        data = resolved;
+      }
+
+      recordsToSync.push({
         entityType: change.entityType,
         entityId: change.entityId,
-        data: {},
+        data,
         updatedAt: change.timestamp,
         deviceId: device.id,
         syncVersion: change.syncVersion,
         deletedAt: change.changeType === 'delete' ? change.timestamp : null,
-      }));
+      });
+    }
 
     // Filter: never sync vault entities + validate payload
     const safeRecords = validateSyncPayload(recordsToSync);

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   getSecretNameForProvider,
   getModelsForVendor,
@@ -10,6 +10,7 @@ import {
 import type { SecretRecordRepository, CredentialBindingRepository } from '@/lib/db/repositories/interfaces';
 import type { SecretRecord, CredentialBinding, UUIDv7, IsoDateString } from '@/types';
 import { makeIdGen, makeTsGen } from './settings-test-helpers';
+import { setupVault, _resetKeyForTesting } from '@/lib/vault/vault-unlock-service';
 
 // Stub SecretRecordRepository
 class StubSecretRecordRepository implements SecretRecordRepository {
@@ -149,11 +150,17 @@ describe('provider API key management', () => {
   let idGen: () => UUIDv7;
   let tsGen: () => IsoDateString;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    _resetKeyForTesting();
     secretRepo = new StubSecretRecordRepository();
     bindingRepo = new StubCredentialBindingRepository();
     idGen = makeIdGen();
     tsGen = makeTsGen();
+    await setupVault('test-passphrase', secretRepo, idGen, tsGen);
+  });
+
+  afterEach(() => {
+    _resetKeyForTesting();
   });
 
   const deps = () => ({ secretRepo, bindingRepo, idGen, tsGen });
@@ -168,10 +175,12 @@ describe('provider API key management', () => {
   });
 
   it('saveProviderApiKey updates existing secret when called twice', async () => {
+    const countBefore = await secretRepo.count();
     await saveProviderApiKey(deps(), 'openai', 'sk-key-1');
     await saveProviderApiKey(deps(), 'openai', 'sk-key-2');
     expect(await hasProviderApiKey(deps(), 'openai')).toBe(true);
-    expect(await secretRepo.count()).toBe(1);
+    // Should only add 1 new record beyond the vault internal records
+    expect(await secretRepo.count()).toBe(countBefore + 1);
   });
 
   it('removeProviderApiKey removes the secret', async () => {
