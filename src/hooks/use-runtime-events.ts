@@ -47,9 +47,10 @@ export function useRuntimeEvents(): void {
           break;
 
         case 'assistant.message.completed':
-          state.reloadActiveSessionHistory().then(() => {
-            state.finalizeRun(event.payload.finalContent);
-          });
+          // Reload history to show the streamed message, but do NOT finalize.
+          // The agentic loop may still be executing tools and calling the LLM again.
+          // Only run.completed / run.failed should transition runStatus.
+          void state.reloadActiveSessionHistory();
           break;
 
         case 'run.completed':

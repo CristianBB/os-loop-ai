@@ -10,7 +10,15 @@ const PROVIDERS: Array<{
   name: string;
   description: string;
   color: string;
+  recommended?: boolean;
 }> = [
+  {
+    vendor: 'claude',
+    name: 'Anthropic Claude',
+    description: 'Claude Sonnet, Claude Haiku',
+    color: 'border-orange-500/50 bg-orange-500/5',
+    recommended: true,
+  },
   {
     vendor: 'openai',
     name: 'OpenAI',
@@ -22,12 +30,6 @@ const PROVIDERS: Array<{
     name: 'Google Gemini',
     description: 'Gemini 1.5 Pro, Gemini 1.5 Flash',
     color: 'border-blue-500/50 bg-blue-500/5',
-  },
-  {
-    vendor: 'claude',
-    name: 'Anthropic Claude',
-    description: 'Claude Sonnet, Claude Haiku',
-    color: 'border-orange-500/50 bg-orange-500/5',
   },
 ];
 
@@ -76,7 +78,14 @@ export function ProviderSetupScreen() {
               }`}
               data-testid={`provider-card-${p.vendor}`}
             >
-              <div className="font-semibold text-foreground">{p.name}</div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-foreground">{p.name}</span>
+                {p.recommended && (
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                    Recommended
+                  </span>
+                )}
+              </div>
               <div className="text-xs text-muted-foreground mt-0.5">{p.description}</div>
             </button>
           ))}

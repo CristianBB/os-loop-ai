@@ -5,22 +5,22 @@ import { useSettingsStore } from '@/stores/settings-store-context';
 import { getModelsForVendor } from '@/lib/settings/provider-config-service';
 
 const VENDORS = [
-  { id: 'openai', label: 'OpenAI' },
-  { id: 'gemini', label: 'Gemini' },
-  { id: 'claude', label: 'Claude' },
+  { id: 'claude', label: 'Claude', recommended: true },
+  { id: 'openai', label: 'OpenAI', recommended: false },
+  { id: 'gemini', label: 'Gemini', recommended: false },
 ] as const;
 
 export function ProviderSettingsSection() {
   return (
     <div className="space-y-6">
       {VENDORS.map((vendor) => (
-        <ProviderCard key={vendor.id} vendorId={vendor.id} vendorLabel={vendor.label} />
+        <ProviderCard key={vendor.id} vendorId={vendor.id} vendorLabel={vendor.label} recommended={vendor.recommended} />
       ))}
     </div>
   );
 }
 
-function ProviderCard({ vendorId, vendorLabel }: { vendorId: string; vendorLabel: string }) {
+function ProviderCard({ vendorId, vendorLabel, recommended }: { vendorId: string; vendorLabel: string; recommended?: boolean }) {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const settings = useSettingsStore((s) => s.settings);
   const providerKeyStatus = useSettingsStore((s) => s.providerKeyStatus);
@@ -44,7 +44,14 @@ function ProviderCard({ vendorId, vendorLabel }: { vendorId: string; vendorLabel
       className="rounded-lg border border-border p-4 space-y-4"
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{vendorLabel}</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-foreground">{vendorLabel}</h3>
+          {recommended && (
+            <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+              Recommended
+            </span>
+          )}
+        </div>
         {hasKey && (
           <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900 dark:text-green-200">
             Configured
