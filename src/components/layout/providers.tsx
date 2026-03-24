@@ -34,6 +34,7 @@ import {
   DexieSecretRecordRepository,
   DexieCredentialBindingRepository,
 } from '@/lib/db/repositories/vault.repository';
+import { DexieOAuthTokenRepository } from '@/lib/db/repositories/oauth-token.repository';
 import {
   DexieApprovalRequestRepository,
   DexieApprovalDecisionRepository,
@@ -105,6 +106,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
     const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
     const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
+    const oauthTokenRepo = new DexieOAuthTokenRepository(db.oauthTokens);
     const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
     const approvalDecisionRepo = new DexieApprovalDecisionRepository(db.approvalDecisions);
     const changeLogRepo = new DexieAgentChangeLogRepository(db.agentChangeLogs);
@@ -142,6 +144,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       approvalDecisionRepo,
       changeLogRepo,
       secretRepo,
+      bindingRepo,
+      oauthTokenRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -168,6 +172,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       skillRegistry,
       toolRegistry,
       eventBus: bus,
+      secretRepo,
+      bindingRepo,
+      oauthTokenRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });

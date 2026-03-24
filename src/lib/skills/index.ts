@@ -29,6 +29,7 @@ export {
   createInMemorySkillStorage,
   createInMemoryOAuthTokenStore,
   createPendingOAuthFlowInitiator,
+  createBrowserOAuthFlowInitiator,
   createInMemoryWasmCache,
 } from './runtime-adapters';
-export type { SkillStorageFns } from './runtime-adapters';
+export type { SkillStorageFns, BrowserOAuthFlowDeps } from './runtime-adapters';

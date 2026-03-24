@@ -14,6 +14,8 @@ import type {
   MarketplaceCachedMetaRepository,
   RepositorySourceRepository,
   SecretRecordRepository,
+  CredentialBindingRepository,
+  OAuthTokenRepository,
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
 } from '@/lib/db/repositories/interfaces';
@@ -57,10 +59,11 @@ import { generateSkill } from '@/lib/skills/skill-generation-service';
 import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
 import {
   createInMemorySkillStorage,
-  createInMemoryOAuthTokenStore,
-  createPendingOAuthFlowInitiator,
+  createPersistentOAuthTokenStore,
+  createBrowserOAuthFlowInitiator,
   createInMemoryWasmCache,
 } from '@/lib/skills/runtime-adapters';
+import { resolveBinding } from '@/lib/vault/vault-management-service';
 import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
 import { runCompaction } from '@/lib/conversations/compaction-service';
 import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
@@ -96,6 +99,8 @@ export interface ChatRuntimeRunnerDeps {
   approvalDecisionRepo?: ApprovalDecisionRepository;
   changeLogRepo: AgentChangeLogRepository;
   secretRepo: SecretRecordRepository;
+  bindingRepo: CredentialBindingRepository;
+  oauthTokenRepo: OAuthTokenRepository;
   vectorSearchClient?: VectorSearchClient;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -185,14 +190,30 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       }));
 
       const skillStorageFns = createInMemorySkillStorage();
-      const skillOAuthTokenStore = createInMemoryOAuthTokenStore();
-      const skillOAuthFlowInitiator = createPendingOAuthFlowInitiator();
       const skillWasmCache = createInMemoryWasmCache();
 
       toolRegistry.register(createSkillExecuteHandler({
         execute: async (skillId, args) => {
           const skill = skillRegistry.resolve(skillId);
           if (!skill) throw new Error(`Skill not found: ${skillId}`);
+
+          const skillResolveBindingFn = async (bindingName: string) =>
+            resolveBinding(
+              'skill', skillId, bindingName,
+              deps.bindingRepo, deps.secretRepo,
+              { targetType: 'skill', targetId: skillId },
+              deps.tsGen,
+            );
+
+          const skillOAuthTokenStore = createPersistentOAuthTokenStore(
+            deps.oauthTokenRepo, skillId as UUIDv7, deps.tsGen,
+          );
+
+          const skillOAuthFlowInitiator = createBrowserOAuthFlowInitiator({
+            resolveBindingFn: skillResolveBindingFn,
+            fetchFn: fetch,
+          });
+
           const execResult = await executeSkillModule(
             {
               toolRegistry,
@@ -200,12 +221,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
               llmProvider,
               idGen: deps.idGen,
               tsGen: deps.tsGen,
-              resolveBindingFn: async (_bindingName: string) => {
-                throw new Error(
-                  `Vault binding resolution requires credential binding configuration. ` +
-                  `Binding "${_bindingName}" cannot be resolved without a configured credential binding repository.`,
-                );
-              },
+              resolveBindingFn: skillResolveBindingFn,
               storageFns: skillStorageFns,
               oauthTokenStore: skillOAuthTokenStore,
               oauthFlowInitiator: skillOAuthFlowInitiator,

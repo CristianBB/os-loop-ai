@@ -1548,7 +1548,7 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 | `host.vault` | `resolveBinding(name)` | Binding must be declared in `manifest.requiredBindings` |
 | `host.network` | `fetch(url, options)` | URL + method must match `manifest.sandbox.networkRules` |
 | `host.storage` | `get/set/delete/list` | Keys scoped to `skill:{skillId}:` prefix |
-| `host.oauth` | `authorize(providerId)`, `getToken(providerId)` | Provider must be declared in `manifest.oauth` |
+| `host.oauth` | `authorize(providerId)`, `getToken(providerId)`, `refresh(providerId)`, `authStatus(providerId)` | Provider must be declared in `manifest.oauth`; browser popup flow with PKCE support |
 | `host.wasm` | `instantiate(moduleId)` | Module must be declared in `manifest.wasm` |
 | `host.tools` | `registerTool/callTool` | Namespaced as `skill:{name}:{toolName}` |
 | `host.events` | `emitProgress/emitCustom` | Structured event emission |
@@ -1570,7 +1570,22 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 | `SkillCompatibilityService` | `src/lib/skills/skill-compatibility-service.ts` | Check environment compatibility |
 | `SkillGenerationService` | `src/lib/skills/skill-generation-service.ts` | LLM-driven skill generation from natural language |
 | `SkillUpdateService` | `src/lib/skills/skill-update-service.ts` | LLM-driven skill updates with manifest preservation |
-| `RuntimeAdapters` | `src/lib/skills/runtime-adapters.ts` | In-memory storage, OAuth token store, WASM cache for runtime |
+| `RuntimeAdapters` | `src/lib/skills/runtime-adapters.ts` | In-memory storage, persistent OAuth token store (IndexedDB + vault encryption), WASM cache, browser OAuth flow initiator |
+| `BrowserOAuthFlowInitiator` | `src/lib/skills/oauth/browser-oauth-flow-initiator.ts` | Popup-based OAuth authorization_code flow with PKCE, state validation, token exchange |
+| `PKCE Utilities` | `src/lib/skills/oauth/pkce.ts` | Code verifier/challenge generation (SHA-256 + base64url), state parameter generation |
+
+### OAuth Browser Flow
+
+Skills that declare OAuth providers in their manifest (`manifest.oauth[]`) can request authorization via `host.oauth.authorize(providerId)`. The flow works as follows:
+
+1. **Initiation**: `authorize()` validates the provider against the manifest, resolves the `clientId` from vault bindings via `resolveBinding()` (vault-management-service), generates a cryptographic `state` parameter and optional PKCE `code_verifier`/`code_challenge` (SHA-256/S256), then opens a popup window to the provider's authorization URL. If the popup is blocked by the browser, the flow fails immediately with a descriptive error.
+2. **Callback**: The provider redirects to `/oauth/callback` (a Next.js page) which reads the `code`/`state`/`error` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes.
+3. **Token exchange**: The initiator validates the `state`, sends a POST to the provider's `tokenUrl` with the authorization code, client credentials, and PKCE verifier, then returns the `SkillOAuthTokenResult` (`accessToken`, `refreshToken?`, `expiresAt`).
+4. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token or auto-refresh if expired. Tokens survive page reloads.
+5. **Security**: PKCE (RFC 7636) is used when `pkceRequired: true` in the manifest. State parameters prevent CSRF. Popup close and 5-minute timeout prevent orphaned flows. Origin validation on `postMessage` prevents cross-origin attacks.
+6. **Binding resolution**: Both `ChatRuntimeRunner` and `SkillStore` resolve `clientIdBinding` and `clientSecretBinding` through `resolveBinding()` from `vault-management-service.ts`, which validates the credential binding against the vault, checks domain/tool allowlists, and decrypts the secret. The vault must be unlocked for OAuth to work.
+
+The scheduler runtime uses a non-interactive fallback (`createPendingOAuthFlowInitiator`) that throws a descriptive error since popup OAuth is not possible without a browser window.
 
 ---
 
@@ -2247,4 +2262,6 @@ Phase 20 complete: observability, run history, execution viewer & replay system 
 Phase 21 complete: optional sync system (SyncRemoteAdapter interface, change tracking, entity merge policies with last-write-wins + tombstones, secret sync policies with 3-layer protection, sync queue with state machine, device registration, state snapshots, sync engine orchestrator, HttpSyncRemoteAdapter + NullSyncRemoteAdapter, NextAuth.js OAuth, Next.js API routes for sync/account/devices, Supabase server-side integration, expanded SyncPreferences with validation — schema v8, 76 tests across 11 test files).
 Phase 22 complete: runtime marketplace integration refactor — repository-backed reuse-before-generate (wired real GitHub adapter into ChatRuntimeRunner and SchedulerRuntimeRunner, enriched marketplace events with repository provenance and sourcesSummary, added fallbackAfterSearch indicator to generate events, 6 integration tests — 1598 tests across 162 test files).
 Phase 23 complete: marketplace UI refactor for repository-based architecture — repository source management UI (add/remove/enable/disable custom sources, official source always present), collapsible sources panel in marketplace browser, repository provenance on skill cards ("from {sourceLabel}"), TrustBadge and source metadata in marketplace detail view, Fork to Local button, source info and trust badge in install confirmation dialog, skill store wired to real RepositorySourceRepository — 25 new tests across 6 test files, 1623 total tests across 166 test files.
+Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth authorization_code flow with PKCE (RFC 7636), cryptographic state validation, token exchange, /oauth/callback page, origin-validated postMessage, popup-close detection, 5-minute timeout, browser flow initiator wired into ChatRuntimeRunner and SkillStore — 20 new OAuth tests across 2 test files, 2085 total tests across 216 test files.
+Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
 Architecture documentation is locked.

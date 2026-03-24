@@ -147,6 +147,9 @@ export function createPendingOAuthFlowInitiator(): OAuthFlowInitiator {
   };
 }
 
+export { createBrowserOAuthFlowInitiator } from './oauth/browser-oauth-flow-initiator';
+export type { BrowserOAuthFlowDeps } from './oauth/browser-oauth-flow-initiator';
+
 // --- WASM Module Cache ---
 
 export function createInMemoryWasmCache(): WasmModuleCache {

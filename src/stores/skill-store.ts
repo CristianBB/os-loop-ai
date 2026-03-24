@@ -19,6 +19,9 @@ import type {
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   RepositorySourceRepository,
+  SecretRecordRepository,
+  CredentialBindingRepository,
+  OAuthTokenRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
@@ -41,10 +44,11 @@ import {
 import { executeSkillModule } from '@/lib/skills/skill-module-executor';
 import {
   createInMemorySkillStorage,
-  createInMemoryOAuthTokenStore,
-  createPendingOAuthFlowInitiator,
+  createPersistentOAuthTokenStore,
+  createBrowserOAuthFlowInitiator,
   createInMemoryWasmCache,
 } from '@/lib/skills/runtime-adapters';
+import { resolveBinding } from '@/lib/vault/vault-management-service';
 import {
   exportSkill as ieExportSkill,
   importSkill as ieImportSkill,
@@ -80,6 +84,9 @@ export interface SkillStoreDeps {
   toolRegistry: ToolRegistry;
   eventBus: RuntimeEventBus;
   llmProvider: LlmProvider;
+  secretRepo: SecretRecordRepository;
+  bindingRepo: CredentialBindingRepository;
+  oauthTokenRepo: OAuthTokenRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -413,6 +420,14 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       try {
         const executionId = idGen();
         const runId = idGen();
+        const draftResolveBindingFn = async (bindingName: string) =>
+          resolveBinding(
+            'skill', draft.id, bindingName,
+            deps.bindingRepo, deps.secretRepo,
+            { targetType: 'skill', targetId: draft.id },
+            tsGen,
+          );
+
         const result = await executeSkillModule(
           {
             toolRegistry,
@@ -420,14 +435,13 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
             llmProvider,
             idGen,
             tsGen,
-            resolveBindingFn: async (bindingName: string) => {
-              throw new Error(
-                `Vault binding "${bindingName}" cannot be resolved in draft execution mode.`,
-              );
-            },
+            resolveBindingFn: draftResolveBindingFn,
             storageFns: createInMemorySkillStorage(),
-            oauthTokenStore: createInMemoryOAuthTokenStore(),
-            oauthFlowInitiator: createPendingOAuthFlowInitiator(),
+            oauthTokenStore: createPersistentOAuthTokenStore(deps.oauthTokenRepo, draft.id, tsGen),
+            oauthFlowInitiator: createBrowserOAuthFlowInitiator({
+              resolveBindingFn: draftResolveBindingFn,
+              fetchFn: fetch,
+            }),
             wasmModuleCache: createInMemoryWasmCache(),
             wasmFetchFn: fetch,
             fetchFn: fetch,

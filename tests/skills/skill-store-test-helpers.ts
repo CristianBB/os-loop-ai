@@ -6,6 +6,12 @@ import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createSkillStore, type SkillStoreDeps } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
+import type {
+  SecretRecordRepository,
+  CredentialBindingRepository,
+  OAuthTokenRepository,
+} from '@/lib/db/repositories/interfaces';
+import type { SecretRecord, CredentialBinding, OAuthTokenRecord, LlmProvider } from '@/types';
 import {
   createInMemorySkillDraftRepo,
   createInMemorySkillPackageRepo,
@@ -48,6 +54,60 @@ export function resetStoreIdCounter(): void {
   idCounter = 3000;
 }
 
+function createNoopSecretRepo(): SecretRecordRepository {
+  const store = new Map<string, SecretRecord>();
+  return {
+    async get(id) { return store.get(id); },
+    async getAll() { return [...store.values()]; },
+    async put(s) { store.set(s.id, s as SecretRecord); return s.id; },
+    async bulkPut(items) { items.forEach((s) => store.set((s as SecretRecord).id, s as SecretRecord)); return items.map((s) => (s as SecretRecord).id); },
+    async delete(id) { store.delete(id); },
+    async count() { return store.size; },
+    async clear() { store.clear(); },
+    async getByName(name) { return [...store.values()].find((s) => s.name === name); },
+  };
+}
+
+function createNoopBindingRepo(): CredentialBindingRepository {
+  const store = new Map<string, CredentialBinding>();
+  return {
+    async get(id) { return store.get(id); },
+    async getAll() { return [...store.values()]; },
+    async put(b) { store.set(b.id, b as CredentialBinding); return b.id; },
+    async bulkPut(items) { items.forEach((b) => store.set((b as CredentialBinding).id, b as CredentialBinding)); return items.map((b) => (b as CredentialBinding).id); },
+    async delete(id) { store.delete(id); },
+    async count() { return store.size; },
+    async clear() { store.clear(); },
+    async getBySecretId(sid) { return [...store.values()].filter((b) => b.secretId === sid); },
+    async getByTarget(type, tid) { return [...store.values()].filter((b) => b.targetType === type && b.targetId === tid); },
+    async getActive() { return [...store.values()].filter((b) => b.revokedAt === null); },
+  };
+}
+
+function createNoopOAuthTokenRepo(): OAuthTokenRepository {
+  const store = new Map<string, OAuthTokenRecord>();
+  return {
+    async get(id) { return store.get(id); },
+    async getAll() { return [...store.values()]; },
+    async put(r) { store.set(r.id, r as OAuthTokenRecord); return r.id; },
+    async bulkPut(items) { items.forEach((r) => store.set((r as OAuthTokenRecord).id, r as OAuthTokenRecord)); return items.map((r) => (r as OAuthTokenRecord).id); },
+    async delete(id) { store.delete(id); },
+    async count() { return store.size; },
+    async clear() { store.clear(); },
+    async getBySkillAndProvider(skillId, providerId) { return store.get(`${skillId}:${providerId}`); },
+    async getBySkillId(skillId) { return [...store.values()].filter((r) => r.skillId === skillId); },
+    async deleteBySkillId(skillId) { for (const [k, v] of store) { if (v.skillId === skillId) store.delete(k); } },
+  };
+}
+
+const noopLlmProvider: LlmProvider = {
+  id: 'noop',
+  name: 'Noop',
+  capabilities: { streaming: false, functionCalling: false, vision: false, maxContextTokens: 0 },
+  async generateResponse() { return { text: '', toolCalls: [], usage: { promptTokens: 0, completionTokens: 0 } }; },
+  async *generateResponseStream() { /* empty */ },
+} as unknown as LlmProvider;
+
 export function createTestSkillStoreDeps(
   overrides: Partial<SkillStoreDeps> = {},
 ): SkillStoreDeps {
@@ -64,6 +124,10 @@ export function createTestSkillStoreDeps(
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
     eventBus,
+    llmProvider: noopLlmProvider,
+    secretRepo: createNoopSecretRepo(),
+    bindingRepo: createNoopBindingRepo(),
+    oauthTokenRepo: createNoopOAuthTokenRepo(),
     idGen,
     tsGen,
     ...overrides,
