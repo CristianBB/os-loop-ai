@@ -30,6 +30,7 @@ export interface OnboardingStoreState {
   detectedLanguage: string;
 
   detect: () => Promise<void>;
+  setDetectedLanguage: (lang: string) => void;
   runBootstrap: () => Promise<void>;
   configureProvider: (vendor: ProviderVendor, apiKey: string) => Promise<void>;
   startFirstChat: () => Promise<UUIDv7>;
@@ -72,6 +73,10 @@ export function createOnboardingStore(deps: OnboardingStoreDeps): StoreApi<Onboa
     providerValidating: false,
     providerError: null,
     detectedLanguage: 'en',
+
+    setDetectedLanguage: (lang: string) => {
+      set({ detectedLanguage: lang });
+    },
 
     detect: async () => {
       set({ loading: true });

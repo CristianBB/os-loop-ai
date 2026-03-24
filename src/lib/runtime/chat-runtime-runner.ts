@@ -55,7 +55,7 @@ import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/ru
 import { applySelfModification } from '@/lib/runtime/self-modification-service';
 import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 import { executeSkillModule } from '@/lib/skills/skill-module-executor';
-import { generateSkill } from '@/lib/skills/skill-generation-service';
+import { generateSkill, generateSkillWithContext } from '@/lib/skills/skill-generation-service';
 import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
 import {
   createInMemorySkillStorage,
@@ -265,6 +265,16 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       }));
 
+      const skillGenDeps = {
+        llmProvider,
+        draftRepo: deps.draftRepo,
+        packageRepo: deps.packageRepo,
+        skillRegistry,
+        toolRegistry,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
+      };
+
       toolRegistry.register(createSkillGenerateLocalHandler({
         generate: async (description, constraints) => {
           deps.eventBus.emit({
@@ -274,26 +284,29 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             type: 'skill.generate.started',
             payload: { description, fallbackAfterSearch: false },
           });
-          const result = await generateSkill(
-            {
-              llmProvider,
-              draftRepo: deps.draftRepo,
-              packageRepo: deps.packageRepo,
-              skillRegistry,
-              toolRegistry,
-              idGen: deps.idGen,
-              tsGen: deps.tsGen,
-            },
-            description,
-            constraints,
-          );
-          deps.eventBus.emit({
-            eventId: deps.idGen(),
-            runId: deps.idGen(),
-            timestamp: deps.tsGen(),
-            type: 'skill.generate.completed',
-            payload: { skillId: result.skillId, skillName: result.skillName },
-          });
+          const result = await generateSkill(skillGenDeps, description, constraints);
+          if (result.status === 'success') {
+            deps.eventBus.emit({
+              eventId: deps.idGen(),
+              runId: deps.idGen(),
+              timestamp: deps.tsGen(),
+              type: 'skill.generate.completed',
+              payload: { skillId: result.skillId, skillName: result.skillName },
+            });
+          }
+          return result;
+        },
+        generateWithContext: async (partialContext, userProvidedOAuth) => {
+          const result = await generateSkillWithContext(skillGenDeps, partialContext, userProvidedOAuth);
+          if (result.status === 'success') {
+            deps.eventBus.emit({
+              eventId: deps.idGen(),
+              runId: deps.idGen(),
+              timestamp: deps.tsGen(),
+              type: 'skill.generate.completed',
+              payload: { skillId: result.skillId, skillName: result.skillName },
+            });
+          }
           return result;
         },
       }));

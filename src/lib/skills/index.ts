@@ -16,8 +16,11 @@ export type { SkillImportExportDeps } from './skill-import-export-service';
 export { checkSkillCompatibility } from './skill-compatibility-service';
 export type { SkillCompatibilityDeps } from './skill-compatibility-service';
 
-export { generateSkill, parseModuleFromLlm, validateGeneratedModule, buildGenerationSystemPrompt } from './skill-generation-service';
-export type { SkillGenerationDeps, SkillGenerationResult } from './skill-generation-service';
+export { generateSkill, generateSkillWithContext, parseModuleFromLlm, validateGeneratedModule, buildGenerationSystemPrompt } from './skill-generation-service';
+export type { SkillGenerationDeps, SkillGenerationResult, SkillGenerationStatus, ParsedSkillOutput } from './skill-generation-service';
+
+export { resolveOAuthProvider, enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-resolution-service';
+export type { WellKnownOAuthProvider, OAuthEnrichmentResult } from './oauth-provider-resolution-service';
 
 export { updateSkillWithLlm } from './skill-update-service';
 export type { SkillUpdateDeps, SkillUpdateResult } from './skill-update-service';

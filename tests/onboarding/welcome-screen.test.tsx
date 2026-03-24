@@ -20,7 +20,7 @@ describe('WelcomeScreen', () => {
     expect(screen.getByText(/Welcome to OS Loop AI/i)).toBeInTheDocument();
   });
 
-  it('displays the detected language badge', () => {
+  it('displays a language selector with the detected language selected', () => {
     const store = createTestOnboardingStore({ detectedLanguage: 'es' });
 
     render(
@@ -29,7 +29,45 @@ describe('WelcomeScreen', () => {
       </OnboardingTestProviders>,
     );
 
-    expect(screen.getByTestId('detected-language-badge')).toHaveTextContent('ES');
+    const select = screen.getByTestId('detected-language-badge') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    expect(select.value).toBe('es');
+  });
+
+  it('shows all 8 supported languages in the selector', () => {
+    const store = createTestOnboardingStore({ detectedLanguage: 'en' });
+
+    render(
+      <OnboardingTestProviders onboardingStore={store}>
+        <WelcomeScreen />
+      </OnboardingTestProviders>,
+    );
+
+    const select = screen.getByTestId('detected-language-badge') as HTMLSelectElement;
+    const options = Array.from(select.options).map((o) => o.value);
+    expect(options).toEqual(['en', 'es', 'fr', 'de', 'pt', 'ja', 'zh', 'ko']);
+  });
+
+  it('selecting a different language updates the welcome screen text', async () => {
+    const user = userEvent.setup();
+    const setDetectedLanguage = vi.fn((lang: string) => {
+      store.setState({ detectedLanguage: lang });
+    });
+    const store = createTestOnboardingStore({ detectedLanguage: 'en', setDetectedLanguage });
+
+    render(
+      <OnboardingTestProviders onboardingStore={store}>
+        <WelcomeScreen />
+      </OnboardingTestProviders>,
+    );
+
+    expect(screen.getByText(/Welcome to OS Loop AI/i)).toBeInTheDocument();
+
+    const select = screen.getByTestId('detected-language-badge');
+    await user.selectOptions(select, 'es');
+
+    expect(setDetectedLanguage).toHaveBeenCalledWith('es');
+    expect(screen.getByText(/Bienvenido a OS Loop AI/i)).toBeInTheDocument();
   });
 
   it('calls runBootstrap when Get Started is clicked', async () => {

@@ -1,8 +1,13 @@
-import type { ToolManifest, UUIDv7 } from '@/types';
+import type { ToolManifest, UUIDv7, SkillOAuthDefinition } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
+import type { SkillGenerationResult, ParsedSkillOutput } from '@/lib/skills/skill-generation-service';
 
 export interface SkillGenerateLocalDeps {
-  generate: (description: string, constraints: string[]) => Promise<{ skillId: UUIDv7; skillName: string }>;
+  generate: (description: string, constraints: string[]) => Promise<SkillGenerationResult>;
+  generateWithContext?: (
+    partialContext: ParsedSkillOutput,
+    userProvidedOAuth: Record<string, Partial<SkillOAuthDefinition>>,
+  ) => Promise<SkillGenerationResult>;
 }
 
 export const SKILL_GENERATE_LOCAL_MANIFEST: ToolManifest = {
@@ -15,6 +20,8 @@ export const SKILL_GENERATE_LOCAL_MANIFEST: ToolManifest = {
     properties: {
       description: { type: 'string', description: 'Description of the skill to generate' },
       constraints: { type: 'array', items: { type: 'string' }, description: 'Constraints for the generated skill' },
+      partialContext: { type: 'object', description: 'Partial skill context from a previous needs_user_input response' },
+      userProvidedOAuth: { type: 'object', description: 'User-provided OAuth fields keyed by providerId' },
     },
     required: ['description', 'constraints'],
     additionalProperties: false,
@@ -22,10 +29,14 @@ export const SKILL_GENERATE_LOCAL_MANIFEST: ToolManifest = {
   outputSchema: {
     type: 'object',
     properties: {
+      status: { type: 'string', enum: ['success', 'needs_user_input', 'error'] },
       skillId: { type: 'string' },
       skillName: { type: 'string' },
+      missingOAuthFields: { type: 'object' },
+      questions: { type: 'array', items: { type: 'string' } },
+      error: { type: 'string' },
     },
-    required: ['skillId', 'skillName'],
+    required: ['status'],
   },
   permissions: [],
   requiredBindings: [],
@@ -38,6 +49,14 @@ export function createSkillGenerateLocalHandler(deps: SkillGenerateLocalDeps): T
     async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
       const description = args.description as string;
       const constraints = (args.constraints as string[]) ?? [];
+      const partialContext = args.partialContext as ParsedSkillOutput | undefined;
+      const userProvidedOAuth = args.userProvidedOAuth as Record<string, Partial<SkillOAuthDefinition>> | undefined;
+
+      // Retry path: user provided missing OAuth data
+      if (partialContext && userProvidedOAuth && deps.generateWithContext) {
+        return await deps.generateWithContext(partialContext, userProvidedOAuth);
+      }
+
       return await deps.generate(description, constraints);
     },
   };

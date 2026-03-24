@@ -32,6 +32,7 @@ export function createTestOnboardingStore(
     providerError: null,
     detectedLanguage: 'en',
     detect: async () => {},
+    setDetectedLanguage: () => {},
     runBootstrap: async () => {},
     configureProvider: async () => {},
     startFirstChat: async () => '' as UUIDv7,

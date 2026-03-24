@@ -62,11 +62,23 @@ const WELCOME_COPY: Record<string, { heading: string; subtitle: string; tagline:
   },
 };
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: 'English',
+  es: 'Español',
+  fr: 'Français',
+  de: 'Deutsch',
+  pt: 'Português',
+  ja: '日本語',
+  zh: '中文',
+  ko: '한국어',
+};
+
 const PRIVACY_BADGES = ['Local-first', 'Private by default', 'Your API keys'];
 
 export function WelcomeScreen() {
   const runBootstrap = useOnboardingStore((s) => s.runBootstrap);
   const detectedLanguage = useOnboardingStore((s) => s.detectedLanguage);
+  const setDetectedLanguage = useOnboardingStore((s) => s.setDetectedLanguage);
 
   const copy = WELCOME_COPY[detectedLanguage] ?? WELCOME_COPY.en;
 
@@ -121,13 +133,21 @@ export function WelcomeScreen() {
             ))}
           </div>
 
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs text-muted-foreground"
-            data-testid="detected-language-badge"
-          >
+          <label className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs text-muted-foreground">
             <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-            {detectedLanguage.toUpperCase()}
-          </span>
+            <select
+              value={detectedLanguage}
+              onChange={(e) => setDetectedLanguage(e.target.value)}
+              className="bg-transparent text-xs text-muted-foreground outline-none cursor-pointer"
+              data-testid="detected-language-badge"
+            >
+              {Object.entries(LANGUAGE_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
     </div>
