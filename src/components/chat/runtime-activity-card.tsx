@@ -267,7 +267,7 @@ function renderContent(
       return (
         <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
           <CheckIcon className="h-3 w-3" />
-          <span>Run completed — {event.payload.decisionsExecuted} decisions</span>
+          <span>Run completed — {event.payload.toolCallsExecuted} tool calls</span>
         </div>
       );
 

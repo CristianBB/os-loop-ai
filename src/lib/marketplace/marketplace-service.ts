@@ -91,12 +91,26 @@ function evaluateCompatibilityFromRequirements(
   compatibilityRequirements: string[],
 ): MarketplaceCompatibilityReport {
   const minimalManifest: SkillManifest = {
+    schemaVersion: '2.0',
     capabilities: [],
     requiredBindings: [],
     permissions: [],
     inputSchema: {},
     outputSchema: {},
     compatibilityRequirements,
+    oauth: [],
+    llmUsage: [],
+    wasm: [],
+    views: [],
+    tools: [],
+    lifecycleHooks: [],
+    sandbox: {
+      isolation: 'standard',
+      maxExecutionMs: 30_000,
+      maxMemoryMB: 128,
+      allowedGlobals: [],
+      networkRules: [],
+    },
   };
   return evaluateCompatibility(deps, minimalManifest, compatibilityRequirements);
 }
@@ -124,7 +138,7 @@ function sourceToSkillRef(
     },
     compatibility: null,
     manifestResolved: false,
-    declarativeArtifactResolved: false,
+    moduleSourceResolved: false,
   };
 }
 
@@ -274,7 +288,7 @@ export async function createRepositoryInstallPlan(
       warnings: compatibilityReport.warnings,
     },
     manifestResolved: true,
-    declarativeArtifactResolved: true,
+    moduleSourceResolved: true,
   };
 
   const trustReport: MarketplaceTrustReport = {
@@ -288,7 +302,7 @@ export async function createRepositoryInstallPlan(
   };
 
   const requiredPermissions = artifacts.manifest.permissions.map(
-    (permission) => `${permission.type}:${permission.scope}`,
+    (permission) => `${permission.kind}:${permission.scope}`,
   );
 
   return {
@@ -380,7 +394,7 @@ export async function installFromRepository(
   }
 
   const requiredPermissions = artifacts.manifest.permissions.map(
-    (p) => `${p.type}:${p.scope}`,
+    (p) => `${p.kind}:${p.scope}`,
   );
   const requiredBindings = artifacts.manifest.requiredBindings.map((b) => b.name);
 
@@ -414,7 +428,8 @@ export async function installFromRepository(
     author: artifacts.author,
     authorship: { origin: 'user' },
     manifest: artifacts.manifest,
-    steps: artifacts.steps,
+    moduleSource: artifacts.moduleSource,
+    compiledModule: null,
     config: null,
     configSchema: artifacts.configSchema,
     runtimeDependencies: [],
@@ -479,7 +494,7 @@ export async function updateFromRepository(
   const updatedPkg: SkillPackage = {
     ...pkg,
     version: artifacts.version,
-    steps: artifacts.steps,
+    moduleSource: artifacts.moduleSource,
     manifest: artifacts.manifest,
     runtimeDependencies: [],
     requiredTools: [],
@@ -565,7 +580,7 @@ export async function forkSkill(
     sourceType: 'local',
     author: pkg.author,
     authorship: { origin: 'user' },
-    steps: [...pkg.steps],
+    moduleSource: pkg.moduleSource,
     manifest: pkg.manifest,
     configSchema: pkg.configSchema,
     runtimeDependencies: [...pkg.runtimeDependencies],
@@ -602,7 +617,7 @@ export async function exportAsRepositoryArtifact(
     throw new Error('Cannot export private skills');
   }
 
-  const executionDef = { steps: pkg.steps };
+  const executionDef = { moduleSource: pkg.moduleSource };
 
   return {
     manifest: {
@@ -653,7 +668,7 @@ export async function preparePublicationPayload(
       outputSchema: pkg.manifest.outputSchema,
       compatibilityRequirements: pkg.manifest.compatibilityRequirements,
     },
-    executionDefinition: { steps: pkg.steps },
+    executionDefinition: { moduleSource: pkg.moduleSource },
     docs: pkg.docs,
     configSchema: pkg.configSchema,
     author: pkg.author,

@@ -1,4 +1,4 @@
-import type { SkillManifest, SkillStep, IsoDateString } from '@/types';
+import type { SkillManifest, IsoDateString } from '@/types';
 import type {
   RepositorySkillEntry,
   RepositorySkillArtifacts,
@@ -10,7 +10,7 @@ import { parseGitHubRepoUrl } from './github-url-parser';
 import { resolveRepositoryIndex } from './marketplace-repository-index-resolver';
 import {
   resolveSkillManifest,
-  resolveSkillExecution,
+  resolveSkillModuleSource,
   resolveSkillDocs,
   resolveSkillArtifacts,
 } from './marketplace-skill-manifest-resolver';
@@ -36,9 +36,9 @@ export function createGitSourceAdapter(deps: GitSourceAdapterDeps): MarketplaceR
       return resolveSkillManifest({ httpClient: deps.httpClient }, coords, skillSlug);
     },
 
-    async getSkillExecution(repoUrl: string, skillSlug: string): Promise<SkillStep[]> {
+    async getSkillExecution(repoUrl: string, skillSlug: string): Promise<string> {
       const coords = parseGitHubRepoUrl(repoUrl);
-      return resolveSkillExecution({ httpClient: deps.httpClient }, coords, skillSlug);
+      return resolveSkillModuleSource({ httpClient: deps.httpClient }, coords, skillSlug);
     },
 
     async getSkillDocs(repoUrl: string, skillSlug: string): Promise<string | null> {

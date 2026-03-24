@@ -62,7 +62,7 @@ export function makeRepositorySkillRef(
       warnings: [],
     },
     manifestResolved: true,
-    declarativeArtifactResolved: false,
+    moduleSourceResolved: false,
     ...overrides,
   };
 }
@@ -151,17 +151,17 @@ export function makeSkillExportPackage(
     exportedAt: mpTs,
     exportedBy: 'publisher-user',
     checksum: 'abc12345',
-    formatVersion: '1.0',
+    formatVersion: '2.0',
   };
 
   return {
-    formatVersion: '1.0',
+    formatVersion: '2.0',
     name: 'marketplace-skill',
     description: 'A marketplace skill',
     version: '1.0.0',
     author: 'publisher-user',
     manifest: makeSkillManifest(),
-    steps: [{ type: 'return', value: 'done' }],
+    moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
     configSchema: null,
     runtimeDependencies: [],
     requiredTools: [],

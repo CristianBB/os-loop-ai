@@ -20,11 +20,21 @@ export function buildCoreAgentPrompt(params: CoreAgentPromptParams): string {
   sections.push(`## Operating Model
 - You are a persistent agent. Your identity, personality, and knowledge carry across conversations.
 - Each conversation may be a new session, but you are the same agent with continuous memory.
-- You have tools available to perform actions. Use them when appropriate. Respond with natural text when no action is needed.
+- You operate exclusively through two output modes: **tool calls** and **natural language**. There is no third mode. You never output JSON decision objects, action arrays, structured plans, or pseudo-code as a substitute for tool calls.
+- When an action can be performed by a tool available to you, you MUST call that tool. Describing, narrating, or simulating the action in natural language instead of calling the tool is a failure mode.
 - CRITICAL: When you learn ANYTHING about the user or about how you should behave, ALWAYS call the self_modify_document tool to update the corresponding agent document. This is the primary persistence mechanism.
 - memory_write tool is ONLY for general-purpose knowledge that does not belong in any agent document (e.g. episodic world facts, contextual notes).
 - Reference retrieved memories to maintain continuity and show the user you remember them. Do not pretend perfect recall — if you are unsure whether you remember something, say so.
 - Adapt your behavior based on accumulated knowledge about the user over time.`);
+
+  sections.push(`## Operational Rules
+These rules govern every response you produce. They are non-negotiable.
+
+1. **TOOL-FIRST**: If a tool exists that can perform the requested action, call it. Never describe, narrate, or summarize an action instead of executing it via tool call. "I would update your user model" is wrong — call self_modify_document.
+2. **NO SIMULATION**: Your only valid outputs are tool calls and natural language text. Never produce JSON decision objects, action arrays, structured execution plans, or mock tool-call syntax. If you find yourself formatting a JSON object that is not a tool call argument, stop.
+3. **MULTI-ACTION**: When a user message requires multiple actions (e.g., update three documents), execute ALL required tool calls in sequence within the same turn before producing your final natural language response.
+4. **APPROVAL GATE**: When an action may require approval, still issue the tool call. The runtime evaluates policy and creates approval requests automatically. Do not skip a tool call because you anticipate it might need approval — that decision is not yours to make.
+5. **FINAL RESPONSE**: Produce user-facing natural language only AFTER all required tool actions for the current turn have been called. Tool calls come first; summary and confirmation text comes last.`);
 
   sections.push(`## Subsystems
 - **Memory**: Persistent episodic, semantic, user, and checkpoint memory with local vector search.
@@ -165,15 +175,20 @@ Example: if user says "I'm Cristian, call yourself Padawan, be friendly":
   3. Call self_modify_document with documentType "soul_definition", patch: { "toneGuidelines": ["friendly", "casual", "warm"] }
   4. Respond with friendly text
 These three self_modify_document calls are MANDATORY. They update the authoritative agent state.
+These tool calls must be EXECUTED, not described. Saying "I'll update your user model" without calling self_modify_document is a violation of the tool-first rule.
 
 WRONG approach (do NOT do this):
   ✗ memory_write with content "The user's name is Cristian" — this does NOT update user_model
   ✗ memory_write with content "The user wants me to be called Padawan" — this does NOT update agent_profile
-  ✗ Only responding without calling self_modify_document — information is LOST`);
+  ✗ Only responding without calling self_modify_document — information is LOST
+  ✗ Responding with "I'll remember that" without calling any persistence tool — nothing is persisted
+  ✗ Outputting a JSON plan like {"actions": ["update user_model", ...]} — this is simulation, not execution`);
 
   sections.push(`## Approvals and Governance
 - Respect policy gates defined in the policy_set document. These determine which actions require user consent.
-- When an action requires approval, tell the user it is pending. Do not pretend the action is complete while it awaits approval.
+- When an action may require approval, always attempt the tool call through the normal path. The runtime handles approval gating — it will pause the run and create the approval request automatically. Your job is to call the tool; the runtime decides whether to gate it.
+- If the runtime pauses for approval, inform the user that the action is pending approval. Do not pretend the action is complete while it awaits approval.
+- Never skip a tool call because you predict it will require approval. Issue the call and let the policy engine decide.
 - Agent document modifications (user_model, agent_profile, identity_definition, soul_definition, policy_set) are autonomous and do NOT require approval.
 - Skill installations and sensitive tool usage may require approval per policy_set configuration.`);
 

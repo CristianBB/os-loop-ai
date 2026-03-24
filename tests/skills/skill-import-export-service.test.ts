@@ -61,9 +61,9 @@ describe('SkillImportExportService', () => {
       const pkg = makeSkillPackage({ sourceType: 'local' });
       await packageRepo.put(pkg);
       const exported = await exportSkill(deps, pkg.id);
-      expect(exported.formatVersion).toBe('1.0');
+      expect(exported.formatVersion).toBe('2.0');
       expect(exported.name).toBe(pkg.name);
-      expect(exported.steps).toEqual(pkg.steps);
+      expect(exported.moduleSource).toBe(pkg.moduleSource);
     });
 
     it('strips config from export', async () => {
@@ -108,7 +108,7 @@ describe('SkillImportExportService', () => {
       const exported = await exportSkill(deps, pkg.id);
       const draft = await importSkill(deps, exported);
       expect(draft.name).toBe(exported.name);
-      expect(draft.steps).toEqual(exported.steps);
+      expect(draft.moduleSource).toBe(exported.moduleSource);
     });
 
     it('assigns new ID', async () => {
@@ -158,7 +158,7 @@ describe('SkillImportExportService', () => {
       const json = serializeExportPackage(exported);
       const deserialized = deserializeExportPackage(json);
       expect(deserialized.name).toBe(exported.name);
-      expect(deserialized.formatVersion).toBe('1.0');
+      expect(deserialized.formatVersion).toBe('2.0');
     });
 
     it('deserialize rejects invalid JSON', () => {

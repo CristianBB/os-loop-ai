@@ -1,4 +1,4 @@
-import type { SkillManifest, SkillStep } from '@/types';
+import type { SkillManifest } from '@/types';
 import type {
   RepositorySkillEntry,
   RepositorySkillArtifacts,
@@ -16,7 +16,7 @@ export function createNoopRepositoryAdapter(): MarketplaceRepositoryAdapter {
       throw new Error('No repository adapter configured');
     },
 
-    async getSkillExecution(_repoUrl: string, _skillSlug: string): Promise<SkillStep[]> {
+    async getSkillExecution(_repoUrl: string, _skillSlug: string): Promise<string> {
       throw new Error('No repository adapter configured');
     },
 

@@ -27,6 +27,13 @@ export type RuntimeEventType =
   | 'skill.install.completed'
   | 'skill.generate.started'
   | 'skill.generate.completed'
+  | 'skill.sandbox.started'
+  | 'skill.sandbox.failed'
+  | 'skill.llm.called'
+  | 'skill.oauth.initiated'
+  | 'skill.oauth.refreshed'
+  | 'skill.oauth.refresh_failed'
+  | 'skill.tool.registered'
   | 'approval.created'
   | 'approval.requested'
   | 'approval.resolved'
@@ -53,7 +60,7 @@ export interface RunStatusPayload {
 
 export interface RunCompletedPayload {
   summary: string;
-  decisionsExecuted: number;
+  toolCallsExecuted: number;
   duration: number;
 }
 
@@ -155,6 +162,44 @@ export interface SkillGenerateCompletedPayload {
   skillName: string;
 }
 
+export interface SkillSandboxStartedPayload {
+  skillId: string;
+  skillName: string;
+  isolation: string;
+}
+
+export interface SkillSandboxFailedPayload {
+  skillId: string;
+  error: string;
+}
+
+export interface SkillLlmCalledPayload {
+  skillId: string;
+  purposeId: string;
+  tokensUsed: { prompt: number; completion: number };
+}
+
+export interface SkillOAuthInitiatedPayload {
+  skillId: string;
+  providerId: string;
+}
+
+export interface SkillOAuthRefreshedPayload {
+  skillId: string;
+  providerId: string;
+}
+
+export interface SkillOAuthRefreshFailedPayload {
+  skillId: string;
+  providerId: string;
+  error: string;
+}
+
+export interface SkillToolRegisteredPayload {
+  skillId: string;
+  toolName: string;
+}
+
 export interface ApprovalRequestedPayload {
   requestId: string;
   action: string;
@@ -254,6 +299,13 @@ export interface RuntimeEventPayloadMap {
   'skill.install.completed': SkillInstallCompletedPayload;
   'skill.generate.started': SkillGenerateStartedPayload;
   'skill.generate.completed': SkillGenerateCompletedPayload;
+  'skill.sandbox.started': SkillSandboxStartedPayload;
+  'skill.sandbox.failed': SkillSandboxFailedPayload;
+  'skill.llm.called': SkillLlmCalledPayload;
+  'skill.oauth.initiated': SkillOAuthInitiatedPayload;
+  'skill.oauth.refreshed': SkillOAuthRefreshedPayload;
+  'skill.oauth.refresh_failed': SkillOAuthRefreshFailedPayload;
+  'skill.tool.registered': SkillToolRegisteredPayload;
   'approval.created': ApprovalCreatedPayload;
   'approval.requested': ApprovalRequestedPayload;
   'approval.resolved': ApprovalResolvedPayload;
@@ -308,6 +360,13 @@ export type SkillInstallStartedEvent = RuntimeEventOf<'skill.install.started'>;
 export type SkillInstallCompletedEvent = RuntimeEventOf<'skill.install.completed'>;
 export type SkillGenerateStartedEvent = RuntimeEventOf<'skill.generate.started'>;
 export type SkillGenerateCompletedEvent = RuntimeEventOf<'skill.generate.completed'>;
+export type SkillSandboxStartedEvent = RuntimeEventOf<'skill.sandbox.started'>;
+export type SkillSandboxFailedEvent = RuntimeEventOf<'skill.sandbox.failed'>;
+export type SkillLlmCalledEvent = RuntimeEventOf<'skill.llm.called'>;
+export type SkillOAuthInitiatedEvent = RuntimeEventOf<'skill.oauth.initiated'>;
+export type SkillOAuthRefreshedEvent = RuntimeEventOf<'skill.oauth.refreshed'>;
+export type SkillOAuthRefreshFailedEvent = RuntimeEventOf<'skill.oauth.refresh_failed'>;
+export type SkillToolRegisteredEvent = RuntimeEventOf<'skill.tool.registered'>;
 export type ApprovalCreatedEvent = RuntimeEventOf<'approval.created'>;
 export type ApprovalRequestedEvent = RuntimeEventOf<'approval.requested'>;
 export type ApprovalResolvedEvent = RuntimeEventOf<'approval.resolved'>;

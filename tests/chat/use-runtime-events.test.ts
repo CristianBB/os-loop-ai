@@ -5,6 +5,8 @@ import { createChatStore, type ChatStoreDeps, type ChatStoreState } from '@/stor
 import { ChatStoreContext } from '@/stores/chat-store-context';
 import { EventBusContext } from '@/stores/chat-store-context';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
+import { SkillStoreContext } from '@/stores/skill-store-context';
+import { ApprovalStoreContext } from '@/stores/approval-store-context';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
@@ -12,6 +14,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import { createStore } from 'zustand/vanilla';
 import type { UUIDv7, IsoDateString } from '@/types';
 import type { AgentDocumentStoreState } from '@/stores/agent-document-store';
+import type { SkillStoreState } from '@/stores/skill-store';
+import type { ApprovalStoreState } from '@/stores/approval-store';
 import {
   makeIdGen,
   makeTsGen,
@@ -52,16 +56,95 @@ function makeStubAgentDocumentStore(): StoreApi<AgentDocumentStoreState> {
   }));
 }
 
+function makeStubSkillStore(): StoreApi<SkillStoreState> {
+  return createStore<SkillStoreState>()(() => ({
+    detailMode: 'none',
+    drafts: [],
+    packages: [],
+    installedRecords: [],
+    activeDraftId: null,
+    activePackageId: null,
+    validationResult: null,
+    validationLoading: false,
+    executionResult: null,
+    executionLoading: false,
+    repositorySources: [],
+    repositorySourcesLoading: false,
+    marketplaceSearchResults: null,
+    selectedMarketplaceSkillRef: null,
+    marketplaceInstallPlan: null,
+    marketplaceDetailLoading: false,
+    marketplaceSearchLoading: false,
+    marketplaceInstallLoading: false,
+    error: null,
+    packageConfigErrors: [],
+    draftValidationStateById: {},
+    loadDrafts: async () => {},
+    loadPackages: async () => {},
+    loadInstalledRecords: async () => {},
+    loadRepositorySources: async () => {},
+    addRepositorySource: async () => {},
+    removeRepositorySource: async () => {},
+    enableRepositorySource: async () => {},
+    disableRepositorySource: async () => {},
+    createDraft: async () => { throw new Error('stub'); },
+    updateDraft: async () => {},
+    deleteDraft: async () => {},
+    selectDraft: () => {},
+    selectPackage: () => {},
+    selectMarketplaceSkill: () => {},
+    validateDraft: () => {},
+    clearValidation: () => {},
+    executeDraft: async () => {},
+    activateDraft: async () => {},
+    disableSkill: async () => {},
+    enableSkill: async () => {},
+    exportSkill: async () => '',
+    importSkill: async () => {},
+    searchMarketplace: async () => {},
+    loadMarketplaceSkillDetails: async () => {},
+    installMarketplaceSkill: async () => {},
+    forkSkill: async () => {},
+    savePackageConfig: async () => {},
+  }));
+}
+
+function makeStubApprovalStore(): StoreApi<ApprovalStoreState> {
+  return createStore<ApprovalStoreState>()(() => ({
+    pendingApprovals: [],
+    resolvedApprovals: [],
+    selectedApprovalId: null,
+    loading: false,
+    error: null,
+    loadPendingApprovals: async () => {},
+    loadResolvedApprovals: async () => {},
+    approveRequest: async () => {},
+    denyRequest: async () => {},
+    cancelRequest: async () => {},
+    selectApproval: () => {},
+  }));
+}
+
 function makeWrapper(store: StoreApi<ChatStoreState>, bus: RuntimeEventBus) {
   const agentDocStore = makeStubAgentDocumentStore();
+  const skillStoreInstance = makeStubSkillStore();
+  const approvalStoreInstance = makeStubApprovalStore();
   return ({ children }: { children: React.ReactNode }) =>
     createElement(
       AgentDocumentStoreContext.Provider,
       { value: agentDocStore },
       createElement(
-        ChatStoreContext.Provider,
-        { value: store },
-        createElement(EventBusContext.Provider, { value: bus }, children),
+        SkillStoreContext.Provider,
+        { value: skillStoreInstance },
+        createElement(
+          ApprovalStoreContext.Provider,
+          { value: approvalStoreInstance },
+          createElement(
+            ChatStoreContext.Provider,
+            { value: store },
+            createElement(EventBusContext.Provider, { value: bus }, children),
+          ),
+        ),
       ),
     );
 }

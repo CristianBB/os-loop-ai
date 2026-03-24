@@ -16,7 +16,7 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
     reason: 'Self-modification requires user approval',
     options: ['approve', 'deny'],
     status: 'pending',
-    gatedDecision: { type: 'self_modify_document', documentType: 'user_model', patch: {} },
+    gatedAction: { type: 'self_modify_document', documentType: 'user_model', patch: {} },
     requestedAt: '2025-01-15T10:30:00.000Z' as IsoDateString,
     ...overrides,
   };

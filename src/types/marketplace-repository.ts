@@ -1,6 +1,6 @@
 import type { IsoDateString } from './common';
 import type { CompatibilityStatus, SecurityStatus } from './marketplace';
-import type { SkillManifest, SkillStep } from './skill';
+import type { SkillManifest } from './skill-manifest';
 
 export type RepositorySourceKind = 'official' | 'custom';
 export type RepositoryTrustMode = 'full' | 'verified_only' | 'manual_review';
@@ -55,7 +55,7 @@ export interface MarketplaceRepositorySkillRef {
   };
   compatibility: { status: CompatibilityStatus; warnings: string[] } | null;
   manifestResolved: boolean;
-  declarativeArtifactResolved: boolean;
+  moduleSourceResolved: boolean;
 }
 
 export interface MarketplaceRepositoryIndex {
@@ -86,8 +86,7 @@ export interface RepositorySkillEntry {
 
 export interface RepositorySkillArtifacts {
   manifest: SkillManifest;
-  steps: SkillStep[];
-  executionDefinition: Record<string, unknown> | null;
+  moduleSource: string;
   docs: string | null;
   configSchema: Record<string, unknown> | null;
   version: string;

@@ -4,7 +4,6 @@ import type {
   UUIDv7,
   ConversationMessageContentBlock,
   RuntimeEvent,
-  SkillStep,
 } from '@/types';
 
 const ts = '2025-01-15T10:30:00.000Z' as IsoDateString;
@@ -26,17 +25,6 @@ function narrowContentBlock(block: ConversationMessageContentBlock): string {
       return `note:${block.severity}:${block.note}`;
     case 'voice_transcript_reference':
       return `voice:${block.transcriptId}`;
-  }
-}
-
-function narrowSkillStep(s: SkillStep): string {
-  switch (s.type) {
-    case 'tool_call': return `tool:${s.toolId}`;
-    case 'llm_call': return `llm:${s.prompt}`;
-    case 'condition': return `if:${s.expression}`;
-    case 'loop': return `loop:${s.collection}`;
-    case 'invoke_skill': return `invoke:${s.skillId}`;
-    case 'return': return `return`;
   }
 }
 
@@ -63,6 +51,11 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.install.completed': return `install-done:${e.payload.version}`;
     case 'skill.generate.started': return `gen-start:${e.payload.description}`;
     case 'skill.generate.completed': return `gen-done:${e.payload.skillName}`;
+    case 'skill.sandbox.started': return `sandbox-start:${e.payload.skillId}`;
+    case 'skill.sandbox.failed': return `sandbox-fail:${e.payload.error}`;
+    case 'skill.llm.called': return `llm-called:${e.payload.purposeId}`;
+    case 'skill.oauth.initiated': return `oauth:${e.payload.providerId}`;
+    case 'skill.tool.registered': return `tool-reg:${e.payload.toolName}`;
     case 'approval.created': return `approval-created:${e.payload.requestId}`;
     case 'approval.requested': return `approval:${e.payload.action}`;
     case 'approval.resolved': return `resolved:${e.payload.decision}`;
@@ -99,24 +92,6 @@ describe('ConversationMessageContentBlock discrimination', () => {
   });
 });
 
-describe('SkillStep discrimination', () => {
-  const steps: SkillStep[] = [
-    { type: 'tool_call', toolId: 'search', args: {} },
-    { type: 'llm_call', prompt: 'Summarize', model: null, temperature: null },
-    { type: 'condition', expression: 'x > 0', ifTrue: [], ifFalse: [] },
-    { type: 'loop', collection: 'items', itemVar: 'item', body: [], maxIterations: 10 },
-    { type: 'invoke_skill', skillId: 'sum', args: {} },
-    { type: 'return', value: 'done' },
-  ];
-
-  it('narrows all 6 step types', () => {
-    expect(steps).toHaveLength(6);
-    for (const s of steps) {
-      expect(narrowSkillStep(s)).toBeTruthy();
-    }
-  });
-});
-
 describe('RuntimeEvent discrimination', () => {
   const makeEvent = <T extends RuntimeEvent['type']>(
     type: T,
@@ -127,7 +102,7 @@ describe('RuntimeEvent discrimination', () => {
   const events: RuntimeEvent[] = [
     makeEvent('run.created', { sessionId: 's1', trigger: 'user_message' }),
     makeEvent('run.status', { status: 'planning', message: 'Thinking...' }),
-    makeEvent('run.completed', { summary: 'Done', decisionsExecuted: 3, duration: 5000 }),
+    makeEvent('run.completed', { summary: 'Done', toolCallsExecuted: 3, duration: 5000 }),
     makeEvent('run.failed', { error: 'timeout', recoverable: true, partialResults: false }),
     makeEvent('thinking.started', {}),
     makeEvent('thinking.updated', { summary: 'Considering tools...' }),
@@ -146,6 +121,11 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('skill.install.completed', { skillId: 's1', skillName: 'Search', version: '1.0.0', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' }),
     makeEvent('skill.generate.started', { description: 'A summarizer', fallbackAfterSearch: false }),
     makeEvent('skill.generate.completed', { skillId: 's1', skillName: 'Summarizer' }),
+    makeEvent('skill.sandbox.started', { skillId: 's1', skillName: 'Summarizer', isolation: 'standard' }),
+    makeEvent('skill.sandbox.failed', { skillId: 's1', error: 'sandbox error' }),
+    makeEvent('skill.llm.called', { skillId: 's1', purposeId: 'summarize', tokensUsed: { prompt: 100, completion: 50 } }),
+    makeEvent('skill.oauth.initiated', { skillId: 's1', providerId: 'google' }),
+    makeEvent('skill.tool.registered', { skillId: 's1', toolName: 'my-tool' }),
     makeEvent('approval.created', { requestId: id, runId: id, action: 'delete', reason: 'cleanup' }),
     makeEvent('approval.requested', { requestId: id, action: 'delete', reason: 'cleanup', options: ['yes'] }),
     makeEvent('approval.resolved', { decision: 'yes', resolvedBy: 'user' }),
@@ -157,8 +137,8 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'listening', metadata: null }),
   ];
 
-  it('covers all 30 event types', () => {
-    expect(events).toHaveLength(30);
+  it('covers all 35 event types', () => {
+    expect(events).toHaveLength(35);
   });
 
   it.each(events.map((e) => [e.type, e] as const))('narrows %s', (_type, event) => {

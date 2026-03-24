@@ -36,7 +36,7 @@ describe('ManifestEditor', () => {
 
   it('renders permissions list', () => {
     const manifest = makeSkillManifest({
-      permissions: [{ type: 'network', scope: 'api.example.com', description: 'API access' }],
+      permissions: [{ kind: 'network', scope: 'api.example.com', description: 'API access' }],
     });
     render(<ManifestEditor manifest={manifest} onChange={onChange} />);
 

@@ -67,7 +67,7 @@ describe('DraftEditor', () => {
     expect(screen.getByText(/manifest/i)).toBeInTheDocument();
   });
 
-  it('shows steps section', async () => {
+  it('shows module source section', async () => {
     const draft = makeSkillDraft();
     await deps.draftRepo.put(draft);
     await store.getState().loadDrafts();
@@ -75,7 +75,7 @@ describe('DraftEditor', () => {
 
     render(<DraftEditor />, { wrapper: Wrapper });
 
-    expect(screen.getByText(/steps/i)).toBeInTheDocument();
+    expect(screen.getByText(/module source/i)).toBeInTheDocument();
   });
 
   it('shows config schema section', async () => {

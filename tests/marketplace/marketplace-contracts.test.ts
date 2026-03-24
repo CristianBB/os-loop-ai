@@ -132,7 +132,7 @@ describe('Marketplace type contracts', () => {
           warnings: [],
         },
         manifestResolved: true,
-        declarativeArtifactResolved: false,
+        moduleSourceResolved: false,
       };
 
       expect(ref.sourceRepositoryId).toBe('src-001');
@@ -154,7 +154,7 @@ describe('Marketplace type contracts', () => {
       expect(ref.compatibility!.status).toBe('compatible');
       expect(ref.compatibility!.warnings).toEqual([]);
       expect(ref.manifestResolved).toBe(true);
-      expect(ref.declarativeArtifactResolved).toBe(false);
+      expect(ref.moduleSourceResolved).toBe(false);
     });
 
     it('allows null compatibility', () => {
@@ -177,7 +177,7 @@ describe('Marketplace type contracts', () => {
         },
         compatibility: null,
         manifestResolved: false,
-        declarativeArtifactResolved: false,
+        moduleSourceResolved: false,
       };
 
       expect(ref.compatibility).toBeNull();
@@ -353,7 +353,7 @@ describe('Marketplace type contracts', () => {
         },
         compatibility: null,
         manifestResolved: true,
-        declarativeArtifactResolved: true,
+        moduleSourceResolved: true,
       };
 
       const plan: MarketplaceInstallPlan = {
@@ -448,7 +448,7 @@ describe('Marketplace type contracts', () => {
         slug: 'test-skill',
         version: '1.0.0',
         manifest: { capabilities: [] },
-        executionDefinition: { steps: [] },
+        executionDefinition: { moduleSource: 'export async function execute(args, host) { return {}; }' },
         docs: 'Some docs',
         configSchema: null,
         author: 'test-author',
@@ -458,7 +458,7 @@ describe('Marketplace type contracts', () => {
       expect(payload.slug).toBe('test-skill');
       expect(payload.version).toBe('1.0.0');
       expect(payload.manifest).toEqual({ capabilities: [] });
-      expect(payload.executionDefinition).toEqual({ steps: [] });
+      expect(payload.executionDefinition).toEqual({ moduleSource: 'export async function execute(args, host) { return {}; }' });
       expect(payload.docs).toBe('Some docs');
       expect(payload.configSchema).toBeNull();
       expect(payload.author).toBe('test-author');
@@ -492,18 +492,25 @@ describe('Marketplace type contracts', () => {
   });
 
   describe('RepositorySkillArtifacts', () => {
-    it('has executionDefinition field', () => {
+    it('has moduleSource field', () => {
       const artifacts: RepositorySkillArtifacts = {
         manifest: {
+          schemaVersion: '2.0' as const,
           capabilities: [],
           requiredBindings: [],
           permissions: [],
           inputSchema: {},
           outputSchema: {},
           compatibilityRequirements: [],
+          oauth: [],
+          llmUsage: [],
+          wasm: [],
+          views: [],
+          tools: [],
+          lifecycleHooks: [],
+          sandbox: { isolation: 'standard' as const, maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
         },
-        steps: [{ type: 'return', value: 'done' }],
-        executionDefinition: { engine: 'v2' },
+        moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
         docs: null,
         configSchema: null,
         version: '1.0.0',
@@ -512,8 +519,8 @@ describe('Marketplace type contracts', () => {
         description: 'desc',
       };
 
-      expect(artifacts.executionDefinition).toEqual({ engine: 'v2' });
-      expect('executionDefinition' in artifacts).toBe(true);
+      expect(artifacts.moduleSource).toContain('execute');
+      expect('moduleSource' in artifacts).toBe(true);
     });
   });
 

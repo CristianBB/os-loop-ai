@@ -115,7 +115,7 @@ describe('SkillsLayout integration', () => {
       name: 'invalid-draft',
       description: '',
       manifest: { capabilities: [] },
-      steps: [{ type: 'tool_call', toolId: '', args: {} }],
+      moduleSource: '',
     });
     await deps.draftRepo.put(invalid);
     await seedStore();
@@ -130,7 +130,7 @@ describe('SkillsLayout integration', () => {
       expect(screen.getAllByText(/validation failed/i).length).toBeGreaterThan(0);
     });
     expect(screen.getAllByText(/manifest/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/steps/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/module/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/validation failed/i).length).toBeGreaterThan(0);
   });
 
@@ -138,7 +138,7 @@ describe('SkillsLayout integration', () => {
     const draft = makeSkillDraft({
       name: 'exec-draft',
       manifest: makeSkillManifest(),
-      steps: [{ type: 'return', value: 'done' }],
+      moduleSource: 'exports.execute = async function(ctx) { return "done"; };',
     });
     await deps.draftRepo.put(draft);
     await seedStore();
@@ -152,8 +152,8 @@ describe('SkillsLayout integration', () => {
     await waitFor(() => {
       expect(screen.getByText(/completed/i)).toBeInTheDocument();
     });
-    expect(screen.getByRole('columnheader', { name: /type/i })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /duration/i })).toBeInTheDocument();
+    expect(screen.getByText(/llm calls/i)).toBeInTheDocument();
+    expect(screen.getByText(/tool calls/i)).toBeInTheDocument();
   });
 
   it('activate flow updates UI state to ready package', async () => {

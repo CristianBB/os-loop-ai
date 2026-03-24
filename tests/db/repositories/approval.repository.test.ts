@@ -29,7 +29,7 @@ describe('DexieApprovalRequestRepository', () => {
     reason: 'Cleaning up',
     options: ['approve', 'deny'],
     status: 'pending',
-    gatedDecision: null,
+    gatedAction: null,
     requestedAt: ts,
   };
 

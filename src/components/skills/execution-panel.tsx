@@ -64,33 +64,26 @@ export function ExecutionPanel() {
             <p className="text-xs text-red-600">{executionResult.error}</p>
           )}
 
-          {executionResult.stepResults.length > 0 && (
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b text-left text-muted-foreground">
-                  <th className="pb-1 pr-2">#</th>
-                  <th className="pb-1 pr-2">Type</th>
-                  <th className="pb-1 pr-2">Duration</th>
-                  <th className="pb-1">Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {executionResult.stepResults.map((sr) => (
-                  <tr key={sr.stepIndex} className="border-b last:border-0">
-                    <td className="py-1 pr-2">{sr.stepIndex}</td>
-                    <td className="py-1 pr-2">{sr.stepType}</td>
-                    <td className="py-1 pr-2">{sr.duration.toFixed(1)}ms</td>
-                    <td className="py-1">
-                      {sr.error ? (
-                        <span className="text-red-600">{sr.error}</span>
-                      ) : (
-                        <span className="truncate">{JSON.stringify(sr.result)}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">LLM calls</span>
+              <span className="font-mono">{executionResult.llmCallCount}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Tool calls</span>
+              <span className="font-mono">{executionResult.toolCallCount}</span>
+            </div>
+          </div>
+
+          {executionResult.result !== null && executionResult.result !== undefined && (
+            <div>
+              <span className="text-xs font-medium text-muted-foreground">Result</span>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border bg-muted/50 p-2 font-mono text-xs">
+                {typeof executionResult.result === 'string'
+                  ? executionResult.result
+                  : JSON.stringify(executionResult.result, null, 2)}
+              </pre>
+            </div>
           )}
         </div>
       )}

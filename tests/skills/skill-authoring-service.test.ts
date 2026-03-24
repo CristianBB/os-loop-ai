@@ -103,11 +103,11 @@ describe('SkillAuthoringService', () => {
       expect(updated.description).toBe('new desc');
     });
 
-    it('updates steps', async () => {
+    it('updates moduleSource', async () => {
       const draft = await createDraft(deps, makeCreateDraftInput());
-      const newSteps = [{ type: 'return' as const, value: 'updated' }];
-      const updated = await updateDraft(deps, draft.id, { steps: newSteps });
-      expect(updated.steps[0]).toEqual({ type: 'return', value: 'updated' });
+      const newModuleSource = 'export async function execute(args, host) { return "updated"; }';
+      const updated = await updateDraft(deps, draft.id, { moduleSource: newModuleSource });
+      expect(updated.moduleSource).toContain('updated');
     });
 
     it('bumps updatedAt', async () => {
@@ -127,7 +127,7 @@ describe('SkillAuthoringService', () => {
       const draft = await createDraft(deps, makeCreateDraftInput());
       const updated = await updateDraft(deps, draft.id, { name: 'changed' });
       expect(updated.description).toBe(draft.description);
-      expect(updated.steps).toEqual(draft.steps);
+      expect(updated.moduleSource).toEqual(draft.moduleSource);
     });
   });
 

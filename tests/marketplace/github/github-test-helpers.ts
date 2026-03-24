@@ -61,24 +61,25 @@ export const MOCK_MANIFEST: SkillManifest & {
   description: 'Summarizes long text into key points',
   version: '1.2.0',
   author: 'os-loop-ai',
+  schemaVersion: '2.0',
   capabilities: ['text-summarization'],
   requiredBindings: [],
   permissions: [],
   inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
   outputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
   compatibilityRequirements: [],
+  oauth: [],
+  llmUsage: [],
+  wasm: [],
+  views: [],
+  tools: [],
+  lifecycleHooks: [],
+  sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
 };
 
 export const MOCK_MANIFEST_JSON = JSON.stringify(MOCK_MANIFEST);
 
-export const MOCK_EXECUTION = {
-  steps: [
-    { type: 'llm_call', prompt: 'Summarize: {{input.text}}', model: null, temperature: null },
-    { type: 'return', value: '{{lastResult}}' },
-  ],
-};
-
-export const MOCK_EXECUTION_JSON = JSON.stringify(MOCK_EXECUTION);
+export const MOCK_MODULE_SOURCE = 'export async function execute(args, host) { const result = await host.llm.complete({ purposeId: "summarize", systemPrompt: "Summarize the following text", messages: [{ role: "user", content: args.text }] }); return { summary: result }; }';
 
 export const MOCK_DOCS_MD = '# Summarize Text\n\nThis skill summarizes long text into key points.\n';
 
@@ -131,12 +132,20 @@ export const MOCK_MANIFEST_B: SkillManifest & {
   description: 'Translates text between languages',
   version: '1.0.0',
   author: 'os-loop-ai',
+  schemaVersion: '2.0',
   capabilities: ['translation'],
   requiredBindings: [],
   permissions: [],
   inputSchema: { type: 'object', properties: { text: { type: 'string' }, lang: { type: 'string' } }, required: ['text', 'lang'] },
   outputSchema: { type: 'object', properties: { translated: { type: 'string' } }, required: ['translated'] },
   compatibilityRequirements: [],
+  oauth: [],
+  llmUsage: [],
+  wasm: [],
+  views: [],
+  tools: [],
+  lifecycleHooks: [],
+  sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
 };
 
 export const MOCK_MANIFEST_B_JSON = JSON.stringify(MOCK_MANIFEST_B);

@@ -1,12 +1,12 @@
 # OS Loop AI — Runtime Flow
 
-> Defines the agent runtime loop, normalized decision set, planner context composition, and provider architecture.
+> Defines the agent runtime loop, tool-based execution model, planner context composition, and provider architecture.
 
 ---
 
 ## Runtime Loop
 
-The agent runtime executes entirely in the browser. Each run is triggered by a user message or a system event (e.g., scheduler, boot).
+The agent runtime executes entirely in the browser. Each run is triggered by a user message or a system event (e.g., scheduler, boot, approval response).
 
 ### Step-by-Step Execution
 
@@ -15,42 +15,61 @@ The agent runtime executes entirely in the browser. Each run is triggered by a u
 3. **Load conversation context**: Fetch the active conversation's recent raw messages (last N turns, default 10) and any existing `ConversationCheckpointSummary` records.
 4. **Retrieve relevant memories**: Embed the user's message using the local embedding provider. Execute vector search in the Web Worker. Return top-K results ranked by `similarity × importance`.
 5. **Build planner context**: Assemble the full context for the LLM call (see Planner Context Builder below).
-6. **Send to LLM provider**: Call `LlmProvider.generateStream()` or `LlmProvider.generateDecisions()` via the `ProviderRegistry`.
-7. **Receive decisions**: Parse the LLM response into normalized `Decision` objects.
-8. **Execute decisions**: Process each decision sequentially through the `DecisionExecutor`. Emit runtime events for each execution step.
-9. **Observe results**: Collect execution results (tool outputs, skill outputs, errors). Append assistant messages and tool results to the conversation.
-10. **Continue or finalize**: If the decision set includes `finalize_run`, end the loop. Otherwise, feed results back to step 5 for re-planning.
-11. **Post-run hooks** (after finalize):
+6. **Build tool definitions**: Convert registered tools into `ToolDefinition[]` for the LLM provider.
+7. **Stream LLM response**: Call `LlmProvider.generateResponseStream(systemPrompt, messages, tools)`. The stream emits chunks:
+   - `text_delta` — streamed assistant text
+   - `tool_call_start` — beginning of a tool call with name
+   - `tool_call_delta` — argument fragments for an in-progress tool call
+   - `tool_call_end` — tool call finalized
+   - `done` — stream complete with `stopReason` (`end_turn` or `tool_use`)
+8. **Execute tool calls**: Process each completed tool call sequentially through the `ToolRegistry`:
+   a. Resolve the tool handler from the registry by name.
+   b. Evaluate policies via `evaluatePolicy()` — may deny or require approval.
+   c. If approval required, create an `ApprovalRequest`, emit `approval.requested`, pause the run.
+   d. Execute the tool handler with arguments and context.
+   e. Persist the `AgentRunStep` to the database.
+   f. Emit `tool.started`, `tool.completed`, or `tool.failed` events.
+9. **Feed results back**: Append tool call results as messages to the conversation, then return to step 7 for the next LLM iteration.
+10. **Finalize**: When `stopReason` is `end_turn` and no tool calls remain, the run completes. Emit `run.completed`.
+11. **Post-run hooks** (after finalization):
     - If the conversation has no title, trigger async title generation.
     - Check compaction threshold; if exceeded, schedule a compaction job.
-    - Scan conversation for memory candidates; propose to memory manager.
 
 ### Loop Constraints
 
-- Maximum iterations per run: configurable, default 10.
-- Each iteration emits `run.status` events.
-- If max iterations are reached without `finalize_run`, the system forces finalization and emits `run.completed` with a truncation note.
+- Maximum iterations per run: configurable, default 50.
+- Each iteration emits runtime events.
+- If max iterations are reached without completion, the system marks the run as failed with a truncation error.
 
 ---
 
-## Normalized Decision Set
+## Tool-Based Execution Model
 
-The LLM returns one or more decisions per iteration. Each decision has a `type` and a typed `payload`.
+The LLM communicates actions exclusively through native tool calls. There is no decision JSON, action array, or structured plan output mode. The runtime only recognizes two types of LLM output:
 
-| Decision Type | Payload | Behavior |
-|---|---|---|
-| `respond` | `{ content: string }` | Stream assistant response text to the conversation. Emits `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed`. |
-| `tool` | `{ toolId: string, args: Record<string, unknown> }` | Execute a registered tool. Emits `tool.started`, `tool.progress`, `tool.completed` or `tool.failed`. Result fed back as observation. |
-| `skill` | `{ skillId: string, args: Record<string, unknown> }` | Execute an installed skill. Emits `skill.started`, `skill.progress`, `skill.completed` or `skill.failed`. Result fed back as observation. |
-| `memory_write` | `{ category: MemoryCategory, content: string, metadata: Record<string, unknown> }` | Persist a memory entry with embedding. Subject to PolicySet acceptance rules. Emits `memory.persisted`. |
-| `conversation_compact` | `{}` | Trigger compaction of the current conversation. Emits `conversation.compacted` on completion. |
-| `marketplace_search` | `{ query: string, filters?: Record<string, unknown> }` | Search the marketplace for skills. Emits `marketplace.search.started`, `marketplace.search.completed`. Results fed back as observation. |
-| `skill_install` | `{ marketplaceSkillId: string }` | Install a skill from the marketplace. Emits `skill.install.started`, `skill.install.completed`. |
-| `skill_generate_local` | `{ description: string, constraints?: string[] }` | Generate a new local skill. Creates a draft, validates, and activates. Emits `skill.generate.started`, `skill.generate.completed`. |
-| `skill_update_local` | `{ skillId: string, changes: Record<string, unknown> }` | Update an existing local skill. Triggers re-validation. |
-| `self_modify_document` | `{ documentType: AgentDocumentType, patch: Record<string, unknown> }` | Modify one of the 8 agent persistent documents. Subject to PolicySet rules. Creates a new version. |
-| `request_approval` | `{ action: string, reason: string, options: string[] }` | Pause execution and request user approval. Emits `approval.requested`. Loop suspends until `approval.resolved`. |
-| `finalize_run` | `{}` | End the current runtime loop. Emits `run.completed`. |
+1. **Tool calls** — resolved and executed through the `ToolRegistry`
+2. **Natural language text** — streamed to the user as assistant messages
+
+### Registered Tools
+
+| Tool Name | Purpose |
+|---|---|
+| `self_modify_document` | Modify agent persistent documents (user_model, agent_profile, etc.) |
+| `memory_write` | Persist a memory entry with embedding |
+| `memory_search` | Search memories by semantic similarity |
+| `agent_read_document` | Read an agent document's current state |
+| `skill_execute` | Execute an installed skill |
+| `skill_list_installed` | List all installed skills |
+| `skill_install` | Install a skill from the marketplace |
+| `skill_uninstall` | Uninstall/disable a skill |
+| `skill_generate_local` | Generate a new local skill |
+| `skill_update_local` | Update an existing local skill |
+| `marketplace_search` | Search the marketplace for skills |
+| `marketplace_get_details` | Get details about a marketplace skill |
+| `request_approval` | Request user approval for a sensitive action |
+| `conversation_compact` | Trigger conversation compaction |
+| `local_datetime` | Get current date/time |
+| `local_storage_inspector` | Inspect local storage state (sessions, memories, settings) |
 
 ---
 
@@ -84,7 +103,7 @@ When the total exceeds the model's context window minus a response budget:
 
 ## Provider Architecture
 
-All provider interfaces are defined in `src/lib/providers/interfaces.ts`. Runtime code imports only from this file.
+All provider interfaces are defined in `src/types/providers.ts`. Runtime code imports only from this file.
 
 ### LlmProvider
 
@@ -94,8 +113,17 @@ interface LlmProvider {
   readonly name: string;
   readonly capabilities: LlmProviderCapabilities;
 
-  generateStream(context: PlannerContext): AsyncGenerator<StreamChunk>;
-  generateDecisions(context: PlannerContext): Promise<Decision[]>;
+  generateResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): Promise<LlmResponse>;
+
+  generateResponseStream(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): AsyncGenerator<LlmResponseChunk>;
 }
 ```
 
@@ -157,29 +185,14 @@ interface EmbeddingProvider {
 }
 ```
 
-### ProviderRegistry
-
-```typescript
-interface ProviderRegistry {
-  register(provider: LlmProvider): void;
-  get(id: string): LlmProvider | undefined;
-  getDefault(): LlmProvider;
-  setDefault(id: string): void;
-  list(): LlmProvider[];
-  listCapabilities(): Map<string, LlmProviderCapabilities>;
-  getEmbeddingProvider(): EmbeddingProvider;
-}
-```
-
 ---
 
 ## Error Handling
 
 | Error Source | Behavior |
 |---|---|
-| **LLM provider error** | Retry with exponential backoff (max 2 retries). If all retries fail, emit `run.failed` with error details. |
-| **Tool execution error** | Capture error. Append as a tool result observation. Feed back to the planner for recovery. |
-| **Skill execution error** | Capture error. Append as a skill result observation. Feed back to the planner for recovery. |
+| **LLM provider error** | Emit `run.failed` with error details. |
+| **Tool execution error** | Capture error. Append as a tool result observation. Feed back to the LLM for recovery. |
 | **Memory write error** | Log error. Do not interrupt the run. Emit a warning event. |
 | **Compaction error** | Log error. Mark CompactionJob as failed. Do not interrupt the run. |
 | **Runtime exception** | Emit `run.failed`. Persist all conversation state accumulated so far. |

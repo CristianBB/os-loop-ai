@@ -1,4 +1,4 @@
-import type { SkillManifest, SkillStep } from '@/types';
+import type { SkillManifest } from '@/types';
 import type { RepositorySkillArtifacts } from '@/types/marketplace-repository';
 import type { GitHubHttpClient } from './github-http-client';
 import type { GitHubRepoCoordinates } from './github-url-parser';
@@ -14,10 +14,6 @@ interface ManifestFile extends SkillManifest {
   author: string;
 }
 
-interface ExecutionFile {
-  steps: SkillStep[];
-}
-
 function rawUrl(coords: GitHubRepoCoordinates, skillSlug: string, fileName: string): string {
   return `https://raw.githubusercontent.com/${coords.owner}/${coords.repo}/${coords.branch}/${coords.skillsDirectory}/${skillSlug}/${fileName}`;
 }
@@ -31,29 +27,42 @@ export async function resolveSkillManifest(
   const data = await deps.httpClient.fetchJson<ManifestFile>(url);
 
   return {
+    schemaVersion: data.schemaVersion ?? '2.0',
     capabilities: data.capabilities,
     requiredBindings: data.requiredBindings,
     permissions: data.permissions,
     inputSchema: data.inputSchema,
     outputSchema: data.outputSchema,
     compatibilityRequirements: data.compatibilityRequirements,
+    oauth: data.oauth ?? [],
+    llmUsage: data.llmUsage ?? [],
+    wasm: data.wasm ?? [],
+    views: data.views ?? [],
+    tools: data.tools ?? [],
+    lifecycleHooks: data.lifecycleHooks ?? [],
+    sandbox: data.sandbox ?? {
+      isolation: 'standard',
+      maxExecutionMs: 30_000,
+      maxMemoryMB: 128,
+      allowedGlobals: [],
+      networkRules: [],
+    },
   };
 }
 
-export async function resolveSkillExecution(
+export async function resolveSkillModuleSource(
   deps: ManifestResolverDeps,
   coords: GitHubRepoCoordinates,
   skillSlug: string,
-): Promise<SkillStep[]> {
-  const url = rawUrl(coords, skillSlug, 'execution.json');
+): Promise<string> {
+  const url = rawUrl(coords, skillSlug, 'module.ts');
   const text = await deps.httpClient.fetchOptionalText(url);
 
   if (text === null) {
-    return [{ type: 'return', value: null } as SkillStep];
+    return '';
   }
 
-  const data = JSON.parse(text) as ExecutionFile;
-  return data.steps;
+  return text;
 }
 
 export async function resolveSkillDocs(
@@ -87,25 +96,38 @@ export async function resolveSkillArtifacts(
   const manifestUrl = rawUrl(coords, skillSlug, 'manifest.json');
   const fullManifest = await deps.httpClient.fetchJson<ManifestFile>(manifestUrl);
 
-  const [steps, docs, configSchema] = await Promise.all([
-    resolveSkillExecution(deps, coords, skillSlug),
+  const [moduleSource, docs, configSchema] = await Promise.all([
+    resolveSkillModuleSource(deps, coords, skillSlug),
     resolveSkillDocs(deps, coords, skillSlug),
     resolveConfigSchema(deps, coords, skillSlug),
   ]);
 
   const manifest: SkillManifest = {
+    schemaVersion: fullManifest.schemaVersion ?? '2.0',
     capabilities: fullManifest.capabilities,
     requiredBindings: fullManifest.requiredBindings,
     permissions: fullManifest.permissions,
     inputSchema: fullManifest.inputSchema,
     outputSchema: fullManifest.outputSchema,
     compatibilityRequirements: fullManifest.compatibilityRequirements,
+    oauth: fullManifest.oauth ?? [],
+    llmUsage: fullManifest.llmUsage ?? [],
+    wasm: fullManifest.wasm ?? [],
+    views: fullManifest.views ?? [],
+    tools: fullManifest.tools ?? [],
+    lifecycleHooks: fullManifest.lifecycleHooks ?? [],
+    sandbox: fullManifest.sandbox ?? {
+      isolation: 'standard',
+      maxExecutionMs: 30_000,
+      maxMemoryMB: 128,
+      allowedGlobals: [],
+      networkRules: [],
+    },
   };
 
   return {
     manifest,
-    steps,
-    executionDefinition: { steps },
+    moduleSource,
     docs,
     configSchema,
     version: fullManifest.version ?? version,

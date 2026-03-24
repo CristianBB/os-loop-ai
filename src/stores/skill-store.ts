@@ -8,6 +8,7 @@ import type {
   InstalledSkillRecord,
   MarketplaceSearchResult,
   MarketplaceInstallPlan,
+  LlmProvider,
   UUIDv7,
   IsoDateString,
 } from '@/types';
@@ -37,7 +38,13 @@ import {
   disableSkill as lifecycleDisableSkill,
   enableSkill as lifecycleEnableSkill,
 } from '@/lib/skills/skill-lifecycle-service';
-import { executeSkill } from '@/lib/skills/skill-execution-service';
+import { executeSkillModule } from '@/lib/skills/skill-module-executor';
+import {
+  createInMemorySkillStorage,
+  createInMemoryOAuthTokenStore,
+  createPendingOAuthFlowInitiator,
+  createInMemoryWasmCache,
+} from '@/lib/skills/runtime-adapters';
 import {
   exportSkill as ieExportSkill,
   importSkill as ieImportSkill,
@@ -72,6 +79,7 @@ export interface SkillStoreDeps {
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   eventBus: RuntimeEventBus;
+  llmProvider: LlmProvider;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -153,6 +161,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     skillRegistry,
     toolRegistry,
     eventBus,
+    llmProvider,
     idGen,
     tsGen,
   } = deps;
@@ -404,16 +413,24 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       try {
         const executionId = idGen();
         const runId = idGen();
-        const result = await executeSkill(
+        const result = await executeSkillModule(
           {
             toolRegistry,
-            skillRegistry,
             eventBus,
+            llmProvider,
             idGen,
             tsGen,
-            policySet: null,
-            maxLoopIterations: 100,
-            maxRecursionDepth: 5,
+            resolveBindingFn: async (bindingName: string) => {
+              throw new Error(
+                `Vault binding "${bindingName}" cannot be resolved in draft execution mode.`,
+              );
+            },
+            storageFns: createInMemorySkillStorage(),
+            oauthTokenStore: createInMemoryOAuthTokenStore(),
+            oauthFlowInitiator: createPendingOAuthFlowInitiator(),
+            wasmModuleCache: createInMemoryWasmCache(),
+            wasmFetchFn: fetch,
+            fetchFn: fetch,
           },
           {
             skillId: draft.id,
@@ -422,9 +439,14 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
             args,
             timeout: 30000,
           },
-          draft.steps,
+          {
+            manifest: draft.manifest,
+            moduleSource: draft.moduleSource,
+            compiledModule: null,
+            skillName: draft.name,
+          },
         );
-        set({ executionResult: result, executionLoading: false, error: null });
+        set({ executionResult: result as SkillExecutionResult, executionLoading: false, error: null });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ executionLoading: false, error: msg });

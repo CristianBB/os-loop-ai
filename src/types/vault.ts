@@ -28,3 +28,18 @@ export interface BindingValidationResult {
   valid: boolean;
   errors: string[];
 }
+
+/**
+ * Encrypted OAuth token stored in IndexedDB.
+ * The payload (access token, refresh token, expiry) is encrypted at rest
+ * using the vault's AES-GCM key, keyed by `${skillId}:${providerId}`.
+ */
+export interface OAuthTokenRecord {
+  readonly id: string;
+  skillId: UUIDv7;
+  providerId: string;
+  encryptedPayload: ArrayBuffer;
+  iv: Uint8Array;
+  createdAt: IsoDateString;
+  updatedAt: IsoDateString;
+}

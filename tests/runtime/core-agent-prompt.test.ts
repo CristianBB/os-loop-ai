@@ -85,11 +85,10 @@ describe('buildCoreAgentPrompt', () => {
     expect(prompt).toMatch(/memory/i);
   });
 
-  it('lists action types the agent can take in the operating model', () => {
+  it('declares tool calls and natural language as the two output modes', () => {
     const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
-    expect(prompt).toMatch(/respond.*tool|tool.*respond/i);
-    expect(prompt).toMatch(/skill/i);
-    expect(prompt).toMatch(/approval/i);
+    expect(prompt).toMatch(/tool calls.*natural language/i);
+    expect(prompt).toMatch(/no third mode|there is no third mode/i);
   });
 
   it('instructs careful memory use without pretending perfect recall', () => {
@@ -277,6 +276,60 @@ describe('buildCoreAgentPrompt', () => {
   it('references policy_set for governance rules', () => {
     const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
     expect(prompt).toMatch(/policy_set/);
+  });
+
+  // ─── Operational Rules (Tool-First Enforcement) ───
+
+  it('enforces tool-first operational rule', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('TOOL-FIRST');
+    expect(prompt).toMatch(/if a tool exists.*call it/i);
+    expect(prompt).toMatch(/never describe.*instead of executing/i);
+  });
+
+  it('prohibits JSON decisions and action arrays', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('NO SIMULATION');
+    expect(prompt).toMatch(/never produce.*JSON decision/i);
+    expect(prompt).toMatch(/action arrays/i);
+  });
+
+  it('requires multi-action execution before final response', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('MULTI-ACTION');
+    expect(prompt).toMatch(/all required tool calls.*sequence/i);
+  });
+
+  it('instructs approval-gated tools to be attempted through governed path', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('APPROVAL GATE');
+    expect(prompt).toMatch(/still issue the tool call/i);
+    expect(prompt).toMatch(/do not skip a tool call.*approval/i);
+  });
+
+  it('requires natural language only after tool actions', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('FINAL RESPONSE');
+    expect(prompt).toMatch(/after all required tool actions/i);
+  });
+
+  it('positions operational rules before subsystems section', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    const rulesIdx = prompt.indexOf('## Operational Rules');
+    const subsystemsIdx = prompt.indexOf('## Subsystems');
+    expect(rulesIdx).toBeGreaterThan(-1);
+    expect(rulesIdx).toBeLessThan(subsystemsIdx);
+  });
+
+  it('instructs agent to always attempt tool calls even when approval may be required', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/always attempt the tool call/i);
+    expect(prompt).toMatch(/runtime handles approval gating/i);
+  });
+
+  it('marks self-modification tool calls as must-execute not must-describe', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/must be EXECUTED.*not described/i);
   });
 
   // ─── Communication Style ───

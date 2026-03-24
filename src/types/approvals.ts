@@ -12,7 +12,7 @@ export interface ApprovalRequest {
   reason: string;
   options: string[];
   status: ApprovalStatus;
-  gatedDecision: Record<string, unknown> | null;
+  gatedAction: Record<string, unknown> | null;
   requestedAt: IsoDateString;
 }
 

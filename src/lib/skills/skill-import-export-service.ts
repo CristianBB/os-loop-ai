@@ -40,7 +40,7 @@ export async function exportSkill(
     name: pkg.name,
     description: pkg.description,
     version: pkg.version,
-    steps: pkg.steps,
+    moduleSource: pkg.moduleSource,
     manifest: pkg.manifest,
   });
 
@@ -48,17 +48,17 @@ export async function exportSkill(
     exportedAt: deps.tsGen(),
     exportedBy: pkg.author,
     checksum: computeChecksum(contentForChecksum),
-    formatVersion: '1.0',
+    formatVersion: '2.0',
   };
 
   return {
-    formatVersion: '1.0',
+    formatVersion: '2.0',
     name: pkg.name,
     description: pkg.description,
     version: pkg.version,
     author: pkg.author,
     manifest: pkg.manifest,
-    steps: pkg.steps,
+    moduleSource: pkg.moduleSource,
     configSchema: pkg.configSchema,
     runtimeDependencies: pkg.runtimeDependencies,
     requiredTools: pkg.requiredTools,
@@ -71,7 +71,7 @@ export async function importSkill(
   deps: SkillImportExportDeps,
   exportPkg: SkillExportPackage,
 ): Promise<SkillDraft> {
-  if (exportPkg.formatVersion !== '1.0') {
+  if (exportPkg.formatVersion !== '2.0') {
     throw new Error(`Unsupported format version: ${exportPkg.formatVersion}`);
   }
 
@@ -84,7 +84,7 @@ export async function importSkill(
     sourceType: 'local',
     author: exportPkg.author,
     authorship: { origin: 'user' },
-    steps: exportPkg.steps,
+    moduleSource: exportPkg.moduleSource,
     manifest: exportPkg.manifest,
     configSchema: exportPkg.configSchema,
     runtimeDependencies: exportPkg.runtimeDependencies,
@@ -115,7 +115,7 @@ export function deserializeExportPackage(json: string): SkillExportPackage {
     !parsed ||
     typeof parsed !== 'object' ||
     !('formatVersion' in parsed) ||
-    (parsed as Record<string, unknown>).formatVersion !== '1.0'
+    (parsed as Record<string, unknown>).formatVersion !== '2.0'
   ) {
     throw new Error('Invalid or missing format version');
   }

@@ -151,7 +151,7 @@ export async function seedCompleteRun(deps: SeedDeps, sessionId = DEFAULT_SESSIO
     { type: 'skill.started', ts: '2025-01-15T10:30:20.000Z', payload: { skillId: 'summarize', skillName: 'Summarize' } },
     { type: 'skill.completed', ts: '2025-01-15T10:30:30.000Z', payload: { skillId: 'summarize', result: { ok: true }, duration: 100 } },
     { type: 'assistant.message.started', ts: '2025-01-15T10:30:35.000Z', payload: { messageId: 'msg-1' } },
-    { type: 'run.completed', ts: '2025-01-15T10:31:00.000Z', payload: { summary: 'Done', decisionsExecuted: 3, duration: 60000 } },
+    { type: 'run.completed', ts: '2025-01-15T10:31:00.000Z', payload: { summary: 'Done', toolCallsExecuted: 3, duration: 60000 } },
   ];
 
   for (const evt of events) {

@@ -75,7 +75,7 @@ export async function resumeRun(
   } else if (request.status === 'approved') {
     // Mark run as completed for now
     // In a full implementation, this would re-enter the runtime loop
-    // with the gated decision via executeRun(deps, ..., initialDecisions)
+    // with the gated tool call via executeRun(deps, ...)
     const updated: AgentRun = {
       ...run,
       status: 'completed',

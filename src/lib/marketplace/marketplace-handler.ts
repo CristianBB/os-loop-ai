@@ -122,8 +122,8 @@ export function createMarketplaceHandler(deps: MarketplaceHandlerDeps): {
         author: ref.publisher.name,
         capabilities: ref.tags,
         compatibility: {
-          status: ref.compatibility.status,
-          warnings: ref.compatibility.warnings,
+          status: ref.compatibility?.status ?? 'unknown',
+          warnings: ref.compatibility?.warnings ?? [],
         },
         trust: {
           isOfficial: ref.trust.isOfficial,

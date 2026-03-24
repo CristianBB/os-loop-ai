@@ -74,6 +74,13 @@ export type {
   SkillInstallCompletedPayload,
   SkillGenerateStartedPayload,
   SkillGenerateCompletedPayload,
+  SkillSandboxStartedPayload,
+  SkillSandboxFailedPayload,
+  SkillLlmCalledPayload,
+  SkillOAuthInitiatedPayload,
+  SkillOAuthRefreshedPayload,
+  SkillOAuthRefreshFailedPayload,
+  SkillToolRegisteredPayload,
   RunPausedPayload,
   RunResumedPayload,
   ApprovalCreatedPayload,
@@ -111,6 +118,13 @@ export type {
   SkillInstallCompletedEvent,
   SkillGenerateStartedEvent,
   SkillGenerateCompletedEvent,
+  SkillSandboxStartedEvent,
+  SkillSandboxFailedEvent,
+  SkillLlmCalledEvent,
+  SkillOAuthInitiatedEvent,
+  SkillOAuthRefreshedEvent,
+  SkillOAuthRefreshFailedEvent,
+  SkillToolRegisteredEvent,
   RunPausedEvent,
   RunResumedEvent,
   ApprovalCreatedEvent,
@@ -138,22 +152,55 @@ export type {
   ToolExecutionResult,
 } from './tool';
 
+// Skill manifest
+export type {
+  BrowserPermissionKind,
+  SkillPermissionKind,
+  SkillPermission,
+  HttpMethod,
+  SkillNetworkRule,
+  OAuthGrantType,
+  SkillOAuthDefinition,
+  LlmUsageKind,
+  SkillLlmUsageDeclaration,
+  WasmSourceKind,
+  SkillWasmDefinition,
+  SkillViewKind,
+  SkillViewDeclaration,
+  SandboxIsolation,
+  SkillSandboxRequirements,
+  SkillLifecycleHook,
+  SkillToolDeclaration,
+  SkillRequiredBinding,
+  SkillManifest,
+} from './skill-manifest';
+
+// Skill module
+export type {
+  SkillLlmRequest,
+  SkillLlmResponse,
+  SkillHostLlm,
+  SkillHostVault,
+  SkillHostNetwork,
+  SkillHostStorage,
+  SkillHostEvents,
+  SkillHostTools,
+  SkillOAuthTokenResult,
+  OAuthAuthStatus,
+  SkillHostOAuth,
+  SkillWasmInstance,
+  SkillHostWasm,
+  SkillHostLog,
+  SkillHostCapabilities,
+  SkillModuleExports,
+  SkillModuleExecutionResult,
+} from './skill-module';
+
 // Skills
 export type {
   SkillSourceType,
   SkillLifecycleState,
-  RequiredBinding,
-  SkillPermission,
-  SkillManifest,
   TrustMetadata,
-  ToolCallStep,
-  LlmCallStep,
-  ConditionStep,
-  LoopStep,
-  InvokeSkillStep,
-  ReturnStep,
-  SkillStep,
-  SkillStepType,
   SkillAuthorshipMeta,
   ForkOriginMetadata,
   SkillPackage,
@@ -166,7 +213,6 @@ export type {
   SkillDistributionMeta,
   SkillExportPackage,
   SkillExecutionContext,
-  SkillStepResult,
   SkillExecutionResult,
 } from './skill';
 
@@ -281,6 +327,7 @@ export type {
   SecretRecord,
   CredentialBinding,
   BindingValidationResult,
+  OAuthTokenRecord,
 } from './vault';
 
 // Approvals

@@ -4,7 +4,7 @@ import {
   createStubGitHubHttpClient,
   MOCK_INDEX_JSON,
   MOCK_MANIFEST_JSON,
-  MOCK_EXECUTION_JSON,
+  MOCK_MODULE_SOURCE,
   MOCK_DOCS_MD,
   MOCK_CONFIG_SCHEMA_JSON,
   MOCK_REPO_API_RESPONSE,
@@ -17,7 +17,7 @@ function fullAdapter() {
   const responses = new Map<string, string | object>();
   responses.set(`${baseRaw}/index.json`, MOCK_INDEX_JSON);
   responses.set(`${baseRaw}/summarize-text/manifest.json`, MOCK_MANIFEST_JSON);
-  responses.set(`${baseRaw}/summarize-text/execution.json`, MOCK_EXECUTION_JSON);
+  responses.set(`${baseRaw}/summarize-text/module.ts`, MOCK_MODULE_SOURCE);
   responses.set(`${baseRaw}/summarize-text/docs.md`, MOCK_DOCS_MD);
   responses.set(`${baseRaw}/summarize-text/config-schema.json`, MOCK_CONFIG_SCHEMA_JSON);
   responses.set('https://api.github.com/repos/os-loop-ai/marketplace', MOCK_REPO_API_RESPONSE);
@@ -49,12 +49,12 @@ describe('MarketplaceGitSourceAdapter', () => {
   });
 
   describe('getSkillExecution', () => {
-    it('returns execution steps', async () => {
+    it('returns module source', async () => {
       const adapter = fullAdapter();
-      const steps = await adapter.getSkillExecution(repoUrl, 'summarize-text');
+      const execution = await adapter.getSkillExecution(repoUrl, 'summarize-text');
 
-      expect(steps).toHaveLength(2);
-      expect(steps[0].type).toBe('llm_call');
+      expect(execution).toBeDefined();
+      expect(typeof execution).toBe('string');
     });
   });
 
@@ -83,10 +83,9 @@ describe('MarketplaceGitSourceAdapter', () => {
       expect(artifacts.name).toBe('summarize-text');
       expect(artifacts.version).toBe('1.2.0');
       expect(artifacts.manifest.capabilities).toEqual(['text-summarization']);
-      expect(artifacts.steps).toHaveLength(2);
+      expect(artifacts.moduleSource).toBeDefined();
       expect(artifacts.docs).toContain('Summarize Text');
       expect(artifacts.configSchema).toBeDefined();
-      expect(artifacts.executionDefinition).toBeDefined();
     });
   });
 

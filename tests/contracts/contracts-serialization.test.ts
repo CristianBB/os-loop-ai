@@ -23,7 +23,6 @@ import type {
   ToolExecutionResult,
   SkillPackage,
   SkillDraft,
-  SkillExecutionDefinition,
   SkillValidationResult,
   MemoryEntry,
   MemorySourceRef,
@@ -363,14 +362,23 @@ describe('Skill contract serialization', () => {
       author: 'user',
       authorship: { origin: 'user' },
       manifest: {
+        schemaVersion: '2.0',
         capabilities: ['summarize'],
         requiredBindings: [],
         permissions: [],
         inputSchema: {},
         outputSchema: {},
         compatibilityRequirements: [],
+        oauth: [],
+        llmUsage: [],
+        wasm: [],
+        views: [],
+        tools: [],
+        lifecycleHooks: [],
+        sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
       },
-      steps: [{ type: 'llm_call', prompt: 'Summarize: {{input}}', model: null, temperature: null }],
+      moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+      compiledModule: null,
       config: null,
       configSchema: null,
       runtimeDependencies: [],
@@ -381,7 +389,7 @@ describe('Skill contract serialization', () => {
       createdAt: ts,
       updatedAt: ts,
     };
-    expect(roundTrip(pkg).steps[0].type).toBe('llm_call');
+    expect(roundTrip(pkg).moduleSource).toContain('execute');
   });
 
   it('SkillDraft round-trips', () => {
@@ -393,7 +401,7 @@ describe('Skill contract serialization', () => {
       sourceType: 'local',
       author: 'user',
       authorship: { origin: 'user' },
-      steps: [{ type: 'return', value: 'done' }],
+      moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       manifest: { capabilities: ['test'] },
       configSchema: null,
       runtimeDependencies: [],
@@ -403,7 +411,7 @@ describe('Skill contract serialization', () => {
       createdAt: ts,
       updatedAt: ts,
     };
-    expect(roundTrip(draft).steps[0].type).toBe('return');
+    expect(roundTrip(draft).moduleSource).toContain('execute');
   });
 
   it('SkillValidationResult round-trips', () => {
@@ -502,7 +510,7 @@ describe('Marketplace contract serialization', () => {
         trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 100, lastCommitAt: null },
         compatibility: { status: 'compatible', warnings: [] },
         manifestResolved: true,
-        declarativeArtifactResolved: false,
+        moduleSourceResolved: false,
       }],
       totalCount: 1,
       page: 1,
@@ -530,7 +538,7 @@ describe('Marketplace contract serialization', () => {
       trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 500, lastCommitAt: null },
       compatibility: { status: 'compatible', warnings: [] },
       manifestResolved: true,
-      declarativeArtifactResolved: false,
+      moduleSourceResolved: false,
     };
 
     const plan: MarketplaceInstallPlan = {
@@ -647,7 +655,7 @@ describe('Vault contract serialization', () => {
 
 describe('Approval contract serialization', () => {
   it('ApprovalRequest round-trips', () => {
-    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'pending', gatedDecision: null, requestedAt: ts };
+    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'pending', gatedAction: null, requestedAt: ts };
     expect(roundTrip(req).options).toEqual(['approve', 'deny']);
   });
 

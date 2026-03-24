@@ -29,7 +29,7 @@
 | `sourceRepositoryUrl` | `string \| null` | URL of the repository source from which this skill was installed. `sourceRepositoryId` is tracked on `InstalledSkillRecord`, not here. |
 | `author` | `string` | Author name or identifier. |
 | `manifest` | `SkillManifest` | Capabilities, required bindings, permissions, input/output schema. |
-| `steps` | `SkillStep[]` | Declarative execution steps (see execution definition below). |
+| `moduleSource` | `string` | TypeScript runtime module source (compiled to JS and executed in browser sandbox). |
 | `config` | `Record<string, unknown> \| null` | User-configured settings for the skill. |
 | `trustMetadata` | `TrustMetadata \| null` | Repository-derived trust information. Null for local/generated/private skills. |
 | `installedAt` | `string \| null` (ISO 8601) | When the skill was installed. Null for builtin skills. |
@@ -136,18 +136,46 @@ If any check fails, the skill moves to `validation_failed` with a detailed error
 3. Once all required bindings are configured, skill transitions to `configured`.
 4. The skill's summary (name + description + capabilities) is included in the planner context.
 
-### Local Execution
+### Runtime Module Execution
 
-- Skill code runs in a **sandboxed execution context** within the browser.
-- The skill has access only to its declared permissions and bound secrets.
-- Secrets are resolved at execution time from the vault (vault must be unlocked).
-- Execution is time-limited (configurable timeout, default 30 seconds).
-- Results are returned to the runtime loop as observations.
+Skills are TypeScript modules compiled to JavaScript via sucrase at install/validation time and executed in a browser sandbox (`new Function()` with controlled globals). The module exports an `execute(args, host)` function that receives:
+
+- `args` — validated input conforming to `inputSchema`
+- `host` — governed `SkillHostCapabilities` providing scoped access to platform services
+
+#### Governed Host Capabilities
+
+The `host` object exposes only what the skill's manifest declares:
+
+| Capability | Interface | Purpose |
+|---|---|---|
+| `oauth` | `SkillHostOAuth` | OAuth 2.0 authorization, token retrieval with auto-refresh, refresh, auth status query |
+| `vault` | `SkillHostVault` | Scoped secret retrieval from encrypted vault |
+| `network` | `SkillHostNetwork` | HTTP requests restricted to declared URL patterns |
+| `llm` | `SkillHostLLM` | In-skill LLM calls (model routing, token budget) |
+| `storage` | `SkillHostStorage` | Skill-scoped key-value persistence |
+| `events` | `SkillHostEvents` | Emit observable events to the runtime event bus |
+| `tools` | `SkillHostTools` | Invoke other registered tools (model-facing primitive) |
+| `wasm` | `SkillHostWASM` | Load and execute WASM modules (source-first model) |
+| `log` | `SkillHostLog` | Structured logging |
+
+Each capability is instantiated per-execution with the skill's ID and manifest, ensuring isolation. Secrets are resolved at execution time (vault must be unlocked). Execution is time-limited (configurable timeout, default 30 seconds). Results are returned to the runtime loop as observations.
+
+#### OAuth Token Lifecycle
+
+OAuth tokens are encrypted at rest using the vault's AES-GCM key (PBKDF2-derived) and stored in IndexedDB (`oauthTokens` table). Tokens survive page reload. The lifecycle:
+
+1. `host.oauth.authorize(providerId)` — triggers browser OAuth popup, stores encrypted token
+2. `host.oauth.getToken(providerId)` — returns access token; auto-refreshes if expired and refresh token exists
+3. `host.oauth.refresh(providerId)` — explicit refresh via `grant_type=refresh_token` POST to `tokenUrl`
+4. `host.oauth.authStatus(providerId)` — returns `'valid'`, `'expired_refreshable'`, `'expired'`, or `'none'`
+
+Provider IDs are validated against the skill's manifest `oauthProviders` definition. Refresh token rotation is supported (preserves old refresh token when provider doesn't rotate).
 
 ### Import / Export
 
-- **Export format**: JSON package containing manifest, steps, and metadata. Never includes secrets, bindings, or user configuration.
-- **Repository artifact export**: Produces a folder-compatible structure (manifest.json + execution.json + docs.md) for contributing skills to a repository.
+- **Export format**: JSON package containing manifest, module source, and metadata. Never includes secrets, bindings, or user configuration.
+- **Repository artifact export**: Produces a folder-compatible structure (manifest.json + module.ts + docs.md) for contributing skills to a repository.
 - **Import**: User provides a JSON package. Skill enters `draft` state for validation.
 - **Private skills**: Skills with `sourceType: 'private'` are excluded from export.
 
@@ -208,13 +236,13 @@ Each skill in a marketplace repository lives in its own folder with declarative 
 ```
 skill-name/
   manifest.json         — name, description, version, author, capabilities, permissions, bindings, schemas, compatibilityRequirements
-  execution.json        — SkillStep[] declarative execution definition
+  module.ts             — TypeScript runtime module (compiled to JS in browser sandbox)
   docs.md               — documentation
   config-schema.json    — optional JSON Schema for configuration
   assets/               — optional static assets
 ```
 
-**No `package.json`. Skills are not npm packages.** They are declarative browser-executed artifacts.
+**No `package.json`. Skills are not npm packages.** They are source-first browser-executed artifacts. The `module.ts` file is compiled at install time using sucrase (TS→JS) and runs in a sandboxed `new Function()` context with governed host capabilities.
 
 ### Repository Provenance
 
@@ -252,9 +280,9 @@ All marketplace communication goes through a `MarketplaceRepositoryAdapter` inte
 
 - `listSkills(repoUrl)` — list all skill folders in a repository
 - `getSkillManifest(repoUrl, skillSlug)` — read manifest.json from a skill folder
-- `getSkillExecution(repoUrl, skillSlug)` — read execution.json
+- `getSkillExecution(repoUrl, skillSlug)` — read module.ts source
 - `getSkillDocs(repoUrl, skillSlug)` — read docs.md
-- `fetchSkillArtifacts(repoUrl, skillSlug, version)` — download all artifacts for installation (including `executionDefinition`)
+- `fetchSkillArtifacts(repoUrl, skillSlug, version)` — download all artifacts for installation (manifest, module source, docs, config schema)
 - `getRepositoryMetadata(repoUrl)` — fetch repository metadata (stars, last commit)
 
 When no concrete adapter is configured, the system gracefully degrades: search returns empty results, and the resolution policy falls through to local skill generation.
@@ -300,7 +328,7 @@ When no concrete adapter is configured, the system gracefully degrades: search r
 2. For each skill with a `sourceRepositoryUrl`, fetch the latest version from the repository.
 3. If a newer version exists: set state to `update_available`.
 4. User approves the update.
-5. Download new version, validate, replace steps and manifest (preserving user configuration and bindings).
+5. Download new version, validate, replace module source and manifest (preserving user configuration and bindings).
 
 ### Fork to Local
 
@@ -308,7 +336,7 @@ See "Forked Marketplace Skills" above.
 
 ### Export as Repository Artifact
 
-- Local skills can be exported as repository-compatible artifact structures (manifest.json + execution.json + docs.md).
+- Local skills can be exported as repository-compatible artifact structures (manifest.json + module.ts + docs.md).
 - This format can be directly contributed to a marketplace repository.
 - Private skills cannot be exported.
 
@@ -332,7 +360,7 @@ This order is **mandatory** and **not configurable**. It enforces reuse over gen
 |---|---|---|
 | `MarketplaceRepositoryAdapter` | `src/lib/marketplace/marketplace-repository-adapter.ts` | Interface for repository-based marketplace operations |
 | `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
-| `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime DecisionHandler integration |
+| `MarketplaceHandler` | `src/lib/marketplace/marketplace-handler.ts` | Runtime tool handler integration |
 | `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
 
 

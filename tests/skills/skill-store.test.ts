@@ -49,7 +49,7 @@ describe('skill-store', () => {
       const draft = await store.getState().createDraft({
         name: 'new-skill',
         description: 'A new skill',
-        steps: [{ type: 'return', value: 'done' }],
+        moduleSource: 'export async function execute(args, host) { return "done"; }',
         authorship: { origin: 'user' },
         author: 'test-user',
       });
@@ -139,9 +139,9 @@ describe('skill-store', () => {
   });
 
   describe('executeDraft', () => {
-    it('sets executionResult with stepResults', async () => {
+    it('sets executionResult with completed status', async () => {
       const draft = makeSkillDraft({
-        steps: [{ type: 'return', value: 'hello' }],
+        moduleSource: 'exports.execute = async function(ctx) { return "hello"; };',
       });
       await deps.draftRepo.put(draft);
       await store.getState().loadDrafts();
@@ -151,8 +151,8 @@ describe('skill-store', () => {
       const result = store.getState().executionResult;
       expect(result).not.toBeNull();
       expect(result!.status).toBe('completed');
-      expect(result!.stepResults).toHaveLength(1);
-      expect(result!.stepResults[0].stepType).toBe('return');
+      expect(result!.llmCallCount).toBe(0);
+      expect(result!.toolCallCount).toBe(0);
       expect(result!.result).toBe('hello');
     });
   });
@@ -220,7 +220,7 @@ describe('skill-store', () => {
 
       expect(typeof json).toBe('string');
       const parsed = JSON.parse(json);
-      expect(parsed.formatVersion).toBe('1.0');
+      expect(parsed.formatVersion).toBe('2.0');
       expect(parsed.name).toBe(pkg.name);
     });
   });

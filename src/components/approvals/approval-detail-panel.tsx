@@ -47,11 +47,11 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
           <p className="text-sm">{new Date(request.requestedAt).toLocaleString()}</p>
         </div>
 
-        {request.gatedDecision && (
+        {request.gatedAction && (
           <div>
-            <span className="text-xs text-muted-foreground">Gated Decision</span>
+            <span className="text-xs text-muted-foreground">Gated Action</span>
             <pre className="text-xs bg-muted p-2 rounded mt-1 overflow-auto max-h-40">
-              {JSON.stringify(request.gatedDecision, null, 2)}
+              {JSON.stringify(request.gatedAction, null, 2)}
             </pre>
           </div>
         )}

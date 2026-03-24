@@ -9,7 +9,7 @@ export type { IndexResolverDeps } from './marketplace-repository-index-resolver'
 
 export {
   resolveSkillManifest,
-  resolveSkillExecution,
+  resolveSkillModuleSource,
   resolveSkillDocs,
   resolveSkillArtifacts,
 } from './marketplace-skill-manifest-resolver';

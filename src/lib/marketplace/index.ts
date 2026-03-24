@@ -16,8 +16,8 @@ export {
   checkForRepositoryUpdates,
 } from './marketplace-service';
 
-export type { MarketplaceHandlerDeps } from './marketplace-decision-handler';
-export { createMarketplaceHandler } from './marketplace-decision-handler';
+export type { MarketplaceHandlerDeps } from './marketplace-handler';
+export { createMarketplaceHandler } from './marketplace-handler';
 
 export { createNoopRepositoryAdapter } from './noop-repository-adapter';
 
@@ -31,7 +31,7 @@ export {
   parseGitHubRepoUrl,
   resolveRepositoryIndex,
   resolveSkillManifest,
-  resolveSkillExecution,
+  resolveSkillModuleSource,
   resolveSkillDocs,
   resolveSkillArtifacts,
 } from './github';

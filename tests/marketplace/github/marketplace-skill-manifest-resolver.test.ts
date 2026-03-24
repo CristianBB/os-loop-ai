@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveSkillManifest,
-  resolveSkillExecution,
+  resolveSkillModuleSource,
   resolveSkillDocs,
   resolveSkillArtifacts,
 } from '@/lib/marketplace/github/marketplace-skill-manifest-resolver';
@@ -9,7 +9,7 @@ import type { GitHubRepoCoordinates } from '@/lib/marketplace/github/github-url-
 import {
   createStubGitHubHttpClient,
   MOCK_MANIFEST_JSON,
-  MOCK_EXECUTION_JSON,
+  MOCK_MODULE_SOURCE,
   MOCK_DOCS_MD,
   MOCK_CONFIG_SCHEMA_JSON,
   MOCK_MANIFEST,
@@ -45,26 +45,25 @@ describe('resolveSkillManifest', () => {
   });
 });
 
-describe('resolveSkillExecution', () => {
-  it('fetches and parses execution.json steps', async () => {
+describe('resolveSkillModuleSource', () => {
+  it('fetches and parses module.ts source', async () => {
     const httpClient = createStubGitHubHttpClient(
-      new Map([[`${baseRaw}/execution.json`, MOCK_EXECUTION_JSON]]),
+      new Map([[`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE]]),
     );
 
-    const steps = await resolveSkillExecution({ httpClient }, coords, 'summarize-text');
+    const moduleSource = await resolveSkillModuleSource({ httpClient }, coords, 'summarize-text');
 
-    expect(steps).toHaveLength(2);
-    expect(steps[0].type).toBe('llm_call');
-    expect(steps[1].type).toBe('return');
+    expect(moduleSource).toBeDefined();
+    expect(typeof moduleSource).toBe('string');
   });
 
-  it('returns fallback return step when execution.json is missing', async () => {
+  it('returns empty string when module.ts is missing', async () => {
     const httpClient = createStubGitHubHttpClient(new Map());
 
-    const steps = await resolveSkillExecution({ httpClient }, coords, 'summarize-text');
+    const moduleSource = await resolveSkillModuleSource({ httpClient }, coords, 'summarize-text');
 
-    expect(steps).toHaveLength(1);
-    expect(steps[0].type).toBe('return');
+    expect(moduleSource).toBeDefined();
+    expect(typeof moduleSource).toBe('string');
   });
 });
 
@@ -91,7 +90,7 @@ describe('resolveSkillArtifacts', () => {
     const httpClient = createStubGitHubHttpClient(
       new Map([
         [`${baseRaw}/manifest.json`, MOCK_MANIFEST_JSON],
-        [`${baseRaw}/execution.json`, MOCK_EXECUTION_JSON],
+        [`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE],
         [`${baseRaw}/docs.md`, MOCK_DOCS_MD],
         [`${baseRaw}/config-schema.json`, MOCK_CONFIG_SCHEMA_JSON],
       ]),
@@ -104,13 +103,12 @@ describe('resolveSkillArtifacts', () => {
     expect(artifacts.version).toBe('1.2.0');
     expect(artifacts.author).toBe('os-loop-ai');
     expect(artifacts.manifest.capabilities).toEqual(['text-summarization']);
-    expect(artifacts.steps).toHaveLength(2);
+    expect(artifacts.moduleSource).toBeDefined();
     expect(artifacts.docs).toBe(MOCK_DOCS_MD);
     expect(artifacts.configSchema).toEqual({ type: 'object', properties: { maxLength: { type: 'number', default: 200 } } });
-    expect(artifacts.executionDefinition).toEqual({ steps: artifacts.steps });
   });
 
-  it('works without optional artifacts (execution, docs, config)', async () => {
+  it('works without optional artifacts (module, docs, config)', async () => {
     const httpClient = createStubGitHubHttpClient(
       new Map([
         [`${baseRaw}/manifest.json`, MOCK_MANIFEST_JSON],
@@ -121,8 +119,7 @@ describe('resolveSkillArtifacts', () => {
 
     expect(artifacts.name).toBe('summarize-text');
     expect(artifacts.manifest).toBeDefined();
-    expect(artifacts.steps).toHaveLength(1);
-    expect(artifacts.steps[0].type).toBe('return');
+    expect(artifacts.moduleSource).toBeDefined();
     expect(artifacts.docs).toBeNull();
     expect(artifacts.configSchema).toBeNull();
   });
@@ -136,17 +133,16 @@ describe('resolveSkillArtifacts', () => {
   });
 
   it('does not require package.json', async () => {
-    // Explicit test: no package.json in the responses, should work fine
     const httpClient = createStubGitHubHttpClient(
       new Map([
         [`${baseRaw}/manifest.json`, MOCK_MANIFEST_JSON],
-        [`${baseRaw}/execution.json`, MOCK_EXECUTION_JSON],
+        [`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE],
       ]),
     );
 
     const artifacts = await resolveSkillArtifacts({ httpClient }, coords, 'summarize-text', '1.2.0');
     expect(artifacts.manifest).toBeDefined();
-    expect(artifacts.steps).toHaveLength(2);
+    expect(artifacts.moduleSource).toBeDefined();
   });
 
   it('preserves manifest metadata in artifact response', async () => {

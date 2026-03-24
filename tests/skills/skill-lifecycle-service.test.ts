@@ -80,7 +80,7 @@ describe('SkillLifecycleService', () => {
       const pkg = await activateSkill(deps, draft.id);
       expect(pkg.name).toBe(draft.name);
       expect(pkg.version).toBe(draft.version);
-      expect(pkg.steps).toEqual(draft.steps);
+      expect(pkg.moduleSource).toEqual(draft.moduleSource);
     });
 
     it('sets lifecycleState to ready', async () => {

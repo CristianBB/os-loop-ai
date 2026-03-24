@@ -87,7 +87,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [SOURCE_OF_TRUTH.md](./docs/architecture/SOURCE_OF_TRUTH.md) | Master reference. Product identity, agent documents, locked decisions. |
 | [DECISIONS.md](./docs/architecture/DECISIONS.md) | 16 locked architecture decision records with rationale. |
 | [REPOSITORY_STRUCTURE.md](./docs/architecture/REPOSITORY_STRUCTURE.md) | Canonical directory layout and file naming conventions. |
-| [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, decision types, provider interfaces, planner context. |
+| [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, tool-based execution model, provider interfaces, planner context. |
 | [CONVERSATIONS_AND_MEMORY.md](./docs/architecture/CONVERSATIONS_AND_MEMORY.md) | Conversation entities, compaction rules, memory model, retrieval. |
 | [SKILLS_AND_MARKETPLACE.md](./docs/architecture/SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy. |
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
@@ -168,6 +168,15 @@ Key behaviors:
 
 Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. On each run, the runner resolves the configured LLM provider (OpenAI, Claude, or Gemini) from agent settings and the encrypted vault. If no provider is configured or the vault is locked, it falls back to a local echo provider. Provider resolution happens per-run so that settings and API key changes take effect immediately without restarting the app.
 
+All runtime tool handlers are wired to real service implementations:
+
+- **Skill generation** (`skill_generate_local`): Uses the LLM to generate declarative skill definitions from natural-language descriptions. The generation service (`skill-generation-service.ts`) builds a structured prompt, parses the LLM's JSON output, pre-validates step structure, creates a draft via `skill-authoring-service`, and auto-activates it via `skill-lifecycle-service`. The generated skill appears immediately in the Skills page and SkillRegistry.
+- **Skill update** (`skill_update_local`): Re-generates skill steps via LLM using the current definition plus requested changes, creates a new activated package, and disables the old one.
+- **Skill execution** (`skill_execute`): Runs skill modules through the sandboxed `executeSkillModule` engine with host capabilities, timeout, event emissions, and duration tracking.
+- **Approval requests** (`request_approval`): Persists approval requests to the database and emits `approval.created` events via the existing `approval-workflow-service`.
+- **Conversation compaction** (`conversation_compact`): Runs the full `runCompaction` flow from `compaction-service`, creating checkpoint summaries from older messages.
+- **Duration tracking**: Tool execution and run completion events now report real `performance.now()` durations instead of zero.
+
 ### App Layout
 
 The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps every route with `OnboardingGuard` + a 2-column grid: sidebar (260px) + main content. The sidebar is visible on all pages. The inspector panel is only rendered on the home/chat page.
@@ -238,7 +247,7 @@ os-loop-ai/
 │       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
 │       ├── events.ts         # 29 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
-│       ├── skill.ts          # SkillPackage, SkillStep (6), lifecycle
+│       ├── skill.ts          # SkillPackage, SkillManifest, lifecycle
 │       ├── memory.ts         # MemoryEntry, search, extraction
 │       ├── marketplace.ts    # Marketplace refs, trust, install plans
 │       ├── voice.ts          # Voice session and transcript types
@@ -267,7 +276,7 @@ All shared type definitions live in `src/types/` — this is the **single source
 ### Usage
 
 ```typescript
-import type { ConversationSession, AgentDecision, RuntimeEvent } from '@/types';
+import type { ConversationSession, AgentRun, RuntimeEvent } from '@/types';
 ```
 
 Or import from a specific contract file:
@@ -295,7 +304,7 @@ import type { AgentRun } from '@/types/runtime';
 | Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
 | Events | `events.ts` | 29 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
-| Skills | `skill.ts` | Package, `SkillStep` (6 variants), lifecycle states |
+| Skills | `skill.ts` | Package, SkillManifest, module source, lifecycle states |
 | Memory | `memory.ts` | Entry, search, extraction |
 | Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
@@ -1013,7 +1022,7 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 
 ## Agent Runtime Architecture
 
-The agent runtime is the core execution engine that ties together all subsystems. It runs entirely in the browser and processes user messages through an agentic loop.
+The agent runtime is the core execution engine that ties together all subsystems. It runs entirely in the browser and processes user messages through an agentic loop. The runtime uses **native LLM tool calling exclusively** — there is no decision JSON, action array, or structured plan output mode. The LLM communicates actions only through tool calls and natural language text.
 
 ### Runtime Flow
 
@@ -1310,7 +1319,7 @@ The Approval Center is a dedicated UI at `/approvals` for reviewing and acting o
 
 - **Pending approvals list** — prominent section showing unresolved requests
 - **Resolved approvals** — collapsible section with historical decisions
-- **Detail panel** — click any approval to see full details including the gated decision JSON
+- **Detail panel** — click any approval to see full details including the gated tool call
 - **Action buttons** — Approve, Deny, or Cancel pending requests
 - **Status badges** — color-coded: amber (pending), green (approved), red (denied), gray (cancelled)
 - **Sidebar badge** — shows pending approval count in the navigation sidebar
@@ -1462,7 +1471,7 @@ const result = await executeTool(
 
 ## Local Skill System
 
-Skills are declarative execution definitions — not arbitrary code. They execute locally in the browser without remote infrastructure. A skill is a sequence of typed steps (tool calls, LLM calls, conditions, loops, nested skill invocations, and returns) with a manifest declaring capabilities, permissions, bindings, and schemas.
+Skills are TypeScript modules that execute in a sandboxed browser environment with governed host capabilities. They are not arbitrary code — the sandbox strips DOM/window/document access and enforces manifest-declared permissions for network, storage, OAuth, LLM, WASM, and browser APIs.
 
 ### Skill Model
 
@@ -1473,8 +1482,9 @@ SkillDraft → validate → SkillPackage (ready) → install → configured → 
 ```
 
 Every skill has:
-- **Manifest**: capabilities, required bindings, permissions, input/output JSON Schema, compatibility requirements
-- **Steps**: ordered `SkillStep[]` (6 discriminated variants)
+- **Manifest** (`SkillManifest`, schema 2.0): capabilities, required bindings, permissions, input/output JSON Schema, OAuth providers, LLM usage declarations, WASM modules, sandbox requirements, lifecycle hooks, tool declarations, view declarations
+- **Module source**: TypeScript source (`moduleSource: string`) compiled to JS at execution time
+- **Compiled module**: cached compiled JS (`compiledModule: string | null`)
 - **Authorship**: `{ origin: 'user' | 'agent', agentRunId?: UUIDv7 }`
 - **Configuration schema**: JSON Schema for user settings
 - **Runtime dependencies**: tool IDs and other requirements
@@ -1514,9 +1524,9 @@ Validation failures return to `draft` for editing.
 | Input/output schema have `type: "object"` | Manifest | Error |
 | Non-empty scope on network permissions | Permissions | Error |
 | Non-empty name, scope, description on bindings | Bindings | Error |
-| Valid fields per step type (toolId, prompt, expression, etc.) | Steps | Error |
-| Recursive validation of nested steps (condition branches, loop body) | Steps | Error |
-| Referenced tool exists in ToolRegistry | Steps | Warning |
+| Module source is non-empty and exports `execute` function | Module | Error/Warning |
+| OAuth definitions have providerId, authorizationUrl, tokenUrl | OAuth | Error |
+| Referenced tool exists in ToolRegistry | Tools | Warning |
 
 ### Import / Export Flow
 
@@ -1526,20 +1536,26 @@ Validation failures return to `draft` for editing.
 
 ### Execution Model
 
-Skills execute as a sequence of declarative steps via `executeSkill()`:
+Skills execute as TypeScript modules in a sandboxed environment via `executeSkillModule()`:
 
-| Step Type | Behavior |
-|---|---|
-| `tool_call` | Resolves tool from ToolRegistry, executes handler, stores result in `$lastResult` |
-| `llm_call` | Produces a structured marker for LLM provider dispatch |
-| `condition` | Evaluates safe expression against variables, branches to `ifTrue` / `ifFalse` |
-| `loop` | Iterates over array variable with `maxIterations` guard |
-| `invoke_skill` | Resolves from SkillRegistry, executes recursively with depth guard |
-| `return` | Halts execution and returns value |
+1. **Compile**: TypeScript source is compiled to JavaScript (type annotations stripped, imports removed, exports converted to CommonJS)
+2. **Sandbox**: Module runs in `new Function()` with controlled globals — dangerous globals (window, document, XMLHttpRequest, process, require) are stripped; only safe globals (Promise, Math, JSON, crypto, URL, etc.) are available
+3. **Host capabilities**: Module receives a `host` object providing governed access to:
 
-Expression evaluation is safe (no `eval`, no `Function`): supports property paths (`data.status`), equality (`status == 'ok'`), truthiness, and negation (`!error`).
+| Capability | Interface | Governance |
+|---|---|---|
+| `host.llm` | `complete(purposeId, prompt, options)` | Purpose must be declared in `manifest.llmUsage`; token counting and audit events |
+| `host.vault` | `resolveBinding(name)` | Binding must be declared in `manifest.requiredBindings` |
+| `host.network` | `fetch(url, options)` | URL + method must match `manifest.sandbox.networkRules` |
+| `host.storage` | `get/set/delete/list` | Keys scoped to `skill:{skillId}:` prefix |
+| `host.oauth` | `authorize(providerId)`, `getToken(providerId)` | Provider must be declared in `manifest.oauth` |
+| `host.wasm` | `instantiate(moduleId)` | Module must be declared in `manifest.wasm` |
+| `host.tools` | `registerTool/callTool` | Namespaced as `skill:{name}:{toolName}` |
+| `host.events` | `emitProgress/emitCustom` | Structured event emission |
+| `host.log` | `info/warn/error` | Structured logging |
 
-Guards: `maxLoopIterations` (default 1000), `maxRecursionDepth` (default 5), `timeout` (per execution).
+4. **Timeout**: Execution is race'd against a configurable timeout
+5. **Dispose**: Sandbox is cleaned up after execution
 
 ### Services
 
@@ -1548,10 +1564,13 @@ Guards: `maxLoopIterations` (default 1000), `maxRecursionDepth` (default 5), `ti
 | `SkillValidationService` | `src/lib/skills/skill-validation-service.ts` | Validate drafts against all rules |
 | `SkillAuthoringService` | `src/lib/skills/skill-authoring-service.ts` | Create, edit, version, mark authorship, delete drafts |
 | `SkillRegistry` | `src/lib/skills/skill-registry.ts` | Register/resolve active skills by ID, name, capability |
-| `SkillExecutionService` | `src/lib/skills/skill-execution-service.ts` | Execute skill steps locally with event emission |
+| `SkillModuleExecutor` | `src/lib/skills/skill-module-executor.ts` | Execute skill modules in sandbox with host capabilities |
 | `SkillLifecycleService` | `src/lib/skills/skill-lifecycle-service.ts` | Activate, disable, enable skills |
 | `SkillImportExportService` | `src/lib/skills/skill-import-export-service.ts` | Export/import JSON packages |
 | `SkillCompatibilityService` | `src/lib/skills/skill-compatibility-service.ts` | Check environment compatibility |
+| `SkillGenerationService` | `src/lib/skills/skill-generation-service.ts` | LLM-driven skill generation from natural language |
+| `SkillUpdateService` | `src/lib/skills/skill-update-service.ts` | LLM-driven skill updates with manifest preservation |
+| `RuntimeAdapters` | `src/lib/skills/runtime-adapters.ts` | In-memory storage, OAuth token store, WASM cache for runtime |
 
 ---
 
@@ -1574,14 +1593,14 @@ Each skill in a marketplace repository lives in its own folder:
 
 ```
 skill-name/
-  manifest.json         — name, description, version, author, capabilities, permissions, bindings, schemas
-  execution.json        — SkillStep[] declarative execution definition
+  manifest.json         — SkillManifest (schema 2.0): capabilities, permissions, bindings, OAuth, LLM usage, WASM, sandbox, tools, views
+  module.ts             — TypeScript module source with execute(args, host) entry point
   docs.md               — documentation
   config-schema.json    — optional JSON Schema for configuration
   assets/               — optional static assets
 ```
 
-**No `package.json`. Skills are declarative browser-executed artifacts, not npm packages.**
+**No `package.json`. Skills are source-first browser-executed TypeScript modules, not npm packages.**
 
 ### Reuse-Before-Generate Policy
 
@@ -1624,7 +1643,7 @@ All marketplace communication goes through a `MarketplaceRepositoryAdapter` inte
 
 - `listSkills(repoUrl)` — list all skill folders in a repository
 - `getSkillManifest(repoUrl, skillName)` — read manifest.json
-- `getSkillExecution(repoUrl, skillName)` — read execution.json
+- `resolveSkillModuleSource(repoUrl, skillName)` — read module.ts
 - `getSkillDocs(repoUrl, skillName)` — read docs.md
 - `fetchSkillArtifacts(repoUrl, skillName, version)` — download all artifacts for installation
 - `getRepositoryMetadata(repoUrl)` — fetch repository metadata (stars, last commit)
@@ -1641,7 +1660,7 @@ The concrete adapter implementation lives in `src/lib/marketplace/github/` and r
 | `OfficialGitHubMarketplaceAdapter` | `official-github-marketplace-adapter.ts` | Factory for the official `os-loop-ai/marketplace` repository |
 | `CustomGitRepositoryMarketplaceAdapter` | `custom-git-repository-marketplace-adapter.ts` | Factory for third-party GitHub repositories |
 | `MarketplaceRepositoryIndexResolver` | `marketplace-repository-index-resolver.ts` | Discovers skills in a repository (fast path via `index.json`, fallback via GitHub Contents API) |
-| `MarketplaceSkillManifestResolver` | `marketplace-skill-manifest-resolver.ts` | Fetches `manifest.json`, `execution.json`, `docs.md`, `config-schema.json` from skill folders |
+| `MarketplaceSkillManifestResolver` | `marketplace-skill-manifest-resolver.ts` | Fetches `manifest.json`, `module.ts`, `docs.md`, `config-schema.json` from skill folders |
 | `MarketplaceRepositorySearchService` | `marketplace-repository-search-service.ts` | Pure in-memory search across resolved repository indices |
 | `GitHubHttpClient` | `github-http-client.ts` | Abstracted HTTP client — injectable `fetch`, auth token support, timeout, typed errors |
 | `GitHubUrlParser` | `github-url-parser.ts` | Parses GitHub URLs into `{ owner, repo, branch, skillsDirectory }` coordinates |
@@ -1654,7 +1673,7 @@ marketplace-repo/
     index.json              ← optional fast-path skill index
     summarize-text/
       manifest.json         ← required (name, description, version, capabilities, permissions, schemas)
-      execution.json        ← optional declarative execution steps (SkillStep[])
+      module.ts              ← TypeScript runtime module (compiled to JS in sandbox)
       docs.md               ← optional documentation
       config-schema.json    ← optional configuration JSON Schema
       assets/               ← optional static assets
@@ -1669,12 +1688,12 @@ marketplace-repo/
 - Contents API: `https://api.github.com/repos/{owner}/{repo}/contents/skills?ref={branch}`
 - Repo metadata: `https://api.github.com/repos/{owner}/{repo}`
 
-**Declarative artifact model**: Skills are browser-executed declarative artifacts, not npm packages. No `package.json` is required. The `manifest.json` defines capabilities, permissions, and schemas. The `execution.json` defines the `SkillStep[]` execution pipeline.
+**Source-first artifact model**: Skills are browser-executed TypeScript modules, not npm packages. No `package.json` is required. The `manifest.json` defines capabilities, permissions, OAuth, LLM usage, WASM, and schemas. The `module.ts` contains the TypeScript source with an `execute(args, host)` entry point.
 
 **Official vs custom repository handling**: Both use the same underlying `MarketplaceGitSourceAdapter`. The official factory pre-configures defaults for `os-loop-ai/marketplace`. Custom factories accept arbitrary GitHub URLs with optional auth tokens for private repositories.
 
 **Degradation behavior**:
-- Optional artifacts (`execution.json`, `docs.md`, `config-schema.json`) return graceful defaults (fallback step, null) on 404
+- Optional artifacts (`module.ts`, `docs.md`, `config-schema.json`) return graceful defaults (empty module, null) on 404
 - Index resolution falls back from `index.json` to Contents API on 404
 - Repository metadata returns `{ stars: null, lastCommitAt: null }` when the GitHub API is unreachable
 - The existing `searchRepositories()` in `marketplace-service.ts` skips unreachable repositories via try/catch per source
@@ -1771,7 +1790,7 @@ Marketplace operations are registered as tool handlers in the `ToolRegistry`. Th
 | `MarketplaceSkillManifestResolver` | `src/lib/marketplace/github/marketplace-skill-manifest-resolver.ts` | Artifact resolution from skill folders |
 | `MarketplaceRepositorySearchService` | `src/lib/marketplace/github/marketplace-repository-search-service.ts` | In-memory search across resolved indices |
 | `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
-| `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime tool handler integration |
+| `MarketplaceHandler` | `src/lib/marketplace/marketplace-handler.ts` | Runtime tool handler integration |
 | `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
 
 

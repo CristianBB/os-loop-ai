@@ -43,7 +43,7 @@ describe('ExecutionPanel', () => {
   });
 
   it('after execution shows overall status', async () => {
-    const draft = makeSkillDraft({ steps: [{ type: 'return', value: 'hello' }] });
+    const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
     await deps.draftRepo.put(draft);
     await store.getState().loadDrafts();
     store.getState().selectDraft(draft.id);
@@ -57,8 +57,8 @@ describe('ExecutionPanel', () => {
     });
   });
 
-  it('shows per-step results', async () => {
-    const draft = makeSkillDraft({ steps: [{ type: 'return', value: 'hello' }] });
+  it('shows execution results', async () => {
+    const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
     await deps.draftRepo.put(draft);
     await store.getState().loadDrafts();
     store.getState().selectDraft(draft.id);
@@ -68,7 +68,7 @@ describe('ExecutionPanel', () => {
     await user.click(screen.getByRole('button', { name: /test run/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/return/i)).toBeInTheDocument();
+      expect(screen.getByText(/completed/i)).toBeInTheDocument();
     });
   });
 });

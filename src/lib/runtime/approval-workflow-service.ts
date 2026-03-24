@@ -39,7 +39,7 @@ export async function createApprovalRequest(
     reason,
     options,
     status: 'pending',
-    gatedDecision: gatedData,
+    gatedAction: gatedData,
     requestedAt: tsGen(),
   };
 

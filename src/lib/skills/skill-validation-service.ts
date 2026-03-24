@@ -1,6 +1,5 @@
 import type {
   SkillDraft,
-  SkillStep,
   SkillValidationResult,
   SkillValidationIssue,
   SkillValidationSection,
@@ -37,6 +36,16 @@ export function validateSkillDraft(
   }
   if (!draft.description || draft.description.length === 0) {
     pushIssue('description', 'metadata', 'error', 'description must be a non-empty string');
+  }
+
+  // Module source validation
+  if (!draft.moduleSource || draft.moduleSource.trim().length === 0) {
+    pushIssue('moduleSource', 'module', 'error', 'moduleSource must be a non-empty string containing the skill implementation');
+  } else {
+    // Check for required execute export
+    if (!draft.moduleSource.includes('execute')) {
+      pushIssue('moduleSource', 'module', 'warning', 'moduleSource should export an "execute" function');
+    }
   }
 
   // Manifest validation
@@ -128,10 +137,89 @@ export function validateSkillDraft(
         }
       }
     }
+
+    // OAuth validation
+    if (Array.isArray(manifest.oauth)) {
+      for (let i = 0; i < manifest.oauth.length; i++) {
+        const oauth = manifest.oauth[i];
+        if (!oauth.providerId || oauth.providerId.length === 0) {
+          pushIssue(
+            `manifest.oauth[${i}].providerId`,
+            'manifest',
+            'error',
+            `manifest.oauth[${i}].providerId must be non-empty`,
+          );
+        }
+        if (!oauth.authorizationUrl || oauth.authorizationUrl.length === 0) {
+          pushIssue(
+            `manifest.oauth[${i}].authorizationUrl`,
+            'manifest',
+            'error',
+            `manifest.oauth[${i}].authorizationUrl must be non-empty`,
+          );
+        }
+        if (!oauth.tokenUrl || oauth.tokenUrl.length === 0) {
+          pushIssue(
+            `manifest.oauth[${i}].tokenUrl`,
+            'manifest',
+            'error',
+            `manifest.oauth[${i}].tokenUrl must be non-empty`,
+          );
+        }
+      }
+    }
+
+    // LLM usage validation
+    if (Array.isArray(manifest.llmUsage)) {
+      for (let i = 0; i < manifest.llmUsage.length; i++) {
+        const usage = manifest.llmUsage[i];
+        if (!usage.purposeId || usage.purposeId.length === 0) {
+          pushIssue(
+            `manifest.llmUsage[${i}].purposeId`,
+            'manifest',
+            'error',
+            `manifest.llmUsage[${i}].purposeId must be non-empty`,
+          );
+        }
+      }
+    }
+
+    // Tool declaration validation
+    if (Array.isArray(manifest.tools)) {
+      for (let i = 0; i < manifest.tools.length; i++) {
+        const tool = manifest.tools[i];
+        if (!tool.name || tool.name.length === 0) {
+          pushIssue(
+            `manifest.tools[${i}].name`,
+            'manifest',
+            'error',
+            `manifest.tools[${i}].name must be non-empty`,
+          );
+        }
+        if (!tool.handlerExport || tool.handlerExport.length === 0) {
+          pushIssue(
+            `manifest.tools[${i}].handlerExport`,
+            'manifest',
+            'error',
+            `manifest.tools[${i}].handlerExport must be non-empty`,
+          );
+        }
+      }
+    }
   }
 
-  // Step validation
-  validateSteps(draft.steps, issues, deps, 'steps');
+  // Required tools check
+  for (const toolId of draft.requiredTools) {
+    const resolved = deps.toolRegistry.resolve(toolId);
+    if (!resolved) {
+      pushIssue(
+        `requiredTools`,
+        'module',
+        'warning',
+        `Required tool "${toolId}" not found in registry`,
+      );
+    }
+  }
 
   const errors = issues
     .filter((issue) => issue.severity === 'error')
@@ -147,107 +235,4 @@ export function validateSkillDraft(
     errors,
     warnings,
   };
-}
-
-function validateSteps(
-  steps: SkillStep[],
-  issues: SkillValidationIssue[],
-  deps: SkillValidationDeps,
-  path: string,
-): void {
-  const pushIssue = (
-    issuePath: string,
-    severity: SkillValidationSeverity,
-    message: string,
-  ) => {
-    issues.push({ path: issuePath, section: 'steps', severity, message });
-  };
-
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    const stepPath = `${path}[${i}]`;
-
-    switch (step.type) {
-      case 'tool_call':
-        if (!step.toolId || step.toolId.length === 0) {
-          pushIssue(
-            `${stepPath}.toolId`,
-            'error',
-            `${stepPath}.toolId must be a non-empty string`,
-          );
-        } else {
-          const resolved = deps.toolRegistry.resolve(step.toolId);
-          if (!resolved) {
-            pushIssue(
-              stepPath,
-              'warning',
-              `${stepPath}: tool "${step.toolId}" not found in registry`,
-            );
-          }
-        }
-        break;
-
-      case 'llm_call':
-        if (!step.prompt || step.prompt.length === 0) {
-          pushIssue(
-            `${stepPath}.prompt`,
-            'error',
-            `${stepPath}.prompt must be a non-empty string`,
-          );
-        }
-        break;
-
-      case 'condition':
-        if (!step.expression || step.expression.length === 0) {
-          pushIssue(
-            `${stepPath}.expression`,
-            'error',
-            `${stepPath}.expression must be a non-empty string`,
-          );
-        }
-        validateSteps(step.ifTrue, issues, deps, `${stepPath}.ifTrue`);
-        validateSteps(step.ifFalse, issues, deps, `${stepPath}.ifFalse`);
-        break;
-
-      case 'loop':
-        if (!step.collection || step.collection.length === 0) {
-          pushIssue(
-            `${stepPath}.collection`,
-            'error',
-            `${stepPath}.collection must be a non-empty string`,
-          );
-        }
-        if (!step.itemVar || step.itemVar.length === 0) {
-          pushIssue(
-            `${stepPath}.itemVar`,
-            'error',
-            `${stepPath}.itemVar must be a non-empty string`,
-          );
-        }
-        if (!Array.isArray(step.body) || step.body.length === 0) {
-          pushIssue(
-            `${stepPath}.body`,
-            'error',
-            `${stepPath}.body must be a non-empty array`,
-          );
-        } else {
-          validateSteps(step.body, issues, deps, `${stepPath}.body`);
-        }
-        break;
-
-      case 'invoke_skill':
-        if (!step.skillId || step.skillId.length === 0) {
-          pushIssue(
-            `${stepPath}.skillId`,
-            'error',
-            `${stepPath}.skillId must be a non-empty string`,
-          );
-        }
-        break;
-
-      case 'return':
-        // Always valid
-        break;
-    }
-  }
 }

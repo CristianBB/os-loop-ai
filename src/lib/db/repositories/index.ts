@@ -16,6 +16,7 @@ export type {
   MarketplaceCachedMetaRepository,
   SecretRecordRepository,
   CredentialBindingRepository,
+  OAuthTokenRepository,
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
   ScheduledTaskRepository,
@@ -48,6 +49,7 @@ export {
   DexieSkillUpdateRecordRepository,
 } from './marketplace.repository';
 export { DexieSecretRecordRepository, DexieCredentialBindingRepository } from './vault.repository';
+export { DexieOAuthTokenRepository } from './oauth-token.repository';
 export {
   DexieApprovalRequestRepository,
   DexieApprovalDecisionRepository,

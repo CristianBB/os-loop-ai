@@ -692,7 +692,7 @@ export function makeApprovalRequest(overrides: Partial<ApprovalRequest> = {}): A
     reason: 'Self-modification requires user approval',
     options: ['approve', 'deny'],
     status: 'pending',
-    gatedDecision: { type: 'self_modify_document', documentType: 'user_model', patch: { preferences: { theme: 'dark' } } },
+    gatedAction: { type: 'self_modify_document', documentType: 'user_model', patch: { preferences: { theme: 'dark' } } },
     requestedAt: DEFAULT_TS,
     ...overrides,
   };

@@ -30,7 +30,7 @@ export function CreateDraftDialog({
     await storeApi.getState().createDraft({
       name: name.trim(),
       description: description.trim(),
-      steps: [{ type: 'return', value: null }],
+      moduleSource: '// Skill module\nexport async function execute(ctx: Record<string, unknown>) {\n  return null;\n}\n',
       authorship: { origin: 'user' },
       author: 'local-user',
     });

@@ -4,7 +4,6 @@ import type {
   UUIDv7,
   ConversationMessageContentBlock,
   RuntimeEvent,
-  SkillStep,
 } from '@/types';
 
 const ts = '2025-01-15T10:30:00.000Z' as IsoDateString;
@@ -32,18 +31,6 @@ function handleContentBlock(block: ConversationMessageContentBlock): string {
   }
 }
 
-function handleSkillStep(s: SkillStep): string {
-  switch (s.type) {
-    case 'tool_call': return 'tool_call';
-    case 'llm_call': return 'llm_call';
-    case 'condition': return 'condition';
-    case 'loop': return 'loop';
-    case 'invoke_skill': return 'invoke';
-    case 'return': return 'return';
-    default: return assertNever(s);
-  }
-}
-
 function handleRuntimeEvent(e: RuntimeEvent): string {
   switch (e.type) {
     case 'run.created': return 'run.created';
@@ -67,6 +54,11 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.install.completed': return 'skill.install.completed';
     case 'skill.generate.started': return 'skill.generate.started';
     case 'skill.generate.completed': return 'skill.generate.completed';
+    case 'skill.sandbox.started': return 'skill.sandbox.started';
+    case 'skill.sandbox.failed': return 'skill.sandbox.failed';
+    case 'skill.llm.called': return 'skill.llm.called';
+    case 'skill.oauth.initiated': return 'skill.oauth.initiated';
+    case 'skill.tool.registered': return 'skill.tool.registered';
     case 'run.paused': return 'run.paused';
     case 'run.resumed': return 'run.resumed';
     case 'approval.created': return 'approval.created';
@@ -103,23 +95,6 @@ describe('Exhaustive content block handling', () => {
   });
 });
 
-describe('Exhaustive skill step handling', () => {
-  const steps: SkillStep[] = [
-    { type: 'tool_call', toolId: '', args: {} },
-    { type: 'llm_call', prompt: '', model: null, temperature: null },
-    { type: 'condition', expression: '', ifTrue: [], ifFalse: [] },
-    { type: 'loop', collection: '', itemVar: '', body: [], maxIterations: null },
-    { type: 'invoke_skill', skillId: '', args: {} },
-    { type: 'return', value: null },
-  ];
-
-  it('handles all 6 variants without throwing', () => {
-    for (const s of steps) {
-      expect(() => handleSkillStep(s)).not.toThrow();
-    }
-  });
-});
-
 describe('Exhaustive runtime event handling', () => {
   const makeEvent = <T extends RuntimeEvent['type']>(
     type: T,
@@ -130,7 +105,7 @@ describe('Exhaustive runtime event handling', () => {
   const events: RuntimeEvent[] = [
     makeEvent('run.created', { sessionId: '', trigger: 'user_message' }),
     makeEvent('run.status', { status: '', message: '' }),
-    makeEvent('run.completed', { summary: '', decisionsExecuted: 0, duration: 0 }),
+    makeEvent('run.completed', { summary: '', toolCallsExecuted: 0, duration: 0 }),
     makeEvent('run.failed', { error: '', recoverable: false, partialResults: false }),
     makeEvent('thinking.started', {}),
     makeEvent('thinking.updated', { summary: '' }),
@@ -149,6 +124,11 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('skill.install.completed', { skillId: '', skillName: '', version: '', sourceRepositoryId: '', sourceRepositoryUrl: '' }),
     makeEvent('skill.generate.started', { description: '', fallbackAfterSearch: false }),
     makeEvent('skill.generate.completed', { skillId: '', skillName: '' }),
+    makeEvent('skill.sandbox.started', { skillId: '', skillName: '', isolation: 'standard' }),
+    makeEvent('skill.sandbox.failed', { skillId: '', error: '' }),
+    makeEvent('skill.llm.called', { skillId: '', purposeId: '', tokensUsed: { prompt: 0, completion: 0 } }),
+    makeEvent('skill.oauth.initiated', { skillId: '', providerId: '' }),
+    makeEvent('skill.tool.registered', { skillId: '', toolName: '' }),
     makeEvent('run.paused', { runId: '', reason: '' }),
     makeEvent('run.resumed', { runId: '', approvalRequestId: '' }),
     makeEvent('approval.created', { requestId: '', runId: '', action: '', reason: '' }),
@@ -164,8 +144,8 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'idle', metadata: null }),
   ];
 
-  it('handles all 34 event types without throwing', () => {
-    expect(events).toHaveLength(34);
+  it('handles all 39 event types without throwing', () => {
+    expect(events).toHaveLength(39);
     for (const e of events) {
       expect(() => handleRuntimeEvent(e)).not.toThrow();
     }

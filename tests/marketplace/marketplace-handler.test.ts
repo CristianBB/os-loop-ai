@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
-import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
 import type { MarketplaceServiceDeps } from '@/lib/marketplace/marketplace-service';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
@@ -146,7 +146,7 @@ beforeEach(() => {
   resetMarketplaceIdCounter();
 });
 
-describe('marketplace decision handler', () => {
+describe('marketplace handler', () => {
   describe('handleMarketplaceSearch', () => {
     it('calls searchRepositories and returns MarketplaceSearchResultEntry', async () => {
       const source = makeRepositorySource({ id: 'repo-handler-001' });
@@ -251,8 +251,7 @@ describe('marketplace decision handler', () => {
       const source = makeRepositorySource({ id: 'repo-handler-install-001' });
       const artifacts: RepositorySkillArtifacts = {
         manifest: makeSkillManifest(),
-        steps: [{ type: 'return', value: 'done' }],
-        executionDefinition: null,
+        moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
         docs: null,
         configSchema: null,
         version: '1.0.0',

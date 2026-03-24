@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
 import type { MarketplaceServiceDeps } from '@/lib/marketplace/marketplace-service';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { makeSkillPackage, makeSkillManifest } from '../skills/skill-test-helpers';
@@ -253,8 +253,7 @@ describe('reuse-before-generate resolution policy', () => {
     const source = makeRepositorySource({ id: 'repo-reuse-004' });
     const artifacts: RepositorySkillArtifacts = {
       manifest: makeSkillManifest(),
-      steps: [{ type: 'return', value: 'done' }],
-      executionDefinition: null,
+      moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       docs: null,
       configSchema: null,
       version: '1.0.0',

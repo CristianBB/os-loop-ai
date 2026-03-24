@@ -26,6 +26,7 @@ import type {
   RepositorySourceKind,
   SecretRecord,
   CredentialBinding,
+  OAuthTokenRecord,
   ApprovalRequest,
   ApprovalDecisionRecord,
   ScheduledTask,
@@ -127,6 +128,12 @@ export interface CredentialBindingRepository extends Repository<CredentialBindin
   getBySecretId(id: UUIDv7): Promise<CredentialBinding[]>;
   getByTarget(targetType: string, targetId: string): Promise<CredentialBinding[]>;
   getActive(): Promise<CredentialBinding[]>;
+}
+
+export interface OAuthTokenRepository extends Repository<OAuthTokenRecord> {
+  getBySkillAndProvider(skillId: UUIDv7, providerId: string): Promise<OAuthTokenRecord | undefined>;
+  getBySkillId(skillId: UUIDv7): Promise<OAuthTokenRecord[]>;
+  deleteBySkillId(skillId: UUIDv7): Promise<void>;
 }
 
 export interface ApprovalRequestRepository extends Repository<ApprovalRequest> {

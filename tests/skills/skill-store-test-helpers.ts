@@ -21,8 +21,8 @@ export {
   makeSkillDraft,
   makeSkillPackage,
   makeSkillManifest,
-  makeSkillStep,
   makeCreateDraftInput,
+  DEFAULT_MODULE_SOURCE,
   skillTs,
   skillTs2,
 } from './skill-test-helpers';

@@ -5,7 +5,7 @@ import {
   createStubGitHubHttpClient,
   MOCK_INDEX_JSON,
   MOCK_MANIFEST_JSON,
-  MOCK_EXECUTION_JSON,
+  MOCK_MODULE_SOURCE,
   MOCK_DOCS_MD,
   MOCK_CONFIG_SCHEMA_JSON,
   MOCK_REPO_API_RESPONSE,
@@ -23,7 +23,7 @@ describe('GitHub Adapter Integration', () => {
     const responses = new Map<string, string | object>();
     responses.set(`${baseRaw}/index.json`, MOCK_INDEX_JSON);
     responses.set(`${baseRaw}/summarize-text/manifest.json`, MOCK_MANIFEST_JSON);
-    responses.set(`${baseRaw}/summarize-text/execution.json`, MOCK_EXECUTION_JSON);
+    responses.set(`${baseRaw}/summarize-text/module.ts`, MOCK_MODULE_SOURCE);
     responses.set(`${baseRaw}/summarize-text/docs.md`, MOCK_DOCS_MD);
     responses.set(`${baseRaw}/summarize-text/config-schema.json`, MOCK_CONFIG_SCHEMA_JSON);
     responses.set('https://api.github.com/repos/os-loop-ai/marketplace', MOCK_REPO_API_RESPONSE);
@@ -44,9 +44,9 @@ describe('GitHub Adapter Integration', () => {
     const artifacts = await adapter.fetchSkillArtifacts(officialUrl, slug, entries[0].version);
     expect(artifacts.name).toBe(slug);
     expect(artifacts.manifest).toBeDefined();
-    expect(artifacts.steps.length).toBeGreaterThan(0);
+    expect(artifacts.moduleSource).toBeDefined();
+    expect(artifacts.moduleSource.length).toBeGreaterThan(0);
     expect(artifacts.docs).not.toBeNull();
-    expect(artifacts.executionDefinition).toBeDefined();
 
     // Step 4: Get metadata
     const meta = await adapter.getRepositoryMetadata(officialUrl);
@@ -102,7 +102,6 @@ describe('GitHub Adapter Integration', () => {
     const httpClient = createStubGitHubHttpClient(
       new Map([
         [`${officialBaseRaw}/index.json`, MOCK_INDEX_JSON],
-        // custom repo has no entries — will fail
       ]),
     );
 
@@ -136,11 +135,11 @@ describe('GitHub Adapter Integration', () => {
   it('resolves artifacts without requiring package.json', async () => {
     const baseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
 
-    // Only manifest.json and execution.json — no package.json
+    // Only manifest.json and module.ts — no package.json
     const httpClient = createStubGitHubHttpClient(
       new Map([
         [`${baseRaw}/summarize-text/manifest.json`, MOCK_MANIFEST_JSON],
-        [`${baseRaw}/summarize-text/execution.json`, MOCK_EXECUTION_JSON],
+        [`${baseRaw}/summarize-text/module.ts`, MOCK_MODULE_SOURCE],
       ]),
     );
 
@@ -148,7 +147,7 @@ describe('GitHub Adapter Integration', () => {
     const artifacts = await adapter.fetchSkillArtifacts(officialUrl, 'summarize-text', '1.2.0');
 
     expect(artifacts.manifest).toBeDefined();
-    expect(artifacts.steps).toHaveLength(2);
+    expect(artifacts.moduleSource).toBeDefined();
     expect(artifacts.docs).toBeNull();
     expect(artifacts.configSchema).toBeNull();
   });
@@ -172,9 +171,7 @@ describe('GitHub Adapter Integration', () => {
       outputSchema: {},
       compatibilityRequirements: [],
     }));
-    responses.set(`${customBaseRaw}/acme-tool/execution.json`, JSON.stringify({
-      steps: [{ type: 'return', value: 'done' }],
-    }));
+    responses.set(`${customBaseRaw}/acme-tool/module.ts`, 'export async function execute(args, host) { return "done"; }');
     responses.set('https://api.github.com/repos/acme/skills-repo', { stargazers_count: 5, pushed_at: '2025-06-01T00:00:00Z' });
     const httpClient = createStubGitHubHttpClient(responses);
 

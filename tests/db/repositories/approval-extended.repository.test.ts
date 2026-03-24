@@ -14,7 +14,7 @@ function makeRequest(id: UUIDv7, overrides: Partial<ApprovalRequest> = {}): Appr
     reason: 'Requires approval',
     options: ['approve', 'deny'],
     status: 'pending',
-    gatedDecision: null,
+    gatedAction: null,
     requestedAt: ts,
     ...overrides,
   };

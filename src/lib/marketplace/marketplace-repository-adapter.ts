@@ -1,4 +1,4 @@
-import type { SkillManifest, SkillStep } from '@/types';
+import type { SkillManifest } from '@/types';
 import type {
   RepositorySkillEntry,
   RepositorySkillArtifacts,
@@ -10,7 +10,7 @@ export interface MarketplaceRepositoryAdapter {
 
   getSkillManifest(repoUrl: string, skillSlug: string): Promise<SkillManifest>;
 
-  getSkillExecution(repoUrl: string, skillSlug: string): Promise<SkillStep[]>;
+  getSkillExecution(repoUrl: string, skillSlug: string): Promise<string>;
 
   getSkillDocs(repoUrl: string, skillSlug: string): Promise<string | null>;
 

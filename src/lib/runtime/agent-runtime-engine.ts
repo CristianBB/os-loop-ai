@@ -93,6 +93,7 @@ export async function executeRun(
   const maxIterations = deps.maxLoopIterations ?? 50;
   const runId = idGen();
   const startedAt = tsGen();
+  const runPerfStart = performance.now();
 
   // Create and persist the run
   const run: AgentRun = {
@@ -358,6 +359,7 @@ export async function executeRun(
 
         // Execute tool handler
         const toolStartedAt = tsGen();
+        const toolPerfStart = performance.now();
         eventBus.emit({
           eventId: idGen(),
           runId,
@@ -383,7 +385,7 @@ export async function executeRun(
             runId,
             timestamp: tsGen(),
             type: 'tool.completed',
-            payload: { toolId: registration.manifest.id, result, duration: 0 },
+            payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) },
           });
 
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
@@ -412,7 +414,7 @@ export async function executeRun(
             runId,
             timestamp: tsGen(),
             type: 'tool.failed',
-            payload: { toolId: registration.manifest.id, error: errorMsg, duration: 0 },
+            payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) },
           });
 
           toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
@@ -488,8 +490,8 @@ export async function executeRun(
           type: 'run.completed',
           payload: {
             summary: `Run completed with ${stepNumber} tool calls`,
-            decisionsExecuted: stepNumber,
-            duration: 0,
+            toolCallsExecuted: stepNumber,
+            duration: Math.round(performance.now() - runPerfStart),
           },
         });
       }

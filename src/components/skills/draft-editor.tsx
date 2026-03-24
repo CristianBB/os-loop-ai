@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useSkillStore, useSkillStoreApi } from '@/stores/skill-store-context';
 import { ManifestEditor } from './manifest-editor';
-import { StepsEditor } from './steps-editor';
+import { ModuleSourceEditor } from './module-source-editor';
 import { ConfigSchemaEditor } from './config-schema-editor';
-import type { SkillManifest, SkillStep } from '@/types';
+import type { SkillManifest } from '@/types';
 
 export function DraftEditor() {
   const activeDraftId = useSkillStore((s) => s.activeDraftId);
@@ -42,8 +42,8 @@ export function DraftEditor() {
     storeApi.getState().updateDraft(draft!.id, { manifest: updated });
   }
 
-  function handleStepsChange(updated: SkillStep[]) {
-    storeApi.getState().updateDraft(draft!.id, { steps: updated });
+  function handleModuleSourceChange(updated: string) {
+    storeApi.getState().updateDraft(draft!.id, { moduleSource: updated });
   }
 
   function handleConfigSchemaChange(updated: Record<string, unknown> | null) {
@@ -90,9 +90,9 @@ export function DraftEditor() {
       </details>
 
       <details open>
-        <summary className="cursor-pointer text-sm font-semibold">Steps</summary>
+        <summary className="cursor-pointer text-sm font-semibold">Module Source</summary>
         <div className="mt-3">
-          <StepsEditor steps={draft.steps} onChange={handleStepsChange} />
+          <ModuleSourceEditor moduleSource={draft.moduleSource} onChange={handleModuleSourceChange} />
         </div>
       </details>
 

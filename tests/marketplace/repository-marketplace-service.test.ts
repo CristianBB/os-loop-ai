@@ -78,8 +78,7 @@ const SOURCE_B: MarketplaceRepositorySource = {
 function makeTestArtifacts(overrides: Partial<RepositorySkillArtifacts> = {}): RepositorySkillArtifacts {
   return {
     manifest: makeSkillManifest(),
-    steps: [{ type: 'return', value: 'done' }],
-    executionDefinition: null,
+    moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
     docs: '# Example Skill',
     configSchema: null,
     version: '1.0.0',
@@ -104,8 +103,8 @@ function createStubRepositoryAdapter(config: {
     async getSkillManifest(_repoUrl: string, _skillSlug: string) {
       return makeSkillManifest();
     },
-    async getSkillExecution(_repoUrl: string, _skillSlug: string) {
-      return [{ type: 'return' as const, value: 'done' }];
+    async getSkillExecution(_repoUrl: string, _skillSlug: string): Promise<string> {
+      return 'export async function execute(args, host) { return { result: "done" }; }';
     },
     async getSkillDocs(_repoUrl: string, _skillSlug: string) {
       return '# Docs';
@@ -455,8 +454,8 @@ describe('repository-based marketplace service', () => {
 
       expect(artifact.manifest).toHaveProperty('name');
       expect(artifact.manifest).toHaveProperty('capabilities');
-      expect(artifact.execution).toHaveProperty('steps');
-      expect(artifact.executionDefinition).toHaveProperty('steps');
+      expect(artifact.execution).toHaveProperty('moduleSource');
+      expect(artifact.executionDefinition).toHaveProperty('moduleSource');
       expect(artifact.docs).toBe('# Example Skill');
       expect(artifact.configSchema).toBeNull();
     });
@@ -618,7 +617,7 @@ describe('repository-based marketplace service', () => {
       expect(payload.version).toBe('1.0.0');
       expect(payload.manifest).toHaveProperty('name');
       expect(payload.manifest).toHaveProperty('capabilities');
-      expect(payload.executionDefinition).toHaveProperty('steps');
+      expect(payload.executionDefinition).toHaveProperty('moduleSource');
       expect(payload.docs).toBe('# Example Skill');
       expect(payload.author).toBe('test-author');
       expect(payload.description).toBe('An example skill');

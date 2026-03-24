@@ -140,8 +140,7 @@ function makeRepositorySkillArtifacts(
 ): RepositorySkillArtifacts {
   return {
     manifest: makeSkillManifest(),
-    steps: [{ type: 'return', value: 'done' }],
-    executionDefinition: null,
+    moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
     docs: null,
     configSchema: null,
     version: '1.0.0',
@@ -224,7 +223,7 @@ describe('createRepositoryInstallPlan', () => {
       version: '2.0.0',
       manifest: makeSkillManifest({
         permissions: [
-          { type: 'network', scope: 'https://api.example.com/*', description: 'Remote access' },
+          { kind: 'network', scope: 'https://api.example.com/*', description: 'Remote access' },
         ],
         requiredBindings: [
           { name: 'OPENAI_API_KEY', scope: 'global', description: 'API key', required: true },
@@ -512,7 +511,7 @@ describe('updateFromRepository', () => {
 
     const newArtifacts = makeRepositorySkillArtifacts({
       version: '1.1.0',
-      steps: [{ type: 'return', value: 'updated' }],
+      moduleSource: 'export async function execute(args, host) { return "updated"; }',
     });
 
     const skillRegistry = createSkillRegistry();
@@ -641,7 +640,7 @@ describe('forkSkill', () => {
       sourceType: 'marketplace',
       lifecycleState: 'installed',
       manifest: makeSkillManifest({ capabilities: ['data-fetch'] }),
-      steps: [{ type: 'return', value: 'original' }],
+      moduleSource: 'export async function execute(args, host) { return "original"; }',
       configSchema: { type: 'object' },
     });
     await packageRepo.put(pkg);
@@ -652,7 +651,7 @@ describe('forkSkill', () => {
 
     expect(draft.sourceType).toBe('local');
     expect(draft.name).toBe('forked-skill');
-    expect(draft.steps).toEqual([{ type: 'return', value: 'original' }]);
+    expect(draft.moduleSource).toContain('original');
     expect(draft.manifest).toEqual(
       makeSkillManifest({ capabilities: ['data-fetch'] }),
     );
@@ -942,7 +941,7 @@ describe('source-aware install/update/fork flows', () => {
     const source = makeRepositorySource({ id: 'strict-source' });
     const artifacts = makeRepositorySkillArtifacts({
       manifest: makeSkillManifest({
-        permissions: [{ type: 'network', scope: 'api.example.com', description: 'API access' }],
+        permissions: [{ kind: 'network', scope: 'api.example.com', description: 'API access' }],
         requiredBindings: [{ name: 'api-key', scope: 'vault', description: 'API key', required: true }],
       }),
     });

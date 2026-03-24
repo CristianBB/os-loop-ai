@@ -68,7 +68,7 @@ describe('RunResumeService', () => {
       id: '01942e8f-8e3a-7000-8000-000000000080' as UUIDv7,
       runId: run.id,
       status: 'approved',
-      gatedDecision: { type: 'self_modify_document', documentType: 'user_model', patch: {} },
+      gatedAction: { type: 'self_modify_document', documentType: 'user_model', patch: {} },
     });
     await approvalRequestRepo.put(request);
 

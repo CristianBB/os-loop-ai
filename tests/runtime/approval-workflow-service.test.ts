@@ -62,7 +62,7 @@ describe('ApprovalWorkflowService', () => {
       expect(request.status).toBe('pending');
       expect(request.runId).toBe(runId);
       expect(request.sessionId).toBe(sessionId);
-      expect(request.gatedDecision).toEqual(gatedData);
+      expect(request.gatedAction).toEqual(gatedData);
 
       const persisted = await approvalRequestRepo.get(request.id);
       expect(persisted).toBeDefined();

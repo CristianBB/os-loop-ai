@@ -1,77 +1,37 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StepForm } from '@/components/skills/step-form';
-import type { SkillStep } from '@/types';
+import { ModuleSourceEditor } from '@/components/skills/step-form';
 
-describe('StepForm', () => {
+describe('ModuleSourceEditor (re-exported from step-form)', () => {
   const onChange = vi.fn();
 
-  it('tool_call step shows toolId and args fields', () => {
-    const step: SkillStep = { type: 'tool_call', toolId: 'my-tool', args: {} };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/tool id/i)).toBeInTheDocument();
-    expect((screen.getByLabelText(/tool id/i) as HTMLInputElement).value).toBe('my-tool');
-    expect(screen.getByLabelText(/args/i)).toBeInTheDocument();
+  it('renders the module source textarea', () => {
+    render(<ModuleSourceEditor moduleSource="export async function execute() { return {}; }" onChange={onChange} />);
+    expect(screen.getByLabelText(/typescript module/i)).toBeInTheDocument();
   });
 
-  it('llm_call step shows prompt, model, temperature fields', () => {
-    const step: SkillStep = { type: 'llm_call', prompt: 'Hello', model: 'gpt-4', temperature: 0.7 };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/prompt/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/model/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/temperature/i)).toBeInTheDocument();
+  it('displays the provided module source', () => {
+    const source = 'export async function execute(args, host) { return { result: "ok" }; }';
+    render(<ModuleSourceEditor moduleSource={source} onChange={onChange} />);
+    const textarea = screen.getByLabelText(/typescript module/i) as HTMLTextAreaElement;
+    expect(textarea.value).toBe(source);
   });
 
-  it('condition step shows expression field', () => {
-    const step: SkillStep = {
-      type: 'condition',
-      expression: '$lastResult',
-      ifTrue: [{ type: 'return', value: 'yes' }],
-      ifFalse: [{ type: 'return', value: 'no' }],
-    };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/expression/i)).toBeInTheDocument();
-  });
-
-  it('loop step shows collection, itemVar fields', () => {
-    const step: SkillStep = {
-      type: 'loop',
-      collection: '$items',
-      itemVar: '$item',
-      body: [{ type: 'return', value: '$item' }],
-      maxIterations: 100,
-    };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/collection/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/item variable/i)).toBeInTheDocument();
-  });
-
-  it('invoke_skill step shows skillId field', () => {
-    const step: SkillStep = { type: 'invoke_skill', skillId: 'other-skill', args: {} };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/skill id/i)).toBeInTheDocument();
-  });
-
-  it('return step shows value field', () => {
-    const step: SkillStep = { type: 'return', value: 'done' };
-    render(<StepForm step={step} onChange={onChange} />);
-    expect(screen.getByLabelText(/return value/i)).toBeInTheDocument();
-  });
-
-  it('editing toolId triggers onChange', async () => {
-    const step: SkillStep = { type: 'tool_call', toolId: 'old-tool', args: {} };
+  it('calls onChange on blur when content changes', async () => {
     const user = userEvent.setup();
+    render(<ModuleSourceEditor moduleSource="" onChange={onChange} />);
 
-    render(<StepForm step={step} onChange={onChange} />);
-
-    const input = screen.getByLabelText(/tool id/i);
-    await user.clear(input);
-    await user.type(input, 'new-tool');
+    const textarea = screen.getByLabelText(/typescript module/i);
+    await user.type(textarea, 'new content');
     await user.tab();
 
-    expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'tool_call', toolId: 'new-tool' }),
-    );
+    expect(onChange).toHaveBeenCalledWith('new content');
+  });
+
+  it('displays line count', () => {
+    const source = 'line1\nline2\nline3';
+    render(<ModuleSourceEditor moduleSource={source} onChange={onChange} />);
+    expect(screen.getByText('3 lines')).toBeInTheDocument();
   });
 });

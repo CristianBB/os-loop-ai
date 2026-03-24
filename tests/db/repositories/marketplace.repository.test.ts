@@ -87,7 +87,7 @@ describe('DexieMarketplaceCachedMetaRepository', () => {
     trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 120, lastCommitAt: null },
     compatibility: { status: 'compatible', warnings: [] },
     manifestResolved: true,
-    declarativeArtifactResolved: false,
+    moduleSourceResolved: false,
   };
 
   it('puts and gets cached metadata', async () => {

@@ -7,8 +7,8 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has exactly one version', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1']);
+  it('has two versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2']);
   });
 
   it('version 1 declares all 25 tables', () => {
@@ -46,6 +46,15 @@ describe('SCHEMA_VERSIONS', () => {
     for (const table of expected) {
       expect(tables).toContain(table);
     }
+  });
+
+  it('version 2 adds oauthTokens table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[2]);
+    expect(tables).toHaveLength(26);
+    expect(tables).toContain('oauthTokens');
+    expect(SCHEMA_VERSIONS[2].oauthTokens).toContain('&id');
+    expect(SCHEMA_VERSIONS[2].oauthTokens).toContain('skillId');
+    expect(SCHEMA_VERSIONS[2].oauthTokens).toContain('providerId');
   });
 
   it('agentDocuments has expected indexes', () => {

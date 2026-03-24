@@ -1,6 +1,5 @@
 import type {
   SkillDraft,
-  SkillStep,
   SkillManifest,
   SkillAuthorshipMeta,
   UUIDv7,
@@ -17,7 +16,7 @@ export interface SkillAuthoringDeps {
 export interface CreateDraftInput {
   name: string;
   description: string;
-  steps: SkillStep[];
+  moduleSource: string;
   manifest?: Partial<SkillManifest>;
   authorship: SkillAuthorshipMeta;
   author: string;
@@ -26,7 +25,7 @@ export interface CreateDraftInput {
 export interface UpdateDraftInput {
   name?: string;
   description?: string;
-  steps?: SkillStep[];
+  moduleSource?: string;
   manifest?: Partial<SkillManifest>;
   configSchema?: Record<string, unknown> | null;
   runtimeDependencies?: string[];
@@ -49,7 +48,7 @@ export async function createDraft(
     sourceType: input.authorship.origin === 'agent' ? 'generated' : 'local',
     author: input.author,
     authorship: input.authorship,
-    steps: input.steps,
+    moduleSource: input.moduleSource,
     manifest: input.manifest ?? {},
     configSchema: null,
     runtimeDependencies: [],
@@ -78,7 +77,7 @@ export async function updateDraft(
     ...existing,
     ...(changes.name !== undefined && { name: changes.name }),
     ...(changes.description !== undefined && { description: changes.description }),
-    ...(changes.steps !== undefined && { steps: changes.steps }),
+    ...(changes.moduleSource !== undefined && { moduleSource: changes.moduleSource }),
     ...(changes.manifest !== undefined && { manifest: changes.manifest }),
     ...(changes.configSchema !== undefined && { configSchema: changes.configSchema }),
     ...(changes.runtimeDependencies !== undefined && { runtimeDependencies: changes.runtimeDependencies }),

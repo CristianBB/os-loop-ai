@@ -3,11 +3,15 @@
 import { useEffect } from 'react';
 import { useChatStoreApi, useEventBus } from '@/stores/chat-store-context';
 import { useAgentDocumentStoreApi } from '@/stores/agent-document-store-context';
+import { useSkillStoreApi } from '@/stores/skill-store-context';
+import { useApprovalStoreApi } from '@/stores/approval-store-context';
 import type { RuntimeEvent, UUIDv7 } from '@/types';
 
 export function useRuntimeEvents(): void {
   const store = useChatStoreApi();
   const agentDocStore = useAgentDocumentStoreApi();
+  const skillStore = useSkillStoreApi();
+  const approvalStore = useApprovalStoreApi();
   const eventBus = useEventBus();
 
   useEffect(() => {
@@ -63,6 +67,20 @@ export function useRuntimeEvents(): void {
           // Reload agent documents so the UI reflects changes made by the runtime
           void agentDocStore.getState().loadAll();
           break;
+
+        case 'skill.generate.completed':
+        case 'skill.install.completed':
+          // Reload skill store so the Skills page reflects skills created/installed by the runtime
+          void skillStore.getState().loadDrafts();
+          void skillStore.getState().loadPackages();
+          void skillStore.getState().loadInstalledRecords();
+          break;
+
+        case 'approval.created':
+        case 'approval.resolved':
+          // Reload approval store so the UI reflects approvals created/resolved by the runtime
+          void approvalStore.getState().loadPendingApprovals();
+          break;
       }
 
       // Delta events are already rendered in the chat view via appendDelta;
@@ -73,5 +91,5 @@ export function useRuntimeEvents(): void {
     });
 
     return unsubscribe;
-  }, [store, agentDocStore, eventBus]);
+  }, [store, agentDocStore, skillStore, approvalStore, eventBus]);
 }
