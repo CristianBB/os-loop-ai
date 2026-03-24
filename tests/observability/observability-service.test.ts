@@ -108,7 +108,7 @@ describe('observability-service', () => {
 
       expect(detail).not.toBeNull();
       expect(detail!.step.stepNumber).toBe(1);
-      expect(detail!.step.decision.type).toBe('tool');
+      expect(detail!.step.toolName).toBe('web_search');
       expect(detail!.relatedEvents.length).toBeGreaterThanOrEqual(2);
       expect(detail!.relatedEvents.some((e) => e.type === 'tool.started')).toBe(true);
       expect(detail!.relatedEvents.some((e) => e.type === 'tool.completed')).toBe(true);

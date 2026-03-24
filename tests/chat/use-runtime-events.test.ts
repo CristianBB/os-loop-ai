@@ -4,11 +4,14 @@ import { createElement } from 'react';
 import { createChatStore, type ChatStoreDeps, type ChatStoreState } from '@/stores/chat-store';
 import { ChatStoreContext } from '@/stores/chat-store-context';
 import { EventBusContext } from '@/stores/chat-store-context';
+import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import type { StoreApi } from 'zustand/vanilla';
+import { createStore } from 'zustand/vanilla';
 import type { UUIDv7, IsoDateString } from '@/types';
+import type { AgentDocumentStoreState } from '@/stores/agent-document-store';
 import {
   makeIdGen,
   makeTsGen,
@@ -30,12 +33,36 @@ function createDeps(): ChatStoreDeps {
   };
 }
 
+function makeStubAgentDocumentStore(): StoreApi<AgentDocumentStoreState> {
+  return createStore<AgentDocumentStoreState>()(() => ({
+    profile: null,
+    identity: null,
+    soul: null,
+    userModel: null,
+    policySet: null,
+    loading: false,
+    saving: false,
+    error: null,
+    loadAll: async () => {},
+    updateProfile: async () => {},
+    updateIdentity: async () => {},
+    updateSoul: async () => {},
+    updateUserModel: async () => {},
+    updatePolicySet: async () => {},
+  }));
+}
+
 function makeWrapper(store: StoreApi<ChatStoreState>, bus: RuntimeEventBus) {
+  const agentDocStore = makeStubAgentDocumentStore();
   return ({ children }: { children: React.ReactNode }) =>
     createElement(
-      ChatStoreContext.Provider,
-      { value: store },
-      createElement(EventBusContext.Provider, { value: bus }, children),
+      AgentDocumentStoreContext.Provider,
+      { value: agentDocStore },
+      createElement(
+        ChatStoreContext.Provider,
+        { value: store },
+        createElement(EventBusContext.Provider, { value: bus }, children),
+      ),
     );
 }
 

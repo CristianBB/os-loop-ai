@@ -1,33 +1,68 @@
-import type {
-  MarketplaceSearchDecision,
-  SkillInstallDecision,
-  MarketplaceSearchResultEntry,
-  SkillInstallResult,
-} from '@/types';
-import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
 import {
   searchRepositories,
   createRepositoryInstallPlan,
   approveInstallPlan,
   installFromRepository,
+  evaluateCompatibility,
   type MarketplaceServiceDeps,
 } from './marketplace-service';
 
-export interface MarketplaceDecisionHandlerDeps {
+export interface MarketplaceHandlerDeps {
   marketplaceServiceDeps: MarketplaceServiceDeps;
 }
 
-export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandlerDeps): {
-  handleMarketplaceSearch: DecisionHandler['handleMarketplaceSearch'];
-  handleSkillInstall: DecisionHandler['handleSkillInstall'];
+export interface MarketplaceSearchResultEntry {
+  type: 'marketplace_search';
+  resultCount: number;
+  results: Array<{
+    sourceRepositoryId: string;
+    skillSlug: string;
+    title: string;
+    shortDescription: string;
+    sourceRepositoryUrl: string;
+  }>;
+  sourcesSummary: Array<{
+    sourceId: string;
+    sourceLabel: string;
+    status: string;
+    resultCount: number;
+    errorMessage?: string;
+  }>;
+}
+
+export interface SkillInstallResultEntry {
+  type: 'skill_install';
+  skillId: string;
+  version: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
+}
+
+export interface MarketplaceGetDetailsResultEntry {
+  title: string;
+  description: string;
+  version: string;
+  author: string;
+  capabilities: string[];
+  compatibility: { status: string; warnings: string[] };
+  trust: { isOfficial: boolean; securityStatus: string };
+  requiredPermissions: string[];
+  requiredBindings: string[];
+}
+
+export function createMarketplaceHandler(deps: MarketplaceHandlerDeps): {
+  handleMarketplaceSearch: (query: string, filters: Record<string, unknown> | null) => Promise<MarketplaceSearchResultEntry>;
+  handleSkillInstall: (sourceRepositoryId: string, skillSlug: string) => Promise<SkillInstallResultEntry>;
+  handleGetDetails: (sourceRepositoryId: string, skillSlug: string) => Promise<MarketplaceGetDetailsResultEntry>;
 } {
   return {
     async handleMarketplaceSearch(
-      decision: MarketplaceSearchDecision,
+      query: string,
+      filters: Record<string, unknown> | null,
     ): Promise<MarketplaceSearchResultEntry> {
       const searchResult = await searchRepositories(
         deps.marketplaceServiceDeps,
-        decision.query,
+        query,
         1,
         10,
       );
@@ -46,16 +81,16 @@ export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandle
       };
     },
 
-    async handleSkillInstall(decision: SkillInstallDecision): Promise<SkillInstallResult> {
+    async handleSkillInstall(sourceRepositoryId: string, skillSlug: string): Promise<SkillInstallResultEntry> {
       const plan = await createRepositoryInstallPlan(
         deps.marketplaceServiceDeps,
-        decision.sourceRepositoryId,
-        decision.skillSlug,
+        sourceRepositoryId,
+        skillSlug,
       );
-      const { skillId, version, sourceRepositoryId, sourceRepositoryUrl } = await installFromRepository(
+      const { skillId, version, sourceRepositoryId: srcRepoId, sourceRepositoryUrl } = await installFromRepository(
         deps.marketplaceServiceDeps,
-        decision.sourceRepositoryId,
-        decision.skillSlug,
+        sourceRepositoryId,
+        skillSlug,
         'latest',
         approveInstallPlan(plan),
       );
@@ -64,8 +99,38 @@ export function createMarketplaceDecisionHandler(deps: MarketplaceDecisionHandle
         type: 'skill_install',
         skillId,
         version,
-        sourceRepositoryId,
+        sourceRepositoryId: srcRepoId,
         sourceRepositoryUrl,
+      };
+    },
+
+    async handleGetDetails(
+      sourceRepositoryId: string,
+      skillSlug: string,
+    ): Promise<MarketplaceGetDetailsResultEntry> {
+      const plan = await createRepositoryInstallPlan(
+        deps.marketplaceServiceDeps,
+        sourceRepositoryId,
+        skillSlug,
+      );
+
+      const ref = plan.skillRef;
+      return {
+        title: ref.title,
+        description: ref.shortDescription,
+        version: ref.version,
+        author: ref.publisher.name,
+        capabilities: ref.tags,
+        compatibility: {
+          status: ref.compatibility.status,
+          warnings: ref.compatibility.warnings,
+        },
+        trust: {
+          isOfficial: ref.trust.isOfficial,
+          securityStatus: ref.trust.securityStatus,
+        },
+        requiredPermissions: plan.requiredPermissions,
+        requiredBindings: plan.requiredBindings,
       };
     },
   };

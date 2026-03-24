@@ -4,8 +4,6 @@ import type {
   RuntimeEventLogRecord,
   RunStatus,
   RunTrigger,
-  AgentDecision,
-  ExecutionResult,
   UUIDv7,
   IsoDateString,
   RuntimeEventType,
@@ -44,7 +42,7 @@ export function makeAgentRun(overrides: Partial<AgentRun> = {}): AgentRun {
     status: 'completed' as RunStatus,
     startedAt: DEFAULT_TS,
     completedAt: '2025-01-15T10:31:00.000Z' as IsoDateString,
-    decisionsExecuted: 3,
+    toolCallsExecuted: 3,
     error: null,
     ...overrides,
   };
@@ -55,8 +53,11 @@ export function makeAgentRunStep(overrides: Partial<AgentRunStep> = {}): AgentRu
     id: makeGenericId(),
     runId: '01942e8f-8e3a-7000-8000-000000000201' as UUIDv7,
     stepNumber: 1,
-    decision: { type: 'respond', content: 'Hello!' } as AgentDecision,
-    result: { type: 'respond', messageId: '01942e8f-8e3a-7000-8000-000000000400' as UUIDv7 } as ExecutionResult,
+    toolCallId: 'call-001',
+    toolName: 'respond',
+    args: {},
+    result: JSON.stringify({ messageId: '01942e8f-8e3a-7000-8000-000000000400' }),
+    isError: false,
     startedAt: '2025-01-15T10:30:10.000Z' as IsoDateString,
     completedAt: '2025-01-15T10:30:15.000Z' as IsoDateString,
     ...overrides,
@@ -96,7 +97,7 @@ export async function seedCompleteRun(deps: SeedDeps, sessionId = DEFAULT_SESSIO
     status: 'completed',
     startedAt: '2025-01-15T10:30:00.000Z' as IsoDateString,
     completedAt: '2025-01-15T10:31:00.000Z' as IsoDateString,
-    decisionsExecuted: 3,
+    toolCallsExecuted: 3,
   });
   await deps.runRepo.put(run);
 
@@ -104,8 +105,11 @@ export async function seedCompleteRun(deps: SeedDeps, sessionId = DEFAULT_SESSIO
   await deps.stepRepo.put(makeAgentRunStep({
     runId,
     stepNumber: 1,
-    decision: { type: 'tool', toolId: 'web_search', args: { query: 'test' } },
-    result: { type: 'tool', toolId: 'web_search', result: { ok: true }, error: null, duration: 50 },
+    toolCallId: 'call-tool-1',
+    toolName: 'web_search',
+    args: { query: 'test' },
+    result: JSON.stringify({ ok: true }),
+    isError: false,
     startedAt: '2025-01-15T10:30:05.000Z' as IsoDateString,
     completedAt: '2025-01-15T10:30:15.000Z' as IsoDateString,
   }));
@@ -114,8 +118,11 @@ export async function seedCompleteRun(deps: SeedDeps, sessionId = DEFAULT_SESSIO
   await deps.stepRepo.put(makeAgentRunStep({
     runId,
     stepNumber: 2,
-    decision: { type: 'skill', skillId: 'summarize', args: { text: 'hello' } },
-    result: { type: 'skill', skillId: 'summarize', result: { ok: true }, error: null, duration: 100 },
+    toolCallId: 'call-skill-1',
+    toolName: 'summarize',
+    args: { text: 'hello' },
+    result: JSON.stringify({ ok: true }),
+    isError: false,
     startedAt: '2025-01-15T10:30:20.000Z' as IsoDateString,
     completedAt: '2025-01-15T10:30:30.000Z' as IsoDateString,
   }));
@@ -124,8 +131,11 @@ export async function seedCompleteRun(deps: SeedDeps, sessionId = DEFAULT_SESSIO
   await deps.stepRepo.put(makeAgentRunStep({
     runId,
     stepNumber: 3,
-    decision: { type: 'respond', content: 'Here is the answer.' },
-    result: { type: 'respond', messageId: makeGenericId() },
+    toolCallId: 'call-respond-1',
+    toolName: 'respond',
+    args: { content: 'Here is the answer.' },
+    result: JSON.stringify({ messageId: makeGenericId() }),
+    isError: false,
     startedAt: '2025-01-15T10:30:35.000Z' as IsoDateString,
     completedAt: '2025-01-15T10:30:50.000Z' as IsoDateString,
   }));

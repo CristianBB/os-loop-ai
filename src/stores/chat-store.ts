@@ -159,6 +159,8 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         messages: [...state.messages, msg],
         runStatus: 'running' as const,
         runError: null,
+        activeEvents: [],
+        pendingAssistantText: '',
       }));
 
       if (runtimeRunner) {

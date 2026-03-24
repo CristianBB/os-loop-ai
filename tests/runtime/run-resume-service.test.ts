@@ -32,7 +32,7 @@ function makePausedRun(overrides: Partial<AgentRun> = {}): AgentRun {
     status: 'paused',
     startedAt: DEFAULT_TS,
     completedAt: null,
-    decisionsExecuted: 1,
+    toolCallsExecuted: 1,
     error: null,
     ...overrides,
   };

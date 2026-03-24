@@ -12,7 +12,7 @@ import { cosineSimilarity } from './vector-math';
 const DEDUP_SIMILARITY_THRESHOLD = 0.85;
 
 /** Categories that allow at most one entry — always update instead of creating duplicates. */
-const SINGLETON_CATEGORIES = new Set(['user']);
+const SINGLETON_CATEGORIES = new Set<string>([]);
 
 export async function acceptAndPersistMemory(
   candidate: MemoryCandidateExtraction,
@@ -44,7 +44,7 @@ export async function acceptAndPersistMemory(
     existing.confidence = Math.max(existing.confidence, candidate.confidence);
     existing.importance = Math.max(existing.importance, candidate.importance);
     existing.sourceRefs = [...existing.sourceRefs, sourceRef];
-    existing.updatedAt = now;
+    (existing as { updatedAt: IsoDateString }).updatedAt = now;
     await memoryRepo.put(existing);
     return existing;
   }

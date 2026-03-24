@@ -11,6 +11,7 @@ import type {
   IsoDateString,
   UUIDv7,
 } from '@/types';
+import { CORE_TEMPLATE_VERSION } from './core-template-version';
 
 export function createDefaultBootstrapDocuments(
   idGen: () => UUIDv7,
@@ -135,6 +136,7 @@ export function createDefaultBootstrapDocuments(
     defaultSkillInstallation: ['web_search', 'code_execution'],
     completed: false,
     completedAt: null,
+    coreTemplateVersion: CORE_TEMPLATE_VERSION,
     version: 1,
     createdAt: timestamp,
     updatedAt: timestamp,

@@ -33,7 +33,7 @@ function makeInstallPlan(overrides: Partial<MarketplaceInstallPlan> = {}): Marke
   return {
     sourceRepositoryId: 'official',
     skillRef: makeRepositorySkillRef(),
-    compatibilityReport: { status: 'compatible', warnings: [], blockers: [] },
+    compatibilityReport: { skillId: 'test-skill', status: 'compatible', warnings: [], blockers: [] },
     trustReport: makeTrustReport(),
     requiredBindings: [],
     requiredPermissions: [],

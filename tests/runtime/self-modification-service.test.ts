@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { SelfModifyDocumentDecision, UUIDv7, RuntimeEvent, RuntimeEventType, RuntimeEventOf } from '@/types';
+import type { UUIDv7, RuntimeEvent, RuntimeEventType, RuntimeEventOf } from '@/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import {
   StubAgentDocumentRepository,
@@ -11,7 +11,8 @@ import {
   makeTimestampGen,
 } from './runtime-test-helpers';
 import { applySelfModification } from '@/lib/runtime/self-modification-service';
-import type { SelfModificationServiceDeps } from '@/lib/runtime/self-modification-service';
+import type { SelfModificationServiceDeps, SelfModifyDocumentInput } from '@/lib/runtime/self-modification-service';
+import type { AgentDocumentType } from '@/types';
 
 function createStubEventBus(): RuntimeEventBus & { emitted: RuntimeEvent[] } {
   const emitted: RuntimeEvent[] = [];
@@ -47,9 +48,8 @@ describe('SelfModificationService', () => {
     const userModel = makeUserModel();
     await agentDocumentRepo.put(userModel);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'user_model',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'user_model' as AgentDocumentType,
       patch: { preferences: { theme: 'dark' } },
     };
 
@@ -66,9 +66,8 @@ describe('SelfModificationService', () => {
     const userModel = makeUserModel();
     await agentDocumentRepo.put(userModel);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'user_model',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'user_model' as AgentDocumentType,
       patch: { preferences: { theme: 'dark' } },
     };
 
@@ -89,9 +88,8 @@ describe('SelfModificationService', () => {
     const settings = makeAgentSettings();
     await agentDocumentRepo.put(settings);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'agent_settings',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'agent_settings' as AgentDocumentType,
       patch: { syncPreferences: { enabled: true } },
     };
 
@@ -108,9 +106,8 @@ describe('SelfModificationService', () => {
     const bootDef = makeBootDefinition();
     await agentDocumentRepo.put(bootDef);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'boot_definition',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'boot_definition' as AgentDocumentType,
       patch: { systemPromptPreamble: 'hacked' },
     };
 
@@ -122,9 +119,8 @@ describe('SelfModificationService', () => {
     const userModel = makeUserModel();
     await agentDocumentRepo.put(userModel);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'user_model',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'user_model' as AgentDocumentType,
       patch: { preferences: { theme: 'dark' } },
     };
 
@@ -142,9 +138,8 @@ describe('SelfModificationService', () => {
     const userModel = makeUserModel({ version: 3 });
     await agentDocumentRepo.put(userModel);
 
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'user_model',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'user_model' as AgentDocumentType,
       patch: { context: { role: 'admin' } },
     };
 
@@ -153,9 +148,8 @@ describe('SelfModificationService', () => {
   });
 
   it('returns error if document does not exist', async () => {
-    const decision: SelfModifyDocumentDecision = {
-      type: 'self_modify_document',
-      documentType: 'user_model',
+    const decision: SelfModifyDocumentInput = {
+      documentType: 'user_model' as AgentDocumentType,
       patch: { preferences: {} },
     };
 

@@ -166,8 +166,8 @@ describe('acceptAndPersistMemory', () => {
     expect(all).toHaveLength(2);
   });
 
-  it('singleton categories always update existing entry regardless of similarity', async () => {
-    // user category is singleton — only one entry should ever exist
+  it('user category creates separate entries for distinct facts', async () => {
+    // user category uses similarity dedup like other categories — distinct facts coexist
     const userProfile: MemoryCandidateExtraction = {
       sessionId: makeId(10),
       messageId: makeId(20),
@@ -177,7 +177,7 @@ describe('acceptAndPersistMemory', () => {
       importance: 0.9,
     };
 
-    const first = await acceptAndPersistMemory(
+    await acceptAndPersistMemory(
       userProfile, makeId(1), fakeEmbedder, repo, idGen, tsGen,
     );
 
@@ -189,22 +189,55 @@ describe('acceptAndPersistMemory', () => {
       embedBatch: async (texts) => texts.map(() => new Float32Array([0.9, -0.1, 0.0])),
     };
 
-    const updatedProfile: MemoryCandidateExtraction = {
+    const differentFact: MemoryCandidateExtraction = {
       sessionId: makeId(11),
       messageId: makeId(21),
       category: 'user',
-      content: 'Name: Alice, role: engineering lead, prefers dark mode',
+      content: 'Prefers dark mode and casual communication',
+      confidence: 0.95,
+      importance: 0.95,
+    };
+
+    await acceptAndPersistMemory(
+      differentFact, makeId(1), differentEmbedder, repo, idGen, tsGen,
+    );
+
+    // Distinct facts should create separate entries
+    const all = await repo.getByCategory('user');
+    expect(all).toHaveLength(2);
+  });
+
+  it('user category merges similar entries via dedup', async () => {
+    // Similar user memories (same embedding) should merge, not duplicate
+    const userFact: MemoryCandidateExtraction = {
+      sessionId: makeId(10),
+      messageId: makeId(20),
+      category: 'user',
+      content: 'User name is Alice',
+      confidence: 0.9,
+      importance: 0.9,
+    };
+
+    const first = await acceptAndPersistMemory(
+      userFact, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    const updatedFact: MemoryCandidateExtraction = {
+      sessionId: makeId(11),
+      messageId: makeId(21),
+      category: 'user',
+      content: 'User is called Alice',
       confidence: 0.95,
       importance: 0.95,
     };
 
     const second = await acceptAndPersistMemory(
-      updatedProfile, makeId(1), differentEmbedder, repo, idGen, tsGen,
+      updatedFact, makeId(1), fakeEmbedder, repo, idGen, tsGen,
     );
 
-    // Same entry ID — updated, not duplicated
+    // Same embedding → should merge into one entry
     expect(second.id).toBe(first.id);
-    expect(second.content).toBe(updatedProfile.content);
+    expect(second.content).toBe(updatedFact.content);
     expect(second.sourceRefs).toHaveLength(2);
 
     const all = await repo.getByCategory('user');

@@ -93,8 +93,8 @@ describe('resetEnvironment', () => {
     await db.secretRecords.put({
       id,
       name: 'provider_openai_api_key',
-      encryptedValue: 'enc',
-      iv: 'iv',
+      encryptedValue: new ArrayBuffer(8),
+      iv: new Uint8Array(12),
       createdAt: now,
       updatedAt: now,
     });

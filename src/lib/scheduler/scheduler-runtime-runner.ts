@@ -30,13 +30,21 @@ import { createToolRegistry } from '@/lib/tools/tool-registry';
 import {
   createLocalDatetimeHandler,
   createLocalStorageInspectorHandler,
+  createSelfModifyDocumentHandler,
+  createMemoryWriteHandler,
+  createSkillExecuteHandler,
+  createMarketplaceSearchHandler,
+  createSkillInstallHandler,
+  createSkillGenerateLocalHandler,
+  createSkillUpdateLocalHandler,
+  createRequestApprovalHandler,
+  createConversationCompactHandler,
 } from '@/lib/tools';
 import { executeRun } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
-import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import type { EmbeddingProvider } from '@/types';
-import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
 import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
 import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/runtime/runtime-capability-snapshot';
 import { applySelfModification } from '@/lib/runtime/self-modification-service';
@@ -104,10 +112,9 @@ export function createSchedulerRuntimeRunner(
     const toolRegistry = createToolRegistry();
     const skillRegistry = createSkillRegistry();
 
-    registerDefaultTools(toolRegistry, deps);
     await registerInstalledSkills(skillRegistry, deps.packageRepo);
 
-    const marketplaceDecisionHandler = createMarketplaceDecisionHandler({
+    const marketplaceHandler = createMarketplaceHandler({
       marketplaceServiceDeps: {
         repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
         repositorySourceRepo: deps.repositorySourceRepo ?? createNoopSchedulerRepoSourceRepo(),
@@ -123,70 +130,12 @@ export function createSchedulerRuntimeRunner(
       },
     });
 
-    const decisionHandler: DecisionHandler = {
-      async handleTool(decision) {
-        const registration = toolRegistry.resolve(decision.toolId);
-        const started = performance.now();
-        if (!registration) {
-          return {
-            type: 'tool',
-            toolId: decision.toolId,
-            result: null,
-            error: `Tool not found: ${decision.toolId}`,
-            duration: 0,
-          };
-        }
-        const result = await registration.handler.execute(decision.args, {
-          runId: deps.idGen(),
-          executionId: deps.idGen(),
-          policySet: agentState.policySet,
-        });
-        return {
-          type: 'tool' as const,
-          toolId: decision.toolId,
-          result,
-          error: null,
-          duration: performance.now() - started,
-        };
-      },
+    // Register built-in tools
+    registerDefaultTools(toolRegistry, deps);
 
-      async handleSkill(decision) {
-        const skill = skillRegistry.resolve(decision.skillId);
-        if (!skill) {
-          return {
-            type: 'skill' as const,
-            skillId: decision.skillId,
-            result: null,
-            error: `Skill not found: ${decision.skillId}`,
-            duration: 0,
-          };
-        }
-        return {
-          type: 'skill' as const,
-          skillId: decision.skillId,
-          result: { skillName: skill.package.name, args: decision.args },
-          error: null,
-          duration: 0,
-        };
-      },
-
-      async handleMarketplaceSearch(decision) {
-        return marketplaceDecisionHandler.handleMarketplaceSearch(decision);
-      },
-
-      async handleSkillInstall(decision) {
-        return marketplaceDecisionHandler.handleSkillInstall(decision);
-      },
-
-      async handleSkillGenerateLocal() {
-        return { type: 'skill_generate_local', skillId: deps.idGen(), skillName: 'Generated skill' };
-      },
-
-      async handleSkillUpdateLocal(decision) {
-        return { type: 'skill_update_local', skillId: decision.skillId, newVersion: '1.0.1' };
-      },
-
-      async handleSelfModifyDocument(decision) {
+    // Register runtime tool handlers
+    toolRegistry.register(createSelfModifyDocumentHandler({
+      applyPatch: async (documentType, patch) => {
         const result = await applySelfModification(
           {
             agentDocumentRepo: deps.agentDocumentRepo,
@@ -195,16 +144,67 @@ export function createSchedulerRuntimeRunner(
             idGen: deps.idGen,
             tsGen: deps.tsGen,
           },
-          decision,
+          { documentType: documentType as import('@/types').AgentDocumentType, patch },
           deps.idGen(),
         );
-        return {
-          type: 'self_modify_document' as const,
-          documentType: decision.documentType,
-          newVersion: result.newVersion ?? 1,
-        };
+        return { newVersion: result.newVersion ?? 1 };
       },
-    };
+    }));
+
+    toolRegistry.register(createMemoryWriteHandler({
+      agentId: deps.agentId,
+      sessionId,
+      embeddingProvider,
+      memoryRepo: deps.memoryRepo,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+    }));
+
+    toolRegistry.register(createSkillExecuteHandler({
+      execute: async (skillId, args) => {
+        const skill = skillRegistry.resolve(skillId);
+        if (!skill) throw new Error(`Skill not found: ${skillId}`);
+        return { result: { skillName: skill.package.name, args }, error: null, duration: 0 };
+      },
+    }));
+
+    toolRegistry.register(createMarketplaceSearchHandler({
+      search: async (query, filters) => {
+        const result = await marketplaceHandler.handleMarketplaceSearch(query, filters);
+        return { resultCount: result.resultCount, results: result.results, sourcesSummary: result.sourcesSummary };
+      },
+    }));
+
+    toolRegistry.register(createSkillInstallHandler({
+      install: async (sourceRepositoryId, skillSlug) => {
+        const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
+        return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+      },
+    }));
+
+    toolRegistry.register(createSkillGenerateLocalHandler({
+      generate: async (_description, _constraints) => {
+        return { skillId: deps.idGen(), skillName: 'Generated skill' };
+      },
+    }));
+
+    toolRegistry.register(createSkillUpdateLocalHandler({
+      update: async (skillId, _changes) => {
+        return { skillId, newVersion: '1.0.1' };
+      },
+    }));
+
+    toolRegistry.register(createRequestApprovalHandler({
+      createRequest: async (action, reason, options) => {
+        return { requestId: deps.idGen(), status: 'pending' };
+      },
+    }));
+
+    toolRegistry.register(createConversationCompactHandler({
+      compact: async () => {
+        return { checkpointId: deps.idGen(), messagesCompacted: 0 };
+      },
+    }));
 
     // Update scheduled run to running
     const updatedRun: ScheduledRun = { ...run, status: 'running', startedAt: deps.tsGen() };
@@ -241,13 +241,11 @@ export function createSchedulerRuntimeRunner(
           llmProvider,
           embeddingProvider,
           eventBus: deps.eventBus,
-          decisionHandler,
+          toolRegistry,
           agentState,
           agentId: deps.agentId,
           approvalRequestRepo: deps.approvalRequestRepo,
           approvalDecisionRepo: deps.approvalDecisionRepo,
-          toolSummaries,
-          skillSummaries,
           runtimeCapabilities,
           compactionConfig: {
             maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
@@ -360,4 +358,3 @@ async function registerInstalledSkills(
     }
   }
 }
-

@@ -102,6 +102,7 @@ export interface BootstrapDefinition extends Timestamped, Versioned {
   defaultSkillInstallation: string[];
   completed: boolean;
   completedAt: IsoDateString | null;
+  coreTemplateVersion: number;
 }
 
 export type AgentDocument =

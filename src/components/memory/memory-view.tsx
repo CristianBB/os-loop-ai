@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useMemoryStore } from '@/stores/memory-store-context';
 import { MemoryCard } from './memory-card';
 import { cn } from '@/lib/ui/cn';
@@ -22,7 +22,13 @@ export function MemoryView() {
   const searchQuery = useMemoryStore((s) => s.searchQuery);
   const setFilter = useMemoryStore((s) => s.setFilter);
   const setSearchQuery = useMemoryStore((s) => s.setSearchQuery);
+  const loadEntries = useMemoryStore((s) => s.loadEntries);
   const deleteEntry = useMemoryStore((s) => s.deleteEntry);
+  const updateEntry = useMemoryStore((s) => s.updateEntry);
+
+  useEffect(() => {
+    loadEntries();
+  }, [loadEntries]);
 
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return entries;
@@ -86,6 +92,7 @@ export function MemoryView() {
                 key={entry.id}
                 entry={entry}
                 onDelete={deleteEntry}
+                onUpdate={updateEntry}
               />
             ))}
           </div>

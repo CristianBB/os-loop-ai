@@ -1,5 +1,52 @@
-import type { AgentDecision } from './runtime';
-import type { PlannerContext } from './runtime';
+// --- Normalized Message (provider-agnostic conversation format) ---
+
+export interface NormalizedMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool_result';
+  content: string;
+  toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }>;
+  toolResults?: Array<{ callId: string; content: string }>;
+}
+
+// --- Provider-agnostic tool definition for LLM calls ---
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+// --- What the LLM returns when calling a tool ---
+
+export interface ToolCallRequest {
+  id: string;       // provider-assigned call ID
+  name: string;
+  args: Record<string, unknown>;
+}
+
+// --- What we feed back after execution ---
+
+export interface ToolCallResult {
+  callId: string;
+  content: string;
+  isError: boolean;
+}
+
+// --- Streaming chunks from provider ---
+
+export type LlmResponseChunk =
+  | { type: 'text_delta'; content: string }
+  | { type: 'tool_call_start'; callId: string; name: string }
+  | { type: 'tool_call_delta'; callId: string; argsFragment: string }
+  | { type: 'tool_call_end'; callId: string }
+  | { type: 'done'; stopReason: 'end_turn' | 'tool_use' };
+
+// --- Non-streaming response ---
+
+export interface LlmResponse {
+  textContent: string | null;
+  toolCalls: ToolCallRequest[];
+  stopReason: 'end_turn' | 'tool_use';
+}
 
 // --- LLM Provider ---
 
@@ -18,28 +65,17 @@ export interface LlmProvider {
   readonly name: string;
   readonly capabilities: LlmProviderCapabilities;
 
-  generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk>;
-  generateDecisions(context: PlannerContext): Promise<AgentDecision[]>;
-}
+  generateResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): Promise<LlmResponse>;
 
-// --- Request / Response ---
-
-export interface LlmStructuredRequest {
-  context: PlannerContext;
-  responseFormat: Record<string, unknown>;
-}
-
-export interface LlmTextRequest {
-  context: PlannerContext;
-}
-
-export interface LlmTextChunk {
-  content: string;
-  done: boolean;
-}
-
-export interface LlmStructuredResponse {
-  decisions: AgentDecision[];
+  generateResponseStream(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): AsyncGenerator<LlmResponseChunk>;
 }
 
 // --- Voice capabilities ---

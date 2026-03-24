@@ -80,8 +80,8 @@ export function RunDetailView({ className }: { className?: string }) {
           <p>{formatDuration(run.startedAt, run.completedAt)}</p>
         </div>
         <div>
-          <span className="text-xs text-muted-foreground">Decisions</span>
-          <p>{run.decisionsExecuted}</p>
+          <span className="text-xs text-muted-foreground">Tool Calls</span>
+          <p>{run.toolCallsExecuted}</p>
         </div>
         <div>
           <span className="text-xs text-muted-foreground">Events</span>
@@ -114,7 +114,7 @@ export function RunDetailView({ className }: { className?: string }) {
                 {step.stepNumber}
               </span>
               <div className="min-w-0 flex-1">
-                <span className="font-medium">{step.decision.type}</span>
+                <span className="font-medium">{step.toolName}</span>
               </div>
               <span className="text-xs text-muted-foreground">
                 {formatDuration(step.startedAt, step.completedAt)}

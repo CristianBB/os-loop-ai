@@ -43,6 +43,7 @@ function createStubApprovalStore() {
     resolvedApprovals: [],
     selectedApprovalId: null,
     loading: false,
+    error: null,
     loadPendingApprovals: async () => {},
     loadResolvedApprovals: async () => {},
     approveRequest: async () => {},

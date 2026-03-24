@@ -64,10 +64,11 @@ describe('buildCoreAgentPrompt', () => {
     expect(prompt).toMatch(/do not assume.*voice|voice.*not.*always/i);
   });
 
-  it('mentions decision types the agent can emit', () => {
+  it('mentions tool names the agent can use', () => {
     const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
     expect(prompt).toMatch(/memory_write/);
     expect(prompt).toMatch(/marketplace_search/);
+    expect(prompt).toMatch(/self_modify_document/);
   });
 
   it('returns a non-empty string for any language', () => {
@@ -137,6 +138,31 @@ describe('buildCoreAgentPrompt', () => {
     expect(marketplaceIdx).toBeLessThan(generateIdx);
   });
 
+  // ─── Capability Gap Resolution ───
+
+  it('includes capability gap resolution section', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('## Capability Gap Resolution');
+  });
+
+  it('instructs agent to search marketplace before declining a request', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/do NOT immediately decline/i);
+    expect(prompt).toMatch(/marketplace_search.*relevant keywords/i);
+  });
+
+  it('instructs agent to suggest skill creation when marketplace has no results', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/no.*results.*found.*skill_generate_local/i);
+  });
+
+  it('places capability gap resolution after reuse-before-generate policy', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    const reuseIdx = prompt.indexOf('Reuse-Before-Generate');
+    const gapIdx = prompt.indexOf('Capability Gap Resolution');
+    expect(reuseIdx).toBeLessThan(gapIdx);
+  });
+
   // ─── Self-Modification Rules ───
 
   it('includes self-modification governance rules', () => {
@@ -167,7 +193,7 @@ describe('buildCoreAgentPrompt', () => {
 
   it('instructs one self_modify_document per document type', () => {
     const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
-    expect(prompt).toMatch(/ONE self_modify_document per document type/);
+    expect(prompt).toMatch(/self_modify_document.*per document type/);
   });
 
   it('allows additional fields on extensible documents', () => {

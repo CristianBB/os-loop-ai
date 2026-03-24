@@ -5,34 +5,12 @@ import type {
   AgentRunStep,
   RunStatus,
   RunTrigger,
-  AgentDecision,
-  ExecutionResult,
-  PlannerContext,
   ConversationMessage,
   ConversationCheckpointSummary,
   MemoryEntry,
   MemoryCategory,
   MemorySensitivity,
   RuntimeEventLogRecord,
-  RespondDecision,
-  ToolDecision,
-  SkillDecision,
-  MemoryWriteDecision,
-  ConversationCompactionDecision,
-  MarketplaceSearchDecision,
-  SkillGenerateLocalDecision,
-  SkillInstallDecision,
-  SkillUpdateLocalDecision,
-  SelfModifyDocumentDecision,
-  RequestApprovalDecision,
-  FinalizeRunDecision,
-  ToolExecutionResultEntry,
-  SkillExecutionResultEntry,
-  MarketplaceSearchResultEntry,
-  SkillInstallResult,
-  SkillGenerateLocalResult,
-  SkillUpdateLocalResult,
-  SelfModifyDocumentResult,
   PolicySet,
   AgentProfile,
   IdentityDefinition,
@@ -43,7 +21,11 @@ import type {
   BootstrapDefinition,
   LlmProvider,
   LlmProviderCapabilities,
-  LlmTextChunk,
+  LlmResponse,
+  LlmResponseChunk,
+  NormalizedMessage,
+  ToolDefinition,
+  ToolCallRequest,
   EmbeddingProvider,
   ApprovalRequest,
   ApprovalDecisionRecord,
@@ -51,6 +33,7 @@ import type {
   AgentChangeLog,
   AgentDocument,
   AgentDocumentType,
+  ToolManifest,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
 import type {
@@ -65,6 +48,8 @@ import type {
   AgentChangeLogRepository,
   AgentDocumentRepository,
 } from '@/lib/db/repositories/interfaces';
+import type { ToolRegistry, ToolRegistration } from '@/lib/tools/tool-registry';
+import type { ToolHandler } from '@/lib/tools/tool-handler';
 
 // Re-export from existing helpers
 export { makeId, ts, ts2 } from '../db/db-test-helpers';
@@ -203,6 +188,7 @@ export function makeBootstrapDefinition(
     defaultSkillInstallation: [],
     completed: true,
     completedAt: DEFAULT_TS,
+    coreTemplateVersion: 1,
     version: 1,
     createdAt: DEFAULT_TS,
     updatedAt: DEFAULT_TS,
@@ -226,74 +212,26 @@ export function makeAgentStateBundle(
   };
 }
 
-// ─── Decision Factories ───
+// ─── LlmResponse Factories ───
 
-export function makeRespondDecision(content = 'Hello!'): RespondDecision {
-  return { type: 'respond', content };
+export function makeTextResponse(text: string): LlmResponse {
+  return { textContent: text, toolCalls: [], stopReason: 'end_turn' };
 }
 
-export function makeToolDecision(
-  toolId = 'web_search',
-  args: Record<string, unknown> = { query: 'test' },
-): ToolDecision {
-  return { type: 'tool', toolId, args };
-}
-
-export function makeSkillDecision(
-  skillId = 'summarize',
-  args: Record<string, unknown> = { text: 'hello' },
-): SkillDecision {
-  return { type: 'skill', skillId, args };
-}
-
-export function makeMemoryWriteDecision(
-  category: MemoryCategory = 'episodic',
-  content = 'User prefers concise answers.',
-): MemoryWriteDecision {
-  return { type: 'memory_write', category, content, metadata: {} };
-}
-
-export function makeConversationCompactDecision(): ConversationCompactionDecision {
-  return { type: 'conversation_compact' };
-}
-
-export function makeMarketplaceSearchDecision(query = 'summarization'): MarketplaceSearchDecision {
-  return { type: 'marketplace_search', query, filters: null };
-}
-
-export function makeSkillInstallDecision(sourceRepositoryId = 'src-repo-1', skillSlug = 'mp-skill-1'): SkillInstallDecision {
-  return { type: 'skill_install', sourceRepositoryId, skillSlug };
-}
-
-export function makeSkillGenerateLocalDecision(
-  description = 'Generate a summarization skill',
-): SkillGenerateLocalDecision {
-  return { type: 'skill_generate_local', description, constraints: [] };
-}
-
-export function makeSkillUpdateLocalDecision(
-  skillId = 'skill-1',
-): SkillUpdateLocalDecision {
-  return { type: 'skill_update_local', skillId, changes: { version: '1.1.0' } };
-}
-
-export function makeSelfModifyDocumentDecision(): SelfModifyDocumentDecision {
+export function makeToolCallRequest(
+  name: string,
+  args: Record<string, unknown> = {},
+  id?: string,
+): ToolCallRequest {
   return {
-    type: 'self_modify_document',
-    documentType: 'user_model',
-    patch: { preferences: { theme: 'dark' } },
+    id: id ?? `call_${name}_${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    args,
   };
 }
 
-export function makeRequestApprovalDecision(
-  action = 'modify user model',
-  reason = 'Requires user consent',
-): RequestApprovalDecision {
-  return { type: 'request_approval', action, reason, options: ['approve', 'deny'] };
-}
-
-export function makeFinalizeRunDecision(): FinalizeRunDecision {
-  return { type: 'finalize_run' };
+export function makeToolCallResponse(toolCalls: ToolCallRequest[]): LlmResponse {
+  return { textContent: null, toolCalls, stopReason: 'tool_use' };
 }
 
 // ─── Stub Repositories ───
@@ -542,35 +480,54 @@ export function makeRuntimeCapabilitySnapshot(
 // ─── Stub LLM Provider ───
 
 export class StubLlmProvider implements LlmProvider {
-  readonly id = 'stub';
-  readonly name = 'Stub Provider';
+  readonly id = 'stub-provider';
+  readonly name = 'Stub';
   readonly capabilities: LlmProviderCapabilities = {
     streaming: true,
     functionCalling: true,
     vision: false,
-    maxContextTokens: 128000,
+    maxContextTokens: 8192,
   };
 
+  private responses: LlmResponse[];
   private callIndex = 0;
-  private decisionBatches: AgentDecision[][];
-  public capturedContexts: PlannerContext[] = [];
+  capturedSystemPrompt: string | null = null;
+  capturedMessages: NormalizedMessage[][] = [];
+  capturedTools: ToolDefinition[][] = [];
 
-  constructor(decisionBatches: AgentDecision[][]) {
-    this.decisionBatches = decisionBatches;
+  constructor(responses: LlmResponse[]) {
+    this.responses = responses;
   }
 
-  async *generateStream(_context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: 'stub response', done: true };
+  async generateResponse(systemPrompt: string, messages: NormalizedMessage[], tools: ToolDefinition[]): Promise<LlmResponse> {
+    this.capturedSystemPrompt = systemPrompt;
+    this.capturedMessages.push([...messages]);
+    this.capturedTools.push([...tools]);
+    return this.responses[this.callIndex++] ?? { textContent: '', toolCalls: [], stopReason: 'end_turn' };
   }
 
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    this.capturedContexts.push(context);
-    const batch = this.decisionBatches[this.callIndex];
-    if (!batch) {
-      return [{ type: 'finalize_run' }];
+  async *generateResponseStream(systemPrompt: string, messages: NormalizedMessage[], tools: ToolDefinition[]): AsyncGenerator<LlmResponseChunk> {
+    this.capturedSystemPrompt = systemPrompt;
+    this.capturedMessages.push([...messages]);
+    this.capturedTools.push([...tools]);
+    const response = this.responses[this.callIndex++] ?? { textContent: '', toolCalls: [], stopReason: 'end_turn' };
+
+    if (response.textContent) {
+      // Emit text in chunks
+      const text = response.textContent;
+      const chunkSize = 8;
+      for (let i = 0; i < text.length; i += chunkSize) {
+        yield { type: 'text_delta', content: text.slice(i, i + chunkSize) };
+      }
     }
-    this.callIndex++;
-    return batch;
+
+    for (const tc of response.toolCalls) {
+      yield { type: 'tool_call_start', callId: tc.id, name: tc.name };
+      yield { type: 'tool_call_delta', callId: tc.id, argsFragment: JSON.stringify(tc.args) };
+      yield { type: 'tool_call_end', callId: tc.id };
+    }
+
+    yield { type: 'done', stopReason: response.stopReason };
   }
 }
 
@@ -589,74 +546,66 @@ export class StubEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
-// ─── Stub Decision Handler ───
+// ─── Stub Tool Registry ───
 
-export interface DecisionHandlerCalls {
-  tool: ToolDecision[];
-  skill: SkillDecision[];
-  marketplaceSearch: MarketplaceSearchDecision[];
-  skillInstall: SkillInstallDecision[];
-  skillGenerateLocal: SkillGenerateLocalDecision[];
-  skillUpdateLocal: SkillUpdateLocalDecision[];
-  selfModifyDocument: SelfModifyDocumentDecision[];
-}
+export function createStubToolRegistry(): ToolRegistry {
+  const registrations = new Map<string, ToolRegistration>();
+  const nameToId = new Map<string, string>();
 
-export interface DecisionHandler {
-  handleTool(d: ToolDecision): Promise<ToolExecutionResultEntry>;
-  handleSkill(d: SkillDecision): Promise<SkillExecutionResultEntry>;
-  handleMarketplaceSearch(d: MarketplaceSearchDecision): Promise<MarketplaceSearchResultEntry>;
-  handleSkillInstall(d: SkillInstallDecision): Promise<SkillInstallResult>;
-  handleSkillGenerateLocal(d: SkillGenerateLocalDecision): Promise<SkillGenerateLocalResult>;
-  handleSkillUpdateLocal(d: SkillUpdateLocalDecision): Promise<SkillUpdateLocalResult>;
-  handleSelfModifyDocument(d: SelfModifyDocumentDecision): Promise<SelfModifyDocumentResult>;
-}
-
-export function createStubDecisionHandler(): {
-  handler: DecisionHandler;
-  calls: DecisionHandlerCalls;
-} {
-  const calls: DecisionHandlerCalls = {
-    tool: [],
-    skill: [],
-    marketplaceSearch: [],
-    skillInstall: [],
-    skillGenerateLocal: [],
-    skillUpdateLocal: [],
-    selfModifyDocument: [],
-  };
-
-  const handler: DecisionHandler = {
-    async handleTool(d) {
-      calls.tool.push(d);
-      return { type: 'tool', toolId: d.toolId, result: { ok: true }, error: null, duration: 50 };
+  return {
+    register(handler: ToolHandler): void {
+      const { manifest } = handler;
+      const reg: ToolRegistration = { handler, manifest };
+      registrations.set(manifest.id, reg);
+      nameToId.set(manifest.name, manifest.id);
     },
-    async handleSkill(d) {
-      calls.skill.push(d);
-      return { type: 'skill', skillId: d.skillId, result: { ok: true }, error: null, duration: 100 };
+    resolve(toolId: string): ToolRegistration | undefined {
+      return registrations.get(toolId);
     },
-    async handleMarketplaceSearch(d) {
-      calls.marketplaceSearch.push(d);
-      return { type: 'marketplace_search', resultCount: 1, results: [{ sourceRepositoryId: 'src-1', skillSlug: 'r1', title: 'Result', shortDescription: 'A result', sourceRepositoryUrl: 'https://repo.example.com' }], sourcesSummary: [{ sourceId: 'src-1', sourceLabel: 'Test Repo', status: 'success', resultCount: 1 }] };
+    resolveByName(name: string): ToolRegistration | undefined {
+      const id = nameToId.get(name);
+      if (!id) return undefined;
+      return registrations.get(id);
     },
-    async handleSkillInstall(d) {
-      calls.skillInstall.push(d);
-      return { type: 'skill_install', skillId: '01942e8f-8e3a-7000-8000-000000000090' as UUIDv7, version: '1.0.0', sourceRepositoryId: 'src-repo-1', sourceRepositoryUrl: 'https://repo.example.com' };
+    list(): ToolRegistration[] {
+      return [...registrations.values()];
     },
-    async handleSkillGenerateLocal(d) {
-      calls.skillGenerateLocal.push(d);
-      return { type: 'skill_generate_local', skillId: '01942e8f-8e3a-7000-8000-000000000091' as UUIDv7, skillName: 'generated-skill' };
-    },
-    async handleSkillUpdateLocal(d) {
-      calls.skillUpdateLocal.push(d);
-      return { type: 'skill_update_local', skillId: d.skillId, newVersion: '1.1.0' };
-    },
-    async handleSelfModifyDocument(d) {
-      calls.selfModifyDocument.push(d);
-      return { type: 'self_modify_document', documentType: d.documentType, newVersion: 2 };
+    summaries(): Array<{ id: string; name: string; description: string }> {
+      return [...registrations.values()].map(({ manifest }) => ({
+        id: manifest.id,
+        name: manifest.name,
+        description: manifest.description,
+      }));
     },
   };
+}
 
-  return { handler, calls };
+// ─── Stub Tool Handler Factory ───
+
+export function makeStubToolHandler(
+  name: string,
+  result: unknown = { ok: true },
+  overrides: Partial<ToolManifest> = {},
+): ToolHandler {
+  const manifest: ToolManifest = {
+    id: `01942e8f-8e3a-7000-8000-${name.padStart(12, '0')}` as UUIDv7,
+    name,
+    description: `${name} tool`,
+    version: '1.0.0',
+    inputSchema: { type: 'object', properties: {} },
+    outputSchema: { type: 'object', properties: {} },
+    permissions: [],
+    requiredBindings: [],
+    networkRequirements: [],
+    ...overrides,
+  };
+
+  return {
+    manifest,
+    async execute() {
+      return result;
+    },
+  };
 }
 
 // ─── ID Generator for sequential IDs ───

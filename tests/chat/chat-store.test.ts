@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createChatStore } from '@/stores/chat-store';
 import type { ChatStoreDeps } from '@/stores/chat-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { UUIDv7 } from '@/types';
+import type { UUIDv7, IsoDateString } from '@/types';
 import {
   makeSession,
   makeMessage,
@@ -127,6 +127,29 @@ describe('ChatStore', () => {
       sessionId,
       userMessage: 'Hello runtime',
     });
+  });
+
+  it('sendMessage clears activeEvents and pendingAssistantText from previous run', async () => {
+    const store = createChatStore(deps);
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+
+    // Simulate stale state from a prior run
+    store.getState().appendDelta('partial response');
+    store.getState().pushEvent({
+      eventId: '01942e8f-8e3a-7000-8000-000000000900' as UUIDv7,
+      runId: '01942e8f-8e3a-7000-8000-000000000901' as UUIDv7,
+      timestamp: '2025-01-15T10:30:00.000Z' as IsoDateString,
+      type: 'run.created',
+      payload: { sessionId, trigger: 'user_message' },
+    });
+    expect(store.getState().activeEvents).toHaveLength(1);
+    expect(store.getState().pendingAssistantText).toBe('partial response');
+
+    await store.getState().sendMessage('New question');
+
+    expect(store.getState().activeEvents).toEqual([]);
+    expect(store.getState().pendingAssistantText).toBe('');
   });
 
   it('appendDelta accumulates pending assistant text', () => {

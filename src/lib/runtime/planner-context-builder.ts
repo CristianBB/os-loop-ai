@@ -14,13 +14,6 @@ export interface PlannerContextBuilderInput {
   recentRawMessages: ConversationMessage[];
   checkpointSummaries: ConversationCheckpointSummary[];
   retrievedMemories: Array<{ content: string; category: MemoryCategory; score: number }>;
-  toolSummaries: Array<{ id: string; name: string; description: string }>;
-  skillSummaries: Array<{
-    id: string;
-    name: string;
-    description: string;
-    capabilities: string[];
-  }>;
   activeObjective: string;
   maxRecentTurns?: number;
   runtimeCapabilities?: RuntimeCapabilitySnapshot;
@@ -85,6 +78,28 @@ function buildPoliciesString(agentState: AgentStateBundle): string {
   return parts.join('\n');
 }
 
+function buildCurrentDocumentsSection(agentState: AgentStateBundle): string {
+  const sections: string[] = [];
+
+  const docEntries: Array<{ name: string; data: unknown }> = [
+    { name: 'agent_profile', data: agentState.profile },
+    { name: 'user_model', data: agentState.userModel },
+    { name: 'identity_definition', data: agentState.identity },
+    { name: 'soul_definition', data: agentState.soul },
+    { name: 'policy_set', data: agentState.policySet },
+  ];
+
+  for (const { name, data } of docEntries) {
+    if (data) {
+      sections.push(`### ${name}\n${JSON.stringify(data, null, 2)}`);
+    } else {
+      sections.push(`### ${name}\n(empty — not yet initialized)`);
+    }
+  }
+
+  return `## Current Agent Documents (use self_modify_document to update these)\n\n${sections.join('\n\n')}`;
+}
+
 function buildUserModelString(agentState: AgentStateBundle): string {
   if (!agentState.userModel) return '';
 
@@ -118,8 +133,7 @@ export function buildPlannerContext(input: PlannerContextBuilderInput): PlannerC
     systemPreamble: buildSystemPreamble(input.agentState, input.runtimeCapabilities),
     policies: buildPoliciesString(input.agentState),
     userModel: buildUserModelString(input.agentState),
-    toolSummaries: input.toolSummaries,
-    skillSummaries: input.skillSummaries,
+    currentDocuments: buildCurrentDocumentsSection(input.agentState),
     checkpointSummaries: input.checkpointSummaries,
     retrievedMemories: input.retrievedMemories,
     recentRawTurns,

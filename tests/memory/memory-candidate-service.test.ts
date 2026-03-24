@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { UUIDv7 } from '@/types';
-import type { MemoryWriteDecision } from '@/types/runtime';
 import {
   extractCandidate,
   extractCandidatesFromCheckpoint,
   shouldAcceptCandidate,
   type CandidateExtractionConfig,
   type AcceptancePolicy,
+  type MemoryWriteInput,
 } from '@/lib/memory/memory-candidate-service';
 
 const sessionId = '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7;
@@ -21,8 +21,7 @@ const config: CandidateExtractionConfig = {
   defaultImportance: 0.5,
 };
 
-const validDecision: MemoryWriteDecision = {
-  type: 'memory_write',
+const validDecision: MemoryWriteInput = {
   category: 'semantic',
   content: 'User prefers TypeScript over JavaScript',
   metadata: { confidence: 0.95, importance: 0.8 },
@@ -41,12 +40,12 @@ describe('extractCandidate', () => {
   });
 
   it('returns null when content is too short', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, content: 'short' };
+    const decision: MemoryWriteInput = { ...validDecision, content: 'short' };
     expect(extractCandidate(decision, sessionId, messageId, config)).toBeNull();
   });
 
   it('returns null when content is too long', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, content: 'x'.repeat(2001) };
+    const decision: MemoryWriteInput = { ...validDecision, content: 'x'.repeat(2001) };
     expect(extractCandidate(decision, sessionId, messageId, config)).toBeNull();
   });
 
@@ -56,7 +55,7 @@ describe('extractCandidate', () => {
   });
 
   it('uses default confidence when metadata lacks confidence', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, metadata: {} };
+    const decision: MemoryWriteInput = { ...validDecision, metadata: {} };
     const result = extractCandidate(decision, sessionId, messageId, config);
     expect(result!.confidence).toBe(0.7);
   });
@@ -67,7 +66,7 @@ describe('extractCandidate', () => {
   });
 
   it('uses default importance when metadata lacks importance', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, metadata: { confidence: 0.9 } };
+    const decision: MemoryWriteInput = { ...validDecision, metadata: { confidence: 0.9 } };
     const result = extractCandidate(decision, sessionId, messageId, config);
     expect(result!.importance).toBe(0.5);
   });

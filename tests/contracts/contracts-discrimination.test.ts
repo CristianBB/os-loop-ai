@@ -3,8 +3,6 @@ import type {
   IsoDateString,
   UUIDv7,
   ConversationMessageContentBlock,
-  AgentDecision,
-  ExecutionResult,
   RuntimeEvent,
   SkillStep,
 } from '@/types';
@@ -28,40 +26,6 @@ function narrowContentBlock(block: ConversationMessageContentBlock): string {
       return `note:${block.severity}:${block.note}`;
     case 'voice_transcript_reference':
       return `voice:${block.transcriptId}`;
-  }
-}
-
-function narrowDecision(d: AgentDecision): string {
-  switch (d.type) {
-    case 'respond': return `respond:${d.content}`;
-    case 'tool': return `tool:${d.toolId}`;
-    case 'skill': return `skill:${d.skillId}`;
-    case 'self_modify_document': return `doc:${d.documentType}`;
-    case 'memory_write': return `memory:${d.category}`;
-    case 'conversation_compact': return 'compact';
-    case 'marketplace_search': return `search:${d.query}`;
-    case 'skill_install': return `install:${d.sourceRepositoryId}:${d.skillSlug}`;
-    case 'skill_generate_local': return `generate:${d.description}`;
-    case 'skill_update_local': return `update:${d.skillId}`;
-    case 'request_approval': return `approval:${d.action}`;
-    case 'finalize_run': return 'finalize';
-  }
-}
-
-function narrowExecutionResult(r: ExecutionResult): string {
-  switch (r.type) {
-    case 'respond': return `respond:${r.messageId}`;
-    case 'tool': return `tool:${r.toolId}`;
-    case 'skill': return `skill:${r.skillId}`;
-    case 'self_modify_document': return `doc:${r.documentType}`;
-    case 'memory_write': return `memory:${r.memoryId}`;
-    case 'conversation_compact': return `compact:${r.checkpointId}`;
-    case 'marketplace_search': return `search:${r.resultCount}`;
-    case 'skill_install': return `install:${r.skillId}`;
-    case 'skill_generate_local': return `generate:${r.skillId}`;
-    case 'skill_update_local': return `update:${r.skillId}`;
-    case 'request_approval': return `approval:${r.decision}`;
-    case 'finalize_run': return `finalize:${r.summary}`;
   }
 }
 
@@ -135,58 +99,6 @@ describe('ConversationMessageContentBlock discrimination', () => {
   });
 });
 
-describe('AgentDecision discrimination', () => {
-  const decisions: AgentDecision[] = [
-    { type: 'respond', content: 'Hello' },
-    { type: 'tool', toolId: 'search', args: {} },
-    { type: 'skill', skillId: 'sum', args: {} },
-    { type: 'self_modify_document', documentType: 'agent_profile', patch: {} },
-    { type: 'memory_write', category: 'episodic', content: 'test', metadata: {} },
-    { type: 'conversation_compact' },
-    { type: 'marketplace_search', query: 'search tool', filters: null },
-    { type: 'skill_install', sourceRepositoryId: 'src-1', skillSlug: 'mp-1' },
-    { type: 'skill_generate_local', description: 'A summarizer', constraints: [] },
-    { type: 'skill_update_local', skillId: 's1', changes: {} },
-    { type: 'request_approval', action: 'delete', reason: 'cleanup', options: ['yes', 'no'] },
-    { type: 'finalize_run' },
-  ];
-
-  it('narrows all 12 decision types', () => {
-    expect(decisions).toHaveLength(12);
-    for (const d of decisions) {
-      expect(narrowDecision(d)).toBeTruthy();
-    }
-  });
-
-  it.each(decisions.map((d) => [d.type, d] as const))('narrows %s', (_type, decision) => {
-    expect(narrowDecision(decision)).toBeTruthy();
-  });
-});
-
-describe('ExecutionResult discrimination', () => {
-  const results: ExecutionResult[] = [
-    { type: 'respond', messageId: id },
-    { type: 'tool', toolId: 'search', result: {}, error: null, duration: 100 },
-    { type: 'skill', skillId: 'sum', result: {}, error: null, duration: 200 },
-    { type: 'self_modify_document', documentType: 'user_model', newVersion: 2 },
-    { type: 'memory_write', memoryId: id },
-    { type: 'conversation_compact', checkpointId: id, messagesCompacted: 20 },
-    { type: 'marketplace_search', resultCount: 5, results: [], sourcesSummary: [] },
-    { type: 'skill_install', skillId: id, version: '1.0.0', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' },
-    { type: 'skill_generate_local', skillId: id, skillName: 'summarizer' },
-    { type: 'skill_update_local', skillId: 's1', newVersion: '1.1.0' },
-    { type: 'request_approval', decision: 'approve', resolvedBy: 'user' },
-    { type: 'finalize_run', summary: 'Done', totalDecisions: 3, totalDuration: 5000 },
-  ];
-
-  it('narrows all 12 result types', () => {
-    expect(results).toHaveLength(12);
-    for (const r of results) {
-      expect(narrowExecutionResult(r)).toBeTruthy();
-    }
-  });
-});
-
 describe('SkillStep discrimination', () => {
   const steps: SkillStep[] = [
     { type: 'tool_call', toolId: 'search', args: {} },
@@ -234,7 +146,8 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('skill.install.completed', { skillId: 's1', skillName: 'Search', version: '1.0.0', sourceRepositoryId: 'src-1', sourceRepositoryUrl: 'https://repo.example.com' }),
     makeEvent('skill.generate.started', { description: 'A summarizer', fallbackAfterSearch: false }),
     makeEvent('skill.generate.completed', { skillId: 's1', skillName: 'Summarizer' }),
-    makeEvent('approval.requested', { action: 'delete', reason: 'cleanup', options: ['yes'] }),
+    makeEvent('approval.created', { requestId: id, runId: id, action: 'delete', reason: 'cleanup' }),
+    makeEvent('approval.requested', { requestId: id, action: 'delete', reason: 'cleanup', options: ['yes'] }),
     makeEvent('approval.resolved', { decision: 'yes', resolvedBy: 'user' }),
     makeEvent('assistant.message.started', { messageId: 'm1' }),
     makeEvent('assistant.message.delta', { messageId: 'm1', content: 'Hello' }),
@@ -244,8 +157,8 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'listening', metadata: null }),
   ];
 
-  it('covers all 29 event types', () => {
-    expect(events).toHaveLength(29);
+  it('covers all 30 event types', () => {
+    expect(events).toHaveLength(30);
   });
 
   it.each(events.map((e) => [e.type, e] as const))('narrows %s', (_type, event) => {

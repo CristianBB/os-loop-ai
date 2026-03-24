@@ -5,7 +5,6 @@ import { GeminiProvider } from '@/lib/providers/gemini/gemini-provider';
 import { ProviderError } from '@/lib/providers/provider-error';
 import type { ProviderConfig } from '@/lib/providers/provider-config';
 import {
-  makePlannerContext,
   makeFakeGetApiKey,
   FAKE_API_KEY,
   sseEvent,
@@ -45,8 +44,8 @@ describe('GeminiProvider', () => {
     expect(provider.capabilities.functionCalling).toBe(true);
     expect(provider.capabilities.vision).toBe(true);
     expect(provider.capabilities.maxContextTokens).toBe(1000000);
-    expect(typeof provider.generateStream).toBe('function');
-    expect(typeof provider.generateDecisions).toBe('function');
+    expect(typeof provider.generateResponse).toBe('function');
+    expect(typeof provider.generateResponseStream).toBe('function');
   });
 
   it('capabilities do not include voice or realtime', () => {
@@ -56,7 +55,7 @@ describe('GeminiProvider', () => {
     expect(provider.capabilities.realtimeConversation).toBeUndefined();
   });
 
-  it('generateStream yields LlmTextChunk objects from SSE response', async () => {
+  it('generateResponseStream yields LlmResponseChunk from SSE response', async () => {
     server.use(
       http.post(`${BASE_URL}/models/gemini-1.5-pro:streamGenerateContent`, () => {
         const body =
@@ -70,30 +69,32 @@ describe('GeminiProvider', () => {
     );
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
-    const chunks: Array<{ content: string; done: boolean }> = [];
-    for await (const chunk of provider.generateStream(makePlannerContext())) {
+    const chunks: Array<{ type: string }> = [];
+    for await (const chunk of provider.generateResponseStream('system prompt', [{ role: 'user', content: 'hi' }], [])) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThanOrEqual(1);
-    expect(chunks.some((c) => c.content === 'Hello')).toBe(true);
-    expect(chunks[chunks.length - 1].done).toBe(true);
+    const textChunks = chunks.filter((c) => c.type === 'text_delta');
+    expect(textChunks.length).toBeGreaterThanOrEqual(1);
+    const doneChunks = chunks.filter((c) => c.type === 'done');
+    expect(doneChunks).toHaveLength(1);
   });
 
-  it('generateDecisions returns AgentDecision array', async () => {
-    const decisions = [{ type: 'respond', content: 'Gemini response.' }];
+  it('generateResponse returns LlmResponse with text', async () => {
     server.use(
       http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, () => {
         return HttpResponse.json({
-          candidates: [{ content: { parts: [{ text: JSON.stringify(decisions) }] } }],
+          candidates: [{ content: { parts: [{ text: 'Gemini response.' }] }, finishReason: 'STOP' }],
         });
       }),
     );
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
-    const result = await provider.generateDecisions(makePlannerContext());
-    expect(result).toHaveLength(1);
-    expect(result[0].type).toBe('respond');
+    const result = await provider.generateResponse('system', [{ role: 'user', content: 'hi' }], []);
+    expect(result.textContent).toBe('Gemini response.');
+    expect(result.toolCalls).toEqual([]);
+    expect(result.stopReason).toBe('end_turn');
   });
 
   it('sends API key as query parameter', async () => {
@@ -102,13 +103,13 @@ describe('GeminiProvider', () => {
       http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, ({ request }) => {
         capturedUrl = request.url;
         return HttpResponse.json({
-          candidates: [{ content: { parts: [{ text: '[]' }] } }],
+          candidates: [{ content: { parts: [{ text: '' }] } }],
         });
       }),
     );
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext());
+    await provider.generateResponse('system', [], []);
     expect(capturedUrl).toContain(`key=${FAKE_API_KEY}`);
   });
 
@@ -124,7 +125,7 @@ describe('GeminiProvider', () => {
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateDecisions(makePlannerContext());
+      await provider.generateResponse('system', [], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -144,7 +145,7 @@ describe('GeminiProvider', () => {
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateDecisions(makePlannerContext());
+      await provider.generateResponse('system', [], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -158,13 +159,13 @@ describe('GeminiProvider', () => {
       http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, async ({ request }) => {
         capturedBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({
-          candidates: [{ content: { parts: [{ text: '[]' }] } }],
+          candidates: [{ content: { parts: [{ text: '' }] } }],
         });
       }),
     );
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext({ systemPreamble: 'System instructions here' }));
+    await provider.generateResponse('System instructions here', [{ role: 'user', content: 'hi' }], []);
     expect(capturedBody.systemInstruction).toBeDefined();
   });
 });

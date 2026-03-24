@@ -1,5 +1,4 @@
-import type { AgentDecision, LlmTextChunk, PlannerContext } from '@/types';
-import type { LlmProvider, LlmProviderCapabilities } from '@/types';
+import type { LlmProvider, LlmProviderCapabilities, LlmResponse, LlmResponseChunk, NormalizedMessage, ToolDefinition } from '@/types';
 
 export class LocalFallbackProvider implements LlmProvider {
   readonly id = 'local-fallback';
@@ -11,31 +10,36 @@ export class LocalFallbackProvider implements LlmProvider {
     maxContextTokens: 8192,
   };
 
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: this.buildResponse(context), done: true };
+  async generateResponse(
+    _systemPrompt: string,
+    messages: NormalizedMessage[],
+    _tools: ToolDefinition[],
+  ): Promise<LlmResponse> {
+    return {
+      textContent: this.buildResponse(messages),
+      toolCalls: [],
+      stopReason: 'end_turn',
+    };
   }
 
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    return [
-      {
-        type: 'respond',
-        content: this.buildResponse(context),
-      },
-      {
-        type: 'finalize_run',
-      },
-    ];
+  async *generateResponseStream(
+    _systemPrompt: string,
+    messages: NormalizedMessage[],
+    _tools: ToolDefinition[],
+  ): AsyncGenerator<LlmResponseChunk> {
+    const content = this.buildResponse(messages);
+    const chunkSize = 8;
+    for (let i = 0; i < content.length; i += chunkSize) {
+      yield { type: 'text_delta', content: content.slice(i, i + chunkSize) };
+    }
+    yield { type: 'done', stopReason: 'end_turn' };
   }
 
-  private buildResponse(context: PlannerContext): string {
-    const lastUserMessage =
-      [...context.recentRawTurns]
-        .reverse()
-        .find((turn) => turn.role === 'user')
-        ?.contentBlocks.find(
-          (block): block is Extract<typeof block, { type: 'text' }> =>
-            block.type === 'text' && 'text' in block && Boolean(block.text.trim()),
-        )?.text ?? '';
+  private buildResponse(messages: NormalizedMessage[]): string {
+    const lastUserMessage = [...messages]
+      .reverse()
+      .find((m) => m.role === 'user')
+      ?.content ?? '';
 
     if (!lastUserMessage) {
       return 'Ready when you are.';

@@ -5,10 +5,10 @@ import {
   resolveOnboardingStage,
 } from '@/lib/runtime/runtime-capability-snapshot';
 import type { RuntimeCapabilitySnapshotInput } from '@/lib/runtime/runtime-capability-snapshot';
-import type { LlmProvider, LlmProviderCapabilities, LlmTextChunk, PlannerContext, AgentDecision } from '@/types';
+import type { LlmProvider, LlmProviderCapabilities, LlmResponseChunk, LlmResponse, NormalizedMessage, ToolDefinition } from '@/types';
 import { makeAgentSettings } from './runtime-test-helpers';
 
-function makeMockProvider(overrides: Partial<LlmProvider> & { capabilities?: Partial<LlmProviderCapabilities> } = {}): LlmProvider {
+function makeMockProvider(overrides: Partial<Omit<LlmProvider, 'capabilities'>> & { capabilities?: Partial<LlmProviderCapabilities> } = {}): LlmProvider {
   const { capabilities: capOverrides, ...rest } = overrides;
   return {
     id: 'openai',
@@ -20,11 +20,19 @@ function makeMockProvider(overrides: Partial<LlmProvider> & { capabilities?: Par
       maxContextTokens: 128000,
       ...capOverrides,
     },
-    async *generateStream(): AsyncGenerator<LlmTextChunk> {
-      yield { content: '', done: true };
+    async generateResponse(
+      _systemPrompt: string,
+      _messages: NormalizedMessage[],
+      _tools: ToolDefinition[],
+    ): Promise<LlmResponse> {
+      return { textContent: '', toolCalls: [], stopReason: 'end_turn' };
     },
-    async generateDecisions(): Promise<AgentDecision[]> {
-      return [{ type: 'finalize_run' }];
+    async *generateResponseStream(
+      _systemPrompt: string,
+      _messages: NormalizedMessage[],
+      _tools: ToolDefinition[],
+    ): AsyncGenerator<LlmResponseChunk> {
+      yield { type: 'done', stopReason: 'end_turn' };
     },
     ...rest,
   };

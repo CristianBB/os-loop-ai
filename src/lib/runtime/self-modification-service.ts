@@ -1,9 +1,9 @@
 import type {
   UUIDv7,
   IsoDateString,
-  SelfModifyDocumentDecision,
   AgentChangeLog,
   AgentDocument,
+  AgentDocumentType,
 } from '@/types';
 import type { AgentDocumentRepository, AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -24,24 +24,29 @@ export interface SelfModificationResult {
   changeLogId?: UUIDv7;
 }
 
+export interface SelfModifyDocumentInput {
+  documentType: AgentDocumentType;
+  patch: Record<string, unknown>;
+}
+
 export async function applySelfModification(
   deps: SelfModificationServiceDeps,
-  decision: SelfModifyDocumentDecision,
+  input: SelfModifyDocumentInput,
   runId: UUIDv7,
 ): Promise<SelfModificationResult> {
   const { agentDocumentRepo, changeLogRepo, eventBus, idGen, tsGen } = deps;
 
   // Validate the patch
-  const validation = validateDocumentPatch(decision.documentType, decision.patch, 'agent');
+  const validation = validateDocumentPatch(input.documentType, input.patch, 'agent');
   if (!validation.valid) {
     return { success: false, error: validation.reason };
   }
 
   // Find the existing document
-  const docs = await agentDocumentRepo.getByDocumentType(decision.documentType);
+  const docs = await agentDocumentRepo.getByDocumentType(input.documentType);
   const existing = docs[0];
   if (!existing) {
-    return { success: false, error: `Document of type ${decision.documentType} not found` };
+    return { success: false, error: `Document of type ${input.documentType} not found` };
   }
 
   // Snapshot the previous state
@@ -51,7 +56,7 @@ export async function applySelfModification(
   // Apply the patch
   const merged: AgentDocument = {
     ...existing,
-    ...decision.patch,
+    ...input.patch,
     // Preserve immutable fields
     id: existing.id,
     documentType: existing.documentType,
@@ -71,12 +76,12 @@ export async function applySelfModification(
   const changeLog: AgentChangeLog = {
     id: changeLogId,
     runId,
-    documentType: decision.documentType,
+    documentType: input.documentType,
     documentId: existing.id,
     initiatedBy: 'agent',
     previousSnapshot,
     newSnapshot,
-    patch: decision.patch,
+    patch: input.patch,
     previousVersion,
     newVersion,
     createdAt: tsGen(),
@@ -91,7 +96,7 @@ export async function applySelfModification(
     type: 'document.changed',
     payload: {
       changeLogId,
-      documentType: decision.documentType,
+      documentType: input.documentType,
       documentId: existing.id,
       initiatedBy: 'agent',
     },

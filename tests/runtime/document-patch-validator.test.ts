@@ -28,10 +28,9 @@ describe('DocumentPatchValidator', () => {
   });
 
   describe('policy_set', () => {
-    it('always rejects agent-initiated patches', () => {
+    it('allows agent-initiated patches (extensible)', () => {
       const result = validateDocumentPatch('policy_set', { memoryAcceptanceThresholds: {} }, 'agent');
-      expect(result.valid).toBe(false);
-      expect(result.reason).toContain('forbidden');
+      expect(result.valid).toBe(true);
     });
   });
 
@@ -41,10 +40,14 @@ describe('DocumentPatchValidator', () => {
       expect(result.valid).toBe(true);
     });
 
-    it('forbids behavioralAnchors', () => {
+    it('allows behavioralAnchors (extensible)', () => {
       const result = validateDocumentPatch('identity_definition', { behavioralAnchors: ['new anchor'] }, 'agent');
-      expect(result.valid).toBe(false);
-      expect(result.forbiddenFields).toContain('behavioralAnchors');
+      expect(result.valid).toBe(true);
+    });
+
+    it('allows arbitrary fields (extensible)', () => {
+      const result = validateDocumentPatch('identity_definition', { customField: 'value' }, 'agent');
+      expect(result.valid).toBe(true);
     });
   });
 
@@ -54,10 +57,14 @@ describe('DocumentPatchValidator', () => {
       expect(result.valid).toBe(true);
     });
 
-    it('forbids ethicalBoundaries', () => {
-      const result = validateDocumentPatch('soul_definition', { ethicalBoundaries: ['none'] }, 'agent');
-      expect(result.valid).toBe(false);
-      expect(result.forbiddenFields).toContain('ethicalBoundaries');
+    it('allows ethicalBoundaries (extensible)', () => {
+      const result = validateDocumentPatch('soul_definition', { ethicalBoundaries: ['Do no harm'] }, 'agent');
+      expect(result.valid).toBe(true);
+    });
+
+    it('allows arbitrary fields (extensible)', () => {
+      const result = validateDocumentPatch('soul_definition', { customTone: 'warm' }, 'agent');
+      expect(result.valid).toBe(true);
     });
   });
 

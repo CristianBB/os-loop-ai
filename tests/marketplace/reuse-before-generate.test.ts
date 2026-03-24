@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import type { MarketplaceServiceDeps } from '@/lib/marketplace/marketplace-service';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { makeSkillPackage, makeSkillManifest } from '../skills/skill-test-helpers';
@@ -176,12 +176,8 @@ describe('reuse-before-generate resolution policy', () => {
       tsGen: mockTsGen,
     };
 
-    const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-    const result = await handler.handleMarketplaceSearch({
-      type: 'marketplace_search',
-      query: 'translation',
-      filters: null,
-    });
+    const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+    const result = await handler.handleMarketplaceSearch('translation', null);
 
     expect(result.resultCount).toBe(1);
     expect(result.results[0].skillSlug).toBe('translate-skill');
@@ -214,12 +210,8 @@ describe('reuse-before-generate resolution policy', () => {
       tsGen: mockTsGen,
     };
 
-    const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-    const searchResult = await handler.handleMarketplaceSearch({
-      type: 'marketplace_search',
-      query: 'quantum-compute',
-      filters: null,
-    });
+    const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+    const searchResult = await handler.handleMarketplaceSearch('quantum-compute', null);
 
     expect(searchResult.resultCount).toBe(0);
     expect(searchResult.sourcesSummary).toBeDefined();
@@ -246,12 +238,8 @@ describe('reuse-before-generate resolution policy', () => {
       tsGen: mockTsGen,
     };
 
-    const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-    const searchResult = await handler.handleMarketplaceSearch({
-      type: 'marketplace_search',
-      query: 'anything',
-      filters: null,
-    });
+    const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+    const searchResult = await handler.handleMarketplaceSearch('anything', null);
 
     // Graceful degradation: returns empty, allowing runtime to fall through to generate
     expect(searchResult.resultCount).toBe(0);
@@ -291,12 +279,8 @@ describe('reuse-before-generate resolution policy', () => {
       tsGen: mockTsGen,
     };
 
-    const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-    const installResult = await handler.handleSkillInstall({
-      type: 'skill_install',
-      sourceRepositoryId: 'repo-reuse-004',
-      skillSlug: 'installed-via-repository',
-    });
+    const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+    const installResult = await handler.handleSkillInstall('repo-reuse-004', 'installed-via-repository');
 
     // After install, skill is in the registry and can be reused
     const resolved = skillRegistry.resolve(installResult.skillId);

@@ -75,7 +75,7 @@ describe('Database transactions', () => {
         status: 'running',
         startedAt: ts,
         completedAt: null,
-        decisionsExecuted: 0,
+        toolCallsExecuted: 0,
         error: null,
       };
 
@@ -85,8 +85,11 @@ describe('Database transactions', () => {
         id: makeId(2),
         runId: makeId(1),
         stepNumber: 1,
-        decision: { type: 'finalize_run' },
-        result: { type: 'finalize_run', summary: 'Done', totalDecisions: 1, totalDuration: 500 },
+        toolCallId: 'call-finalize-1',
+        toolName: 'finalize_run',
+        args: {},
+        result: JSON.stringify({ summary: 'Done', totalDecisions: 1, totalDuration: 500 }),
+        isError: false,
         startedAt: ts,
         completedAt: ts2,
       };
@@ -96,7 +99,7 @@ describe('Database transactions', () => {
       const updatedRun = await db.agentRuns.get(run.id);
       expect(updatedRun!.status).toBe('completed');
       expect(updatedRun!.completedAt).toBe(ts2);
-      expect(updatedRun!.decisionsExecuted).toBe(1);
+      expect(updatedRun!.toolCallsExecuted).toBe(1);
 
       const savedStep = await db.agentRunSteps.get(step.id);
       expect(savedStep).toBeDefined();

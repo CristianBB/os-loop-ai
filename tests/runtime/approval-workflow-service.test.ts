@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { UUIDv7, RuntimeEvent, AgentDecision, RuntimeEventType, RuntimeEventOf } from '@/types';
+import type { UUIDv7, RuntimeEvent, RuntimeEventType, RuntimeEventOf } from '@/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import {
   StubApprovalRequestRepository,
@@ -49,21 +49,20 @@ describe('ApprovalWorkflowService', () => {
   });
 
   describe('createApprovalRequest', () => {
-    it('persists an ApprovalRequest with pending status and gated decision', async () => {
-      const gatedDecision: AgentDecision = {
-        type: 'self_modify_document',
+    it('persists an ApprovalRequest with pending status and gated data', async () => {
+      const gatedData: Record<string, unknown> = {
         documentType: 'user_model',
         patch: { preferences: { theme: 'dark' } },
       };
 
       const request = await createApprovalRequest(
-        deps, runId, sessionId, 'self_modify_document', 'Requires approval', ['approve', 'deny'], gatedDecision,
+        deps, runId, sessionId, 'self_modify_document', 'Requires approval', ['approve', 'deny'], gatedData,
       );
 
       expect(request.status).toBe('pending');
       expect(request.runId).toBe(runId);
       expect(request.sessionId).toBe(sessionId);
-      expect(request.gatedDecision).toEqual(gatedDecision as unknown as Record<string, unknown>);
+      expect(request.gatedDecision).toEqual(gatedData);
 
       const persisted = await approvalRequestRepo.get(request.id);
       expect(persisted).toBeDefined();

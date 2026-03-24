@@ -1,5 +1,4 @@
 import type { IsoDateString, UUIDv7 } from './common';
-import type { AgentDecision, ExecutionResult } from './runtime';
 import type { RuntimeEvent } from './events';
 import type { PlannerContext } from './runtime';
 
@@ -24,8 +23,11 @@ export interface StepInspectionRecord {
   readonly id: UUIDv7;
   readonly runId: UUIDv7;
   stepNumber: number;
-  decision: AgentDecision;
-  result: ExecutionResult;
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  result: string;
+  isError: boolean;
   plannerContextSnapshot: PlannerContext | null;
   duration: number;
 }

@@ -4,26 +4,16 @@ import {
   makeAgentStateBundle,
   makeAgentSettings,
   makeUserMessage,
-  makeAssistantMessage,
+  StubLlmProvider,
+  makeTextResponse,
 } from './runtime-test-helpers';
 import { buildRuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
-import type { RuntimeCapabilitySnapshotInput } from '@/lib/runtime/runtime-capability-snapshot';
-import type { ConversationCheckpointSummary, UUIDv7, IsoDateString, LlmProvider, LlmProviderCapabilities, LlmTextChunk, AgentDecision } from '@/types';
-
-function makeStubProvider(): LlmProvider {
-  return {
-    id: 'openai',
-    name: 'OpenAI',
-    capabilities: { streaming: true, functionCalling: true, vision: false, maxContextTokens: 128000 },
-    async *generateStream(): AsyncGenerator<LlmTextChunk> { yield { content: '', done: true }; },
-    async generateDecisions(): Promise<AgentDecision[]> { return [{ type: 'finalize_run' }]; },
-  };
-}
+import type { ConversationCheckpointSummary, UUIDv7, IsoDateString } from '@/types';
 
 function makeTestSnapshot(): ReturnType<typeof buildRuntimeCapabilitySnapshot> {
   return buildRuntimeCapabilitySnapshot({
-    llmProvider: makeStubProvider(),
-    settings: makeAgentSettings(),
+    llmProvider: new StubLlmProvider([makeTextResponse('')]),
+    settings: makeAgentSettings({ defaultProvider: 'openai', model: 'gpt-4o' }),
     toolSummaries: [{ id: 't1', name: 'local_datetime', description: 'Get date/time' }],
     skillSummaries: [],
     memoryCount: 5,
@@ -43,8 +33,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -69,8 +57,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -85,8 +71,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -101,8 +85,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -119,8 +101,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: messages,
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       maxRecentTurns: 10,
     });
@@ -139,8 +119,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: messages,
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -168,8 +146,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [checkpoint],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -188,8 +164,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: memories,
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -199,32 +173,12 @@ describe('PlannerContextBuilder', () => {
     expect(ctx.retrievedMemories[0].score).toBe(0.92);
   });
 
-  it('passes tool and skill summaries through', () => {
-    const tools = [{ id: 't1', name: 'web_search', description: 'Search' }];
-    const skills = [{ id: 's1', name: 'summarize', description: 'Summarize', capabilities: ['text'] }];
-
-    const ctx = buildPlannerContext({
-      agentState: makeAgentStateBundle(),
-      recentRawMessages: [],
-      checkpointSummaries: [],
-      retrievedMemories: [],
-      toolSummaries: tools,
-      skillSummaries: skills,
-      activeObjective: '',
-    });
-
-    expect(ctx.toolSummaries).toEqual(tools);
-    expect(ctx.skillSummaries).toEqual(skills);
-  });
-
   it('passes active objective through', () => {
     const ctx = buildPlannerContext({
       agentState: makeAgentStateBundle(),
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: 'Help the user debug their app.',
     });
 
@@ -237,15 +191,12 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       runtimeCapabilities: makeTestSnapshot(),
     });
 
     expect(ctx.systemPreamble).toContain('## Runtime Status');
     expect(ctx.systemPreamble).toContain('[active]');
-    expect(ctx.systemPreamble).toContain('OpenAI');
   });
 
   it('omits runtime status section when runtimeCapabilities not provided', () => {
@@ -254,8 +205,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -268,8 +217,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -282,8 +229,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       runtimeCapabilities: makeTestSnapshot(),
     });
@@ -293,7 +238,7 @@ describe('PlannerContextBuilder', () => {
 
   it('includes locale in runtime status when snapshot provided', () => {
     const snapshot = buildRuntimeCapabilitySnapshot({
-      llmProvider: makeStubProvider(),
+      llmProvider: new StubLlmProvider([makeTextResponse('')]),
       settings: makeAgentSettings(),
       toolSummaries: [],
       skillSummaries: [],
@@ -309,8 +254,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       runtimeCapabilities: snapshot,
     });
@@ -324,8 +267,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -338,8 +279,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -352,8 +291,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -363,7 +300,7 @@ describe('PlannerContextBuilder', () => {
 
   it('passes onboardingStage from snapshot to core prompt for non-complete stage', () => {
     const snapshot = buildRuntimeCapabilitySnapshot({
-      llmProvider: makeStubProvider(),
+      llmProvider: new StubLlmProvider([makeTextResponse('')]),
       settings: makeAgentSettings(),
       toolSummaries: [],
       skillSummaries: [],
@@ -379,8 +316,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       runtimeCapabilities: snapshot,
     });
@@ -395,8 +330,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       runtimeCapabilities: makeTestSnapshot(),
     });

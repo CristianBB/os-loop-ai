@@ -16,8 +16,8 @@ export {
   checkForRepositoryUpdates,
 } from './marketplace-service';
 
-export type { MarketplaceDecisionHandlerDeps } from './marketplace-decision-handler';
-export { createMarketplaceDecisionHandler } from './marketplace-decision-handler';
+export type { MarketplaceHandlerDeps } from './marketplace-decision-handler';
+export { createMarketplaceHandler } from './marketplace-decision-handler';
 
 export { createNoopRepositoryAdapter } from './noop-repository-adapter';
 

@@ -279,16 +279,57 @@ function renderContent(
         </div>
       );
 
-    case 'memory.persisted':
+    case 'memory.persisted': {
+      const memoryCategoryLabels: Record<string, string> = {
+        user: 'User preference',
+        episodic: 'Experience',
+        semantic: 'Knowledge',
+        checkpoint: 'Checkpoint',
+      };
+      const memoryCategoryBadgeStyles: Record<string, string> = {
+        user: 'bg-purple-600 text-white dark:bg-purple-500',
+        episodic: 'bg-blue-500 text-white dark:bg-blue-600',
+        semantic: 'bg-green-600 text-white dark:bg-green-600',
+        checkpoint: 'bg-amber-500 text-white dark:bg-amber-600',
+      };
+      const categoryLabel = memoryCategoryLabels[event.payload.category] ?? event.payload.category;
+      const badgeStyle = memoryCategoryBadgeStyles[event.payload.category] ?? 'bg-secondary text-secondary-foreground';
       return (
         <div className="space-y-1 text-muted-foreground">
           <div className="flex items-center gap-2">
             <BrainIcon className="h-3 w-3 shrink-0" />
-            <span className="font-medium">Memory saved ({event.payload.category})</span>
+            <span className="font-medium">Memory saved</span>
+            <span className={cn('inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium', badgeStyle)}>
+              {categoryLabel}
+            </span>
           </div>
           <p className="text-xs pl-5 break-words">{event.payload.summary}</p>
         </div>
       );
+    }
+
+    case 'document.changed': {
+      const docTypeLabels: Record<string, string> = {
+        user_model: 'User Model',
+        agent_profile: 'Agent Profile',
+        identity_definition: 'Identity',
+        soul_definition: 'Soul',
+        policy_set: 'Policies',
+        agent_settings: 'Settings',
+      };
+      const docLabel = docTypeLabels[event.payload.documentType] ?? event.payload.documentType;
+      return (
+        <div className="space-y-1 text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <PencilIcon className="h-3 w-3 shrink-0 text-teal-500" />
+            <span className="font-medium">Document updated</span>
+            <span className={cn('inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-teal-600 text-white dark:bg-teal-500')}>
+              {docLabel}
+            </span>
+          </div>
+        </div>
+      );
+    }
 
     case 'conversation.compacted':
       return (
@@ -396,6 +437,14 @@ function ShieldIcon({ className }: { className?: string }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+    </svg>
+  );
+}
+
+function PencilIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
     </svg>
   );
 }

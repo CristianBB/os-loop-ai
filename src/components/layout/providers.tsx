@@ -51,6 +51,8 @@ import { createMemoryStore } from '@/stores/memory-store';
 import { MemoryStoreContext } from '@/stores/memory-store-context';
 import { createVaultStore } from '@/stores/vault-store';
 import { VaultStoreContext } from '@/stores/vault-store-context';
+import { createAgentDocumentStore } from '@/stores/agent-document-store';
+import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
@@ -246,6 +248,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
     const memory = createMemoryStore({ memoryRepo });
 
+    const agentDocument = createAgentDocumentStore({ agentDocumentRepo });
+
     const vault = createVaultStore({
       secretRepo,
       bindingRepo,
@@ -262,6 +266,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       observabilityStore: observability,
       onboardingStore: onboarding,
       memoryStore: memory,
+      agentDocumentStore: agentDocument,
       vaultStore: vault,
       eventBus: bus,
     };
@@ -270,7 +275,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
-    memoryStore, vaultStore, eventBus,
+    memoryStore, agentDocumentStore, vaultStore, eventBus,
   } = stores;
 
   useEffect(() => {
@@ -290,6 +295,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       memoryStore.getState().loadEntries();
       vaultStore.getState().loadSecrets();
       vaultStore.getState().loadBindings();
+      agentDocumentStore.getState().loadAll();
     };
 
     if (onboardingStore.getState().stage === 'onboarding_complete') {
@@ -307,7 +313,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, vaultStore]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -318,12 +324,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <SchedulerStoreContext.Provider value={schedulerStore}>
                 <ObservabilityStoreContext.Provider value={observabilityStore}>
                   <MemoryStoreContext.Provider value={memoryStore}>
-                    <VaultStoreContext.Provider value={vaultStore}>
-                      <EventBusContext.Provider value={eventBus}>
-                        <RuntimeEventConnector />
-                        {children}
-                      </EventBusContext.Provider>
-                    </VaultStoreContext.Provider>
+                    <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
+                      <VaultStoreContext.Provider value={vaultStore}>
+                        <EventBusContext.Provider value={eventBus}>
+                          <RuntimeEventConnector />
+                          {children}
+                        </EventBusContext.Provider>
+                      </VaultStoreContext.Provider>
+                    </AgentDocumentStoreContext.Provider>
                   </MemoryStoreContext.Provider>
                 </ObservabilityStoreContext.Provider>
               </SchedulerStoreContext.Provider>

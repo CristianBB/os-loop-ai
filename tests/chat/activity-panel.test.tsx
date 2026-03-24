@@ -39,6 +39,7 @@ function createStubApprovalStore(): StoreApi<ApprovalStoreState> {
     resolvedApprovals: [],
     selectedApprovalId: null,
     loading: false,
+    error: null,
     loadPendingApprovals: async () => {},
     loadResolvedApprovals: async () => {},
     approveRequest: async () => {},

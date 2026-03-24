@@ -95,6 +95,20 @@ export function MessageBubble({
   );
 }
 
+export function TypingIndicator({ className }: { className?: string }) {
+  return (
+    <div data-role="assistant" className={cn('flex w-full justify-start', className)}>
+      <div className="max-w-[80%] rounded-2xl bg-muted px-4 py-3">
+        <div className="flex items-center gap-1">
+          <span className="h-2 w-2 animate-bounce rounded-full bg-foreground/40 [animation-delay:0ms]" />
+          <span className="h-2 w-2 animate-bounce rounded-full bg-foreground/40 [animation-delay:150ms]" />
+          <span className="h-2 w-2 animate-bounce rounded-full bg-foreground/40 [animation-delay:300ms]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function StreamingBubble({
   text,
   className,

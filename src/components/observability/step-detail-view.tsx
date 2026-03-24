@@ -39,7 +39,7 @@ export function StepDetailView({ className }: { className?: string }) {
           <div>
             <h2 className="text-sm font-semibold">Step {step.stepNumber}</h2>
             <p className="text-xs text-muted-foreground">
-              {step.decision.type} &middot; {formatDuration(step.startedAt, step.completedAt)}
+              {step.toolName} &middot; {formatDuration(step.startedAt, step.completedAt)}
             </p>
           </div>
           <button
@@ -52,12 +52,14 @@ export function StepDetailView({ className }: { className?: string }) {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* Decision */}
+        {/* Tool Call */}
         <div>
-          <h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Decision</h3>
+          <h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Tool Call</h3>
           <div className="rounded-lg border border-border p-3 text-sm">
-            <p className="font-medium">{step.decision.type}</p>
-            {renderDecisionSummary(step.decision as unknown as Record<string, unknown> & { type: string })}
+            <p className="font-medium">{step.toolName}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Args: {JSON.stringify(step.args).slice(0, 200)}
+            </p>
           </div>
         </div>
 
@@ -65,8 +67,11 @@ export function StepDetailView({ className }: { className?: string }) {
         <div>
           <h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Result</h3>
           <div className="rounded-lg border border-border p-3 text-sm">
-            <p className="font-medium">{step.result.type}</p>
-            {renderResultSummary(step.result as unknown as Record<string, unknown> & { type: string })}
+            {step.isError ? (
+              <p className="text-destructive">Error: {step.result}</p>
+            ) : (
+              <p className="text-muted-foreground">{truncate(step.result, 300)}</p>
+            )}
           </div>
         </div>
 
@@ -82,35 +87,6 @@ export function StepDetailView({ className }: { className?: string }) {
       </div>
     </div>
   );
-}
-
-function renderDecisionSummary(decision: Record<string, unknown> & { type: string }) {
-  switch (decision.type) {
-    case 'respond':
-      return <p className="mt-1 text-xs text-muted-foreground">Content: {truncate(String(decision.content ?? ''), 120)}</p>;
-    case 'tool':
-      return <p className="mt-1 text-xs text-muted-foreground">Tool: {String(decision.toolId ?? '')}</p>;
-    case 'skill':
-      return <p className="mt-1 text-xs text-muted-foreground">Skill: {String(decision.skillId ?? '')}</p>;
-    case 'memory_write':
-      return <p className="mt-1 text-xs text-muted-foreground">Category: {String(decision.category ?? '')}</p>;
-    case 'marketplace_search':
-      return <p className="mt-1 text-xs text-muted-foreground">Query: {String(decision.query ?? '')}</p>;
-    case 'self_modify_document':
-      return <p className="mt-1 text-xs text-muted-foreground">Document: {String(decision.documentType ?? '')}</p>;
-    default:
-      return null;
-  }
-}
-
-function renderResultSummary(result: Record<string, unknown> & { type: string }) {
-  if ('error' in result && result.error) {
-    return <p className="mt-1 text-xs text-destructive">Error: {String(result.error)}</p>;
-  }
-  if ('duration' in result) {
-    return <p className="mt-1 text-xs text-muted-foreground">Duration: {String(result.duration)}ms</p>;
-  }
-  return null;
 }
 
 function truncate(text: string, max: number): string {

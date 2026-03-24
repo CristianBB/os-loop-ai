@@ -8,11 +8,21 @@ import { MemorySettingsSection } from './memory-settings-section';
 import { UiPreferencesSection } from './ui-preferences-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
 import { DangerZoneSection } from './danger-zone-section';
+import { AgentProfileSection } from './agent-profile-section';
+import { IdentitySection } from './identity-section';
+import { SoulSection } from './soul-section';
+import { UserModelSection } from './user-model-section';
+import { PolicySetSection } from './policy-set-section';
 import { cn } from '@/lib/ui/cn';
 
 const TABS = [
   { id: 'general', label: 'General' },
   { id: 'providers', label: 'Providers' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'identity', label: 'Identity' },
+  { id: 'soul', label: 'Soul' },
+  { id: 'user-model', label: 'User Model' },
+  { id: 'policies', label: 'Policies' },
   { id: 'compaction', label: 'Compaction' },
   { id: 'memory', label: 'Memory' },
   { id: 'ui', label: 'UI' },
@@ -52,6 +62,11 @@ export function SettingsView() {
       <div className="flex-1 overflow-auto p-6">
         {activeTab === 'general' && <GeneralSettingsSection />}
         {activeTab === 'providers' && <ProviderSettingsSection />}
+        {activeTab === 'agent' && <AgentProfileSection />}
+        {activeTab === 'identity' && <IdentitySection />}
+        {activeTab === 'soul' && <SoulSection />}
+        {activeTab === 'user-model' && <UserModelSection />}
+        {activeTab === 'policies' && <PolicySetSection />}
         {activeTab === 'compaction' && <CompactionSettingsSection />}
         {activeTab === 'memory' && <MemorySettingsSection />}
         {activeTab === 'ui' && <UiPreferencesSection />}

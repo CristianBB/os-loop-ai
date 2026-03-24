@@ -2,10 +2,12 @@
 
 import { useEffect } from 'react';
 import { useChatStoreApi, useEventBus } from '@/stores/chat-store-context';
+import { useAgentDocumentStoreApi } from '@/stores/agent-document-store-context';
 import type { RuntimeEvent, UUIDv7 } from '@/types';
 
 export function useRuntimeEvents(): void {
   const store = useChatStoreApi();
+  const agentDocStore = useAgentDocumentStoreApi();
   const eventBus = useEventBus();
 
   useEffect(() => {
@@ -41,18 +43,25 @@ export function useRuntimeEvents(): void {
           break;
 
         case 'assistant.message.completed':
-          state.finalizeRun(event.payload.finalContent);
-          void state.reloadActiveSessionHistory();
+          state.reloadActiveSessionHistory().then(() => {
+            state.finalizeRun(event.payload.finalContent);
+          });
           break;
 
         case 'run.completed':
-          state.finalizeRun(event.payload.summary);
-          void state.reloadActiveSessionHistory();
+          state.reloadActiveSessionHistory().then(() => {
+            state.finalizeRun(event.payload.summary);
+          });
           void state.maybeAutoTitleActiveSession();
           break;
 
         case 'run.failed':
           state.failRun(event.payload.error);
+          break;
+
+        case 'document.changed':
+          // Reload agent documents so the UI reflects changes made by the runtime
+          void agentDocStore.getState().loadAll();
           break;
       }
 
@@ -64,5 +73,5 @@ export function useRuntimeEvents(): void {
     });
 
     return unsubscribe;
-  }, [store, eventBus]);
+  }, [store, agentDocStore, eventBus]);
 }

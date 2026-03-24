@@ -5,7 +5,6 @@ import type {
   ApprovalDecisionRecord,
   ApprovalResolver,
   ApprovalStatus,
-  AgentDecision,
 } from '@/types';
 import type {
   ApprovalRequestRepository,
@@ -28,7 +27,7 @@ export async function createApprovalRequest(
   action: string,
   reason: string,
   options: string[],
-  gatedDecision: AgentDecision | null,
+  gatedData: Record<string, unknown> | null,
 ): Promise<ApprovalRequest> {
   const { approvalRequestRepo, eventBus, idGen, tsGen } = deps;
 
@@ -40,7 +39,7 @@ export async function createApprovalRequest(
     reason,
     options,
     status: 'pending',
-    gatedDecision: gatedDecision as unknown as Record<string, unknown> | null,
+    gatedDecision: gatedData,
     requestedAt: tsGen(),
   };
 

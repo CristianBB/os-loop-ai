@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  plannerContextToMessages,
-  DECISION_ARRAY_SCHEMA,
-} from '@/lib/providers/context-mapper';
+import { plannerContextToMessages } from '@/lib/providers/context-mapper';
 import { makePlannerContext, makeUserMessage, makeAssistantMessage } from './provider-test-helpers';
 
 describe('plannerContextToMessages', () => {
@@ -29,17 +26,6 @@ describe('plannerContextToMessages', () => {
     expect(system).toContain('Never share secrets.');
     expect(system).toContain('Expert developer.');
     expect(system).toContain('Build a REST API.');
-  });
-
-  it('includes tool and skill summaries in system message', () => {
-    const ctx = makePlannerContext({
-      toolSummaries: [{ id: 't1', name: 'calculator', description: 'Does math' }],
-      skillSummaries: [{ id: 's1', name: 'translate', description: 'Translates text', capabilities: ['text'] }],
-    });
-    const messages = plannerContextToMessages(ctx);
-    const system = messages[0].content;
-    expect(system).toContain('calculator');
-    expect(system).toContain('translate');
   });
 
   it('maps recent turns to user and assistant messages', () => {
@@ -123,8 +109,6 @@ describe('plannerContextToMessages', () => {
 
   it('handles empty optional fields gracefully', () => {
     const ctx = makePlannerContext({
-      toolSummaries: [],
-      skillSummaries: [],
       checkpointSummaries: [],
       retrievedMemories: [],
       recentRawTurns: [],
@@ -132,34 +116,5 @@ describe('plannerContextToMessages', () => {
     const messages = plannerContextToMessages(ctx);
     expect(messages).toHaveLength(1);
     expect(messages[0].role).toBe('system');
-  });
-});
-
-describe('DECISION_ARRAY_SCHEMA', () => {
-  it('is a valid JSON Schema object with type array', () => {
-    expect(DECISION_ARRAY_SCHEMA.type).toBe('array');
-    expect(DECISION_ARRAY_SCHEMA.items).toBeDefined();
-  });
-
-  it('defines anyOf variants for all 12 decision types', () => {
-    const items = DECISION_ARRAY_SCHEMA.items as { anyOf: Array<{ properties: { type: { const: string } } }> };
-    expect(items.anyOf).toBeDefined();
-    expect(items.anyOf.length).toBe(12);
-
-    const types = items.anyOf.map((v) => v.properties.type.const).sort();
-    expect(types).toEqual([
-      'conversation_compact',
-      'finalize_run',
-      'marketplace_search',
-      'memory_write',
-      'request_approval',
-      'respond',
-      'self_modify_document',
-      'skill',
-      'skill_generate_local',
-      'skill_install',
-      'skill_update_local',
-      'tool',
-    ]);
   });
 });

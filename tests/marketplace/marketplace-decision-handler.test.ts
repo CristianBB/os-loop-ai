@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { UUIDv7, IsoDateString, MarketplaceSearchDecision, SkillInstallDecision, MarketplaceRepositorySource } from '@/types';
-import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
+import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-decision-handler';
 import type { MarketplaceServiceDeps } from '@/lib/marketplace/marketplace-service';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
@@ -166,14 +166,9 @@ describe('marketplace decision handler', () => {
         repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       });
 
-      const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-      const decision: MarketplaceSearchDecision = {
-        type: 'marketplace_search',
-        query: 'email',
-        filters: null,
-      };
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
 
-      const result = await handler.handleMarketplaceSearch(decision);
+      const result = await handler.handleMarketplaceSearch('email', null);
 
       expect(result.type).toBe('marketplace_search');
       expect(result.resultCount).toBe(1);
@@ -205,12 +200,8 @@ describe('marketplace decision handler', () => {
         repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       });
 
-      const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-      const result = await handler.handleMarketplaceSearch({
-        type: 'marketplace_search',
-        query: 'calc',
-        filters: null,
-      });
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+      const result = await handler.handleMarketplaceSearch('calc', null);
 
       expect(result.results[0]).toEqual({
         sourceRepositoryId: 'repo-handler-002',
@@ -230,12 +221,8 @@ describe('marketplace decision handler', () => {
         repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       });
 
-      const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-      const result = await handler.handleMarketplaceSearch({
-        type: 'marketplace_search',
-        query: 'nonexistent',
-        filters: null,
-      });
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+      const result = await handler.handleMarketplaceSearch('nonexistent', null);
 
       expect(result.resultCount).toBe(0);
       expect(result.results).toHaveLength(0);
@@ -251,12 +238,8 @@ describe('marketplace decision handler', () => {
         ]),
       });
 
-      const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-      const result = await handler.handleMarketplaceSearch({
-        type: 'marketplace_search',
-        query: 'anything',
-        filters: null,
-      });
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+      const result = await handler.handleMarketplaceSearch('anything', null);
 
       expect(result.resultCount).toBe(0);
       expect(result.results).toHaveLength(0);
@@ -285,14 +268,9 @@ describe('marketplace decision handler', () => {
         repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
       });
 
-      const handler = createMarketplaceDecisionHandler({ marketplaceServiceDeps: deps });
-      const decision: SkillInstallDecision = {
-        type: 'skill_install',
-        sourceRepositoryId: 'repo-handler-install-001',
-        skillSlug: 'installed-skill',
-      };
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
 
-      const result = await handler.handleSkillInstall(decision);
+      const result = await handler.handleSkillInstall('repo-handler-install-001', 'installed-skill');
 
       expect(result.type).toBe('skill_install');
       expect(result.version).toBe('1.0.0');

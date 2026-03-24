@@ -112,8 +112,12 @@ The chat product is the primary user-facing experience. All state flows through 
 ```
 User types → Composer → sendMessage(text) → persistUserMessage() → store.messages updated
                                            → store.runStatus = 'running'
+                                           → store.activeEvents = [] (clear previous activity)
+                                           → store.pendingAssistantText = '' (clear stale text)
                                            → ChatRuntimeRunner.run({ sessionId, userMessage })
                                            → executeRun(...) in browser runtime
+                                           → LLM.generateResponseStream() streams text + tool calls
+                                           → respond content emits real-time delta events
                                            → event bus emits events
                                            → useRuntimeEvents hook → store mutations
                                            → components re-render
@@ -148,15 +152,17 @@ Events map to 6 visual activity states in the UI:
 | **Skill Execution** | `skill.started`, `skill.progress`, `skill.completed`, `skill.failed` | Zap icon + skill name + progress |
 | **Marketplace Activity** | `marketplace.search.started`, `marketplace.search.completed`, `skill.install.*`, `skill.generate.*` | Search icon + query / download progress |
 | **Approval Waiting** | `approval.requested`, `approval.resolved` | Shield icon + action + approve/deny options |
-| **Assistant Response** | `assistant.message.started`, `assistant.message.completed` | "Generating response..." / "Response complete" |
+| **Assistant Response** | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` | Typing indicator (bouncing dots) → streaming text with cursor → final message |
 
 Key behaviors:
+- `sendMessage` immediately clears `activeEvents` and `pendingAssistantText`, ensuring previous activity disappears when the user sends a new message
 - `run.created` registers `runId -> sessionId`; only active-session runs become the active UI run
 - non-active-session and non-active-run events are ignored by chat UI state
-- `assistant.message.delta` events append progressively to `pendingAssistantText` in the chat view but are **excluded from the Activity panel** to avoid duplicating content already visible in the chat bubble
+- `assistant.message.delta` events are **streamed in real-time from the LLM** via `generateResponseStream`, appending progressively to `pendingAssistantText` in the chat view but **excluded from the Activity panel** to avoid duplicating content
 - `run.completed` / `assistant.message.completed` finalize pending state, reload active history from DB, and allow auto-title updates for untitled chats
 - `run.failed` sets the error state without corrupting message history
 - Tool/skill/marketplace/approval events are rendered as distinct activity cards in the inspector panel, not flattened into text bubbles
+- The agent loop supports up to 50 iterations (configurable) before failing with max iterations exceeded
 
 ### Runtime Runner
 
@@ -211,7 +217,7 @@ os-loop-ai/
 │   │   ├── conversations/    # Conversation management
 │   │   ├── db/               # Dexie database, schema, repositories, transactions
 │   │   ├── events/           # Internal event bus
-│   │   ├── marketplace/      # Marketplace service, repository adapter, decision handler
+│   │   ├── marketplace/      # Marketplace service and repository adapter
 │   │   ├── memory/           # Memory subsystem
 │   │   ├── observability/    # Logging and tracing
 │   │   ├── providers/        # LLM provider adapters (OpenAI, Gemini, Claude)
@@ -229,7 +235,7 @@ os-loop-ai/
 │       ├── common.ts         # Branded primitives (IsoDateString, UUIDv7)
 │       ├── agent.ts          # 8 agent persistent document types
 │       ├── conversation.ts   # Session, message, content blocks, compaction
-│       ├── runtime.ts        # AgentDecision (12), ExecutionResult, PlannerContext
+│       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
 │       ├── events.ts         # 29 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
 │       ├── skill.ts          # SkillPackage, SkillStep (6), lifecycle
@@ -286,7 +292,7 @@ import type { AgentRun } from '@/types/runtime';
 | Common | `common.ts` | `IsoDateString`, `UUIDv7`, `Timestamped`, `Versioned` |
 | Agent | `agent.ts` | 8 agent documents + `AgentDocument` union |
 | Conversations | `conversation.ts` | Session, Message, ContentBlock (6 variants), Checkpoint |
-| Runtime | `runtime.ts` | `AgentDecision` (12 variants), `ExecutionResult` (12 variants), `PlannerContext` |
+| Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
 | Events | `events.ts` | 29 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
 | Skills | `skill.ts` | Package, `SkillStep` (6 variants), lifecycle states |
@@ -295,7 +301,7 @@ import type { AgentRun } from '@/types/runtime';
 | Voice | `voice.ts` | Session, transcript, output chunks |
 | Scheduler | `scheduler.ts` | Tasks, schedules, retry policies |
 | Sync | `sync.ts` | Operations, devices, merge policies |
-| Providers | `providers.ts` | LLM, embedding, voice capability interfaces |
+| Providers | `providers.ts` | LlmProvider, NormalizedMessage, ToolDefinition, LlmResponse, LlmResponseChunk, voice/embedding interfaces |
 | Vault | `vault.ts` | Encrypted secrets, credential bindings |
 | Approvals | `approvals.ts` | Requests and decision records |
 | Observability | `observability.ts` | Replay, event log, step inspection |
@@ -438,12 +444,38 @@ After bootstrap, the boot runner executes ordered boot steps with graceful error
 | Order | Step | Description |
 |---|---|---|
 | 1 | `load_documents` | Verifies agent documents exist in the database |
-| 2 | `hydrate_memory` | Loads memory entries (future phase) |
-| 3 | `initialize_registries` | Sets up skill/tool registries (future phase) |
-| 4 | `reconcile_scheduler` | Checks scheduled tasks (future phase) |
-| 5 | `prepare_sync_state` | Initializes sync state if enabled (future phase) |
+| 2 | `reconcile_core_documents` | Upgrades core-managed document fields to latest defaults (see below) |
+| 3 | `hydrate_memory` | Loads memory entries (future phase) |
+| 4 | `initialize_registries` | Sets up skill/tool registries (future phase) |
+| 5 | `reconcile_scheduler` | Checks scheduled tasks (future phase) |
+| 6 | `prepare_sync_state` | Initializes sync state if enabled (future phase) |
 
 Steps execute sequentially. A failing step logs its error but does not block remaining steps. The boot result reports `completed`, `partial`, or `failed` status.
+
+### Core Document Reconciliation
+
+Existing workspaces automatically receive core improvements on boot without losing user personalization.
+
+**How it works:**
+
+- A `CORE_TEMPLATE_VERSION` constant (in `src/lib/agent/defaults/core-template-version.ts`) tracks the current version of core document defaults. Bump this integer when changing any core-managed default.
+- `BootstrapDefinition.coreTemplateVersion` records the version last applied to a workspace.
+- On boot, `reconcileCoreDocuments()` compares stored vs current version. If stale, it applies per-document merge rules.
+
+**Ownership rules:**
+
+| Document | Core-managed (always reconciled) | User-managed (preserved if version > 1) |
+|---|---|---|
+| `BootDefinition` | All fields | — |
+| `BootstrapDefinition` | `defaultSkillInstallation` | `completed`, `completedAt`, `onboardingFlow` |
+| `IdentityDefinition` | `roleDefinition` | `traits`, `behavioralAnchors` |
+| `SoulDefinition` | `principles`, `values`, `ethicalBoundaries` | `toneGuidelines`, `personalityConstraints` |
+| `PolicySet` | `memoryAcceptanceThresholds.default` | All other keys |
+| `AgentSettings` | `compactionThresholds`, `defaultModelPerProvider` | Provider, model, temperature, language, UI prefs |
+| `AgentProfile` | `name`, `bio` (only if version === 1) | All fields (if version > 1) |
+| `UserModel` | — | All fields (never reconciled) |
+
+A document with `version > 1` means the user or agent has modified it — user-managed fields are preserved. Core-managed fields (like `roleDefinition`, `principles`) are always updated to the latest defaults regardless of document version.
 
 ```typescript
 import { runBoot, DEFAULT_BOOT_STEPS } from '@/lib/agent';
@@ -709,6 +741,14 @@ const result = await searchMemories(query, embedder, memoryRepo, vectorClient);
 // result.scores — cosine similarity scores (aligned by index)
 ```
 
+### Memory Deduplication
+
+All memory categories use cosine-similarity deduplication (threshold 0.85). When a new memory candidate is semantically similar to an existing entry in the same category, the existing entry is updated (content replaced, confidence/importance maximized, source ref appended) instead of creating a duplicate. Distinct facts — even in the same category — are stored as separate entries. This allows the `user` category to accumulate multiple independent facts about the user (name, preferences, communication style, etc.) rather than overwriting a single entry.
+
+### Memory UI
+
+The Memory view provides tabbed filtering (`All`, `Episodic`, `Semantic`, `User`, `Checkpoint`), full-text search across title/content/tags, and per-entry actions: **edit** (title, content, confidence, importance, tags) and **delete**.
+
 ### Memory Candidate Extraction
 
 Not every message becomes a memory. The system extracts structured candidates from agent decisions and checkpoint summaries, then applies policy-aware acceptance before persisting.
@@ -885,13 +925,15 @@ All provider errors are wrapped in `ProviderError` with normalized error codes: 
 
 Text streaming uses SSE (Server-Sent Events). A shared `readSseStream()` async generator parses `ReadableStream<Uint8Array>` into `SseEvent` objects. Each adapter has a thin extraction layer for its vendor-specific JSON delta format.
 
-### Structured Generation
+### Tool Calling
 
-- **OpenAI**: Uses `response_format: { type: 'json_schema' }` with the `AgentDecision[]` schema.
-- **Gemini**: Uses `generationConfig.responseMimeType: 'application/json'` with `responseSchema`.
-- **Claude**: Uses a tool called `emit_decisions` whose input schema matches `AgentDecision[]`. Decisions are extracted from the tool use response.
+All three providers use native tool-calling APIs — no structured JSON output format:
 
-All three paths converge on `parseDecisionsFromJson()`, which validates the response against the 12 `AgentDecision` variant types.
+- **OpenAI**: Uses `tools` array with `function` definitions. Model returns `tool_calls` in the response.
+- **Gemini**: Uses `tools` with `functionDeclarations`. Model returns `functionCall` parts.
+- **Claude**: Uses `tools` array with `input_schema`. Model returns `tool_use` content blocks.
+
+Each provider maps internal `ToolDefinition[]` to its vendor-specific format and translates responses back to `LlmResponse` / `LlmResponseChunk`.
 
 ### Key Implementation Files
 
@@ -900,8 +942,7 @@ All three paths converge on `parseDecisionsFromJson()`, which validates the resp
 | `src/lib/providers/provider-config.ts` | `ProviderConfig`, `ProviderVendor`, `MODEL_CATALOG` |
 | `src/lib/providers/provider-error.ts` | `ProviderError`, `ProviderErrorCode`, `classifyHttpError` |
 | `src/lib/providers/provider-registry.ts` | `ProviderRegistry` |
-| `src/lib/providers/context-mapper.ts` | `plannerContextToMessages()`, `DECISION_ARRAY_SCHEMA` |
-| `src/lib/providers/response-parser.ts` | `parseDecisionsFromJson()` |
+| `src/lib/providers/context-mapper.ts` | `plannerContextToMessages()` |
 | `src/lib/providers/sse-reader.ts` | `readSseStream()` |
 | `src/lib/providers/openai/openai-provider.ts` | `OpenAiProvider` (streaming, structured, voice, realtime) |
 | `src/lib/providers/gemini/gemini-provider.ts` | `GeminiProvider` (streaming, structured) |
@@ -983,41 +1024,30 @@ User Message / System Event
    Create AgentRun  ──→  Persist to agentRuns table
         │
         ▼
-   Build PlannerContext  ──→  Agent docs + recent turns + checkpoints + memories + tools + skills
+   Build System Prompt  ──→  Agent docs + policies + memories + capabilities
+   Build Tool Definitions  ──→  From ToolRegistry (runtime tools + installed tools)
         │
         ▼
-   ┌─── Agentic Loop (max 10 iterations) ───┐
+   ┌─── Agentic Loop (max 50 iterations) ───┐
    │                                         │
-   │  Call LLM Provider (generateDecisions)  │
+   │  Call LLM Provider                      │
+   │  (generateResponseStream with tools)    │
    │         │                               │
    │         ▼                               │
-   │  Validate Decisions (12 types)          │
+   │  Stream text deltas → assistant message │
+   │  Accumulate tool calls                  │
    │         │                               │
    │         ▼                               │
-   │  Policy Engine Check                    │
-   │         │                               │
-   │         ▼                               │
-   │  Execute Decisions Sequentially         │
-   │    ├── respond → persist message        │
-   │    ├── tool → delegate to handler       │
-   │    ├── skill → delegate to handler      │
-   │    ├── memory_write → persist memory    │
-   │    ├── conversation_compact → compact   │
-   │    ├── marketplace_search → search      │
-   │    ├── skill_install → install          │
-   │    ├── skill_generate_local → generate  │
-   │    ├── skill_update_local → update      │
-   │    ├── self_modify_document → approve   │
-   │    ├── request_approval → pause run     │
-   │    └── finalize_run → complete run      │
-   │         │                               │
-   │         ▼                               │
-   │  Persist AgentRunStep for each decision │
-   │         │                               │
-   │  If tool/skill → loop back to LLM      │
-   │  If finalize_run → exit loop            │
-   │  If respond (no tools) → auto-complete  │
-   │  If request_approval → pause            │
+   │  If end_turn (text only) → complete run │
+   │                                         │
+   │  If tool_use (has tool calls):          │
+   │    For each tool call:                  │
+   │      ├── Resolve from ToolRegistry      │
+   │      ├── Policy engine check            │
+   │      ├── If approval required → pause   │
+   │      └── Execute tool handler           │
+   │    Append tool results to conversation  │
+   │    Continue loop                        │
    └─────────────────────────────────────────┘
         │
         ▼
@@ -1036,8 +1066,6 @@ The planner context is assembled from multiple sources, with strict budget contr
 | Recent raw turns | Last N messages (default 15) | Bounded, most recent only |
 | Checkpoint summaries | ConversationCheckpointSummary[] | Replaces old raw history |
 | Retrieved memories | Top-k by similarity × importance | Pre-filtered before context |
-| Tool summaries | Short name + description | All installed |
-| Skill summaries | Short name + description + capabilities | All installed |
 | Active objective | Current user goal | Full inclusion |
 
 ```typescript
@@ -1048,8 +1076,6 @@ const context = buildPlannerContext({
   recentRawMessages: messages,  // Bounded to maxRecentTurns
   checkpointSummaries,          // Compressed old history
   retrievedMemories,            // Top-k semantic matches
-  toolSummaries,
-  skillSummaries,
   activeObjective: 'Help user debug their app',
   maxRecentTurns: 15,           // Default
   runtimeCapabilities: snapshot, // Optional: RuntimeCapabilitySnapshot
@@ -1067,7 +1093,7 @@ The system prompt is assembled from three layers:
    - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
    - **Capability Explanation Behavior** — 4-tier response structure for "what can you do?" queries: (1) Available now, (2) Available after setup, (3) Installable from marketplace, (4) Not available
    - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
-   - **Decision Types** — all 12 decision types and usage guidance
+   - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_uninstall, and marketplace_get_details
    - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
    - **Self-Modification Rules** — which agent documents can be modified and which require approval
    - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
@@ -1098,9 +1124,9 @@ The agent is instructed to only describe capabilities that appear in its Runtime
 
 ### Policy Engine
 
-The policy engine evaluates each decision before execution. Built-in rules:
+The policy engine evaluates each tool call before execution. Built-in rules:
 
-| Decision Type | Policy |
+| Tool Name | Policy |
 |---------------|--------|
 | `self_modify_document` | Always requires user approval |
 | `memory_write` (user category) | Requires user approval |
@@ -1111,7 +1137,7 @@ Custom rules can be added and are evaluated before built-in rules (first non-nul
 ```typescript
 import { evaluatePolicy } from '@/lib/runtime/policy-engine';
 
-const result = evaluatePolicy(policySet, decision);
+const result = evaluatePolicy(policySet, { name: 'self_modify_document', args: { documentType: 'user_model' } });
 // result.allowed, result.requiresApproval, result.reason
 ```
 
@@ -1150,8 +1176,8 @@ Every execution is auditable:
 
 | Table | Entity | Purpose |
 |-------|--------|---------|
-| `agentRuns` | `AgentRun` | One record per execution. Tracks session, trigger, status, timing, decision count, error. |
-| `agentRunSteps` | `AgentRunStep` | One record per decision executed. Stores the decision, its result, step number, and timing. |
+| `agentRuns` | `AgentRun` | One record per execution. Tracks session, trigger, status, timing, tool call count, error. |
+| `agentRunSteps` | `AgentRunStep` | One record per tool call executed. Stores tool name, args, result, step number, and timing. |
 | `runtimeEventLogs` | `RuntimeEventLogRecord` | Persisted event stream for replay and debugging. |
 
 ```typescript
@@ -1168,7 +1194,7 @@ const result = await executeRun(deps, sessionId, 'user_message', objective, mess
 
 | File | Purpose |
 |------|---------|
-| `src/lib/runtime/agent-runtime-engine.ts` | Core agentic loop, decision dispatch, run lifecycle |
+| `src/lib/runtime/agent-runtime-engine.ts` | Core agentic loop, tool-calling execution, run lifecycle |
 | `src/lib/runtime/planner-context-builder.ts` | Assembles PlannerContext from agent docs + conversation + memory |
 | `src/lib/runtime/policy-engine.ts` | Policy evaluation with extensible rule chain |
 | `src/lib/runtime/thinking-summary-emitter.ts` | Safe thinking event emission with sensitive content filtering |
@@ -1183,7 +1209,7 @@ const result = await executeRun(deps, sessionId, 'user_message', objective, mess
 
 ## Self-Modification Rules
 
-The agent can modify its own persistent documents (identity, user model, settings, etc.) through `self_modify_document` decisions. All self-modifications go through a validation and approval pipeline.
+The agent can modify its own persistent documents (identity, user model, settings, etc.) through the `self_modify_document` tool. All self-modifications go through a validation and approval pipeline.
 
 ### Document Patch Validation
 
@@ -1205,7 +1231,7 @@ User-initiated patches bypass all validation rules.
 ### Self-Modification Flow
 
 ```
-Agent Decision: self_modify_document
+Tool Call: self_modify_document
         │
         ▼
   Policy Engine → requiresApproval: true
@@ -1243,7 +1269,7 @@ Agent Decision: self_modify_document
 
 ## Approval Workflow
 
-The approval system gates sensitive runtime decisions behind user review before execution.
+The approval system gates sensitive tool calls behind user review before execution.
 
 ### Approval-Gated Action Categories
 
@@ -1252,26 +1278,26 @@ The approval system gates sensitive runtime decisions behind user review before 
 | `self_modify_document` | All agent-initiated document modifications |
 | `memory_write` (user category) | Writing to user memory |
 | `skill_install` | When `policySet.toolApprovalRequirements.skill_install` is true |
+| `skill_uninstall` | Always requires approval (destructive operation) |
 | Sensitive tool execution | When `toolId` is in `policySet.toolApprovalRequirements` |
 | Sensitive binding usage | When `toolId` is classified as `'sensitive'` in `policySet.dataSensitivityClassifications` |
 
 ### Approval Lifecycle
 
-1. **Runtime detects approval-gated decision** — the policy engine returns `requiresApproval: true`
-2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated decision
+1. **Runtime detects approval-gated tool call** — the policy engine returns `requiresApproval: true`
+2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated tool call
 3. **Run paused** — status changes to `'paused'`, `run.paused` event emitted
 4. **User resolves** — approve, deny, or cancel via Approval Center
 5. **ApprovalDecisionRecord persisted** — records who resolved and how
 6. **Run resumes** — `run.resumed` event emitted:
-   - **Approved**: gated decision executes, run continues
-   - **Denied**: gated decision skipped, run completes gracefully
+   - **Approved**: gated tool call executes, run continues
+   - **Denied**: gated tool call skipped, run completes gracefully
    - **Cancelled**: run fails with cancellation error
 
 ### Paused/Resumed Run Behavior
 
 - Paused runs have `status: 'paused'` in the `agentRuns` table
 - The `RunResumeService` handles run state transitions after approval
-- Approved decisions re-enter the runtime loop via `initialDecisions` parameter on `executeRun`
 - All approval events (`approval.created`, `approval.requested`, `approval.resolved`, `run.paused`, `run.resumed`) are broadcast via the `RuntimeEventBus`
 
 ---
@@ -1309,7 +1335,7 @@ The tool system provides governed, browser-local tool execution with manifest va
 ### Architecture
 
 ```
-Runtime (ToolDecision)
+Runtime (tool call via ToolRegistry)
        │
        ▼
   ToolExecutor  ──→  validate input  ──→  policy check  ──→  execute  ──→  validate output  ──→  emit events
@@ -1329,6 +1355,29 @@ Tools are governed capabilities — not arbitrary code execution. Every tool dec
 | `local_datetime` | Returns current local date, time, timezone, ISO string, day of week, and Unix timestamp | None | None |
 | `controlled_http_fetch` | Performs outbound HTTP GET to allowed domains with truncated response body | `network` | Domain allowlist (GET only) |
 | `local_storage_inspector` | Reads permitted local app state summaries (sessions, memories, settings) | `storage` | None |
+
+### Runtime Tools
+
+These tools are registered per-run and provide the model with its full capability set:
+
+| Tool | Purpose | Approval |
+|------|---------|----------|
+| `self_modify_document` | Update agent documents (user_model, agent_profile, identity, soul, policy, settings) | Never (blocked for boot/bootstrap) |
+| `agent_read_document` | Read current contents of any modifiable agent document | Never |
+| `memory_write` | Write episodic, semantic, user, or checkpoint memory | Never |
+| `memory_search` | Search stored memories using semantic similarity with category/tag filters | Never |
+| `skill_execute` | Execute an installed skill by ID | Never |
+| `skill_list_installed` | List all installed and active skills | Never |
+| `skill_install` | Install a skill from a marketplace repository | Per policy |
+| `skill_uninstall` | Disable and remove an installed skill | Always |
+| `skill_generate_local` | Generate a new local skill from description | Never |
+| `skill_update_local` | Update an existing local skill | Never |
+| `marketplace_search` | Search marketplace repositories for skills | Never |
+| `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
+| `request_approval` | Explicitly request user approval for an action | Never |
+| `conversation_compact` | Compact conversation history into checkpoint summary | Never |
+
+Total: **17 tools** (3 built-in + 14 runtime)
 
 ### Tool Manifest
 
@@ -1407,6 +1456,7 @@ const result = await executeTool(
 | `src/lib/tools/handlers/local-datetime.ts` | `local_datetime` built-in tool |
 | `src/lib/tools/handlers/controlled-http-fetch.ts` | `controlled_http_fetch` built-in tool |
 | `src/lib/tools/handlers/local-storage-inspector.ts` | `local_storage_inspector` built-in tool |
+| `src/lib/tools/handlers/runtime/` | Runtime tool handlers (14 tools: self_modify_document, agent_read_document, memory_write, memory_search, skill_execute, skill_list_installed, skill_install, skill_uninstall, skill_generate_local, skill_update_local, marketplace_search, marketplace_get_details, request_approval, conversation_compact) |
 
 ---
 
@@ -1540,15 +1590,15 @@ The runtime follows a strict resolution order when a task needs a skill:
 1. **Search installed skills** — check the local `SkillRegistry` for matching capabilities.
 2. **Search enabled marketplace repositories** — if no installed skill matches, query all enabled repository sources (official and custom). The runtime does not assume a single marketplace API; it aggregates results from every enabled `MarketplaceRepositorySource`, sorted by priority. Each source's query status (`success` / `error` / `disabled`) is tracked in `sourcesSummary` on the search result.
 3. **Evaluate compatibility and trust** — each repository skill reference carries a `compatibility` report (compatible / partially_compatible / incompatible) and a `trust` report (official status, stars, security audit, commit recency). The agent uses these signals to decide whether to install.
-4. **Install from repository** — if a suitable repository skill exists, the agent issues a `skill_install` decision with `sourceRepositoryId` and `skillSlug`. The runtime creates an install plan, evaluates compatibility, auto-approves, fetches artifacts, and registers the skill in the local `SkillRegistry`. All install events carry full repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl`).
+4. **Install from repository** — if a suitable repository skill exists, the agent calls the `skill_install` tool with `sourceRepositoryId` and `skillSlug`. The runtime creates an install plan, evaluates compatibility, auto-approves, fetches artifacts, and registers the skill in the local `SkillRegistry`. All install events carry full repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl`).
 5. **Generate locally (fallback)** — only if the marketplace returns no results (or all repositories are unreachable), generate a new local skill. The `skill.generate.started` event includes `fallbackAfterSearch: true` when generation follows an empty marketplace search, enabling UI to distinguish intentional generation from fallback.
 
 This policy is enforced at the planner context level. Repository unavailability triggers graceful degradation (empty results with error status in `sourcesSummary`), allowing the runtime to fall through to local generation.
 
-#### Runtime Marketplace Decision Flow
+#### Runtime Marketplace Tool Flow
 
 ```
-LLM → marketplace_search decision
+LLM → marketplace_search tool call
   ↓
 Runtime queries all enabled repository sources via MarketplaceRepositoryAdapter
   ↓
@@ -1705,9 +1755,9 @@ Forking converts an installed marketplace skill into an independently editable l
 
 For non-marketplace skills (local, builtin), `forkedFrom` is set to `null`.
 
-### Decision Handler Integration
+### Tool Handler Integration
 
-The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handleSkillInstall` for the runtime `DecisionHandler` interface. Search results include repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl` per result) and aggregated source status (`sourcesSummary`). Install results include full provenance. After marketplace search or skill install, the runtime loop continues to the next planner iteration (`shouldContinueLoop = true`), allowing the agent to use newly available skills. The runtime tracks whether the most recent search returned empty, and sets `fallbackAfterSearch: true` on subsequent `skill.generate.started` events.
+Marketplace operations are registered as tool handlers in the `ToolRegistry`. The `marketplace_search` and `skill_install` tools handle search and installation respectively. Search results include repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl` per result) and aggregated source status (`sourcesSummary`). Install results include full provenance. After marketplace search or skill install, the runtime loop continues to the next iteration, allowing the agent to use newly available skills. The runtime tracks whether the most recent search returned empty, and sets `fallbackAfterSearch: true` on subsequent `skill.generate.started` events.
 
 ### Services
 
@@ -1721,7 +1771,7 @@ The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handl
 | `MarketplaceSkillManifestResolver` | `src/lib/marketplace/github/marketplace-skill-manifest-resolver.ts` | Artifact resolution from skill folders |
 | `MarketplaceRepositorySearchService` | `src/lib/marketplace/github/marketplace-repository-search-service.ts` | In-memory search across resolved indices |
 | `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
-| `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime DecisionHandler integration |
+| `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime tool handler integration |
 | `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
 
 

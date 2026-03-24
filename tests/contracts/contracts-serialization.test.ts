@@ -196,6 +196,7 @@ describe('Agent document serialization', () => {
       defaultSkillInstallation: ['search'],
       completed: false,
       completedAt: null,
+      coreTemplateVersion: 1,
       version: 1,
       createdAt: ts,
       updatedAt: ts,
@@ -297,7 +298,7 @@ describe('Runtime contract serialization', () => {
       status: 'running',
       startedAt: ts,
       completedAt: null,
-      decisionsExecuted: 0,
+      toolCallsExecuted: 0,
       error: null,
     };
     expect(roundTrip(run).trigger).toBe('user_message');
@@ -308,14 +309,13 @@ describe('Runtime contract serialization', () => {
       systemPreamble: 'You are Loop.',
       policies: 'Be helpful.',
       userModel: 'User is a developer.',
-      toolSummaries: [{ id: 'search', name: 'Search', description: 'Web search' }],
-      skillSummaries: [],
+      currentDocuments: '',
       checkpointSummaries: [],
       retrievedMemories: [{ content: 'User likes TS', category: 'user', score: 0.9 }],
       recentRawTurns: [],
       activeObjective: 'Help with testing',
     };
-    expect(roundTrip(ctx).toolSummaries[0].name).toBe('Search');
+    expect(roundTrip(ctx).systemPreamble).toBe('You are Loop.');
   });
 });
 

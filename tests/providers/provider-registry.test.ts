@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ProviderRegistry } from '@/lib/providers/provider-registry';
-import type { LlmProvider, LlmProviderCapabilities, LlmTextChunk } from '@/types';
-import type { PlannerContext, AgentDecision } from '@/types';
+import type { LlmProvider, LlmProviderCapabilities, LlmResponseChunk, LlmResponse, NormalizedMessage, ToolDefinition } from '@/types';
 
 function makeFakeProvider(
   id: string,
@@ -17,11 +16,20 @@ function makeFakeProvider(
       maxContextTokens: 128000,
       ...caps,
     },
-    async *generateStream(_ctx: PlannerContext): AsyncGenerator<LlmTextChunk> {
-      yield { content: 'hello', done: true };
+    async generateResponse(
+      _systemPrompt: string,
+      _messages: NormalizedMessage[],
+      _tools: ToolDefinition[],
+    ): Promise<LlmResponse> {
+      return { textContent: 'hello', toolCalls: [], stopReason: 'end_turn' };
     },
-    async generateDecisions(_ctx: PlannerContext): Promise<AgentDecision[]> {
-      return [{ type: 'respond', content: 'hello' }];
+    async *generateResponseStream(
+      _systemPrompt: string,
+      _messages: NormalizedMessage[],
+      _tools: ToolDefinition[],
+    ): AsyncGenerator<LlmResponseChunk> {
+      yield { type: 'text_delta', content: 'hello' };
+      yield { type: 'done', stopReason: 'end_turn' };
     },
   };
 }

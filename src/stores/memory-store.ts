@@ -1,11 +1,13 @@
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
-import type { MemoryEntry, MemoryCategory, UUIDv7 } from '@/types';
+import type { MemoryEntry, MemoryCategory, UUIDv7, IsoDateString } from '@/types';
 import type { MemoryEntryRepository } from '@/lib/db/repositories/interfaces';
 
 export interface MemoryStoreDeps {
   memoryRepo: MemoryEntryRepository;
 }
+
+export type MemoryEntryPatch = Partial<Pick<MemoryEntry, 'title' | 'content' | 'confidence' | 'importance' | 'tags'>>;
 
 export interface MemoryStoreState {
   entries: MemoryEntry[];
@@ -17,6 +19,7 @@ export interface MemoryStoreState {
   setFilter: (category: MemoryCategory | 'all') => void;
   setSearchQuery: (query: string) => void;
   deleteEntry: (id: UUIDv7) => Promise<void>;
+  updateEntry: (id: UUIDv7, patch: MemoryEntryPatch) => Promise<void>;
 }
 
 export function createMemoryStore(deps: MemoryStoreDeps): StoreApi<MemoryStoreState> {
@@ -51,6 +54,20 @@ export function createMemoryStore(deps: MemoryStoreDeps): StoreApi<MemoryStoreSt
       await memoryRepo.delete(id);
       set((state) => ({
         entries: state.entries.filter((e) => e.id !== id),
+      }));
+    },
+
+    async updateEntry(id, patch) {
+      const entry = await memoryRepo.get(id);
+      if (!entry) return;
+      const updated: MemoryEntry = {
+        ...entry,
+        ...patch,
+        updatedAt: new Date().toISOString() as IsoDateString,
+      };
+      await memoryRepo.put(updated);
+      set((state) => ({
+        entries: state.entries.map((e) => (e.id === id ? updated : e)),
       }));
     },
   }));

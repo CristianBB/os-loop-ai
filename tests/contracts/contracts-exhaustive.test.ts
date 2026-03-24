@@ -3,8 +3,6 @@ import type {
   IsoDateString,
   UUIDv7,
   ConversationMessageContentBlock,
-  AgentDecision,
-  ExecutionResult,
   RuntimeEvent,
   SkillStep,
 } from '@/types';
@@ -31,42 +29,6 @@ function handleContentBlock(block: ConversationMessageContentBlock): string {
     case 'system_note': return 'note';
     case 'voice_transcript_reference': return 'voice_ref';
     default: return assertNever(block);
-  }
-}
-
-function handleDecision(d: AgentDecision): string {
-  switch (d.type) {
-    case 'respond': return 'respond';
-    case 'tool': return 'tool';
-    case 'skill': return 'skill';
-    case 'self_modify_document': return 'doc';
-    case 'memory_write': return 'memory';
-    case 'conversation_compact': return 'compact';
-    case 'marketplace_search': return 'search';
-    case 'skill_install': return 'install';
-    case 'skill_generate_local': return 'generate';
-    case 'skill_update_local': return 'update';
-    case 'request_approval': return 'approval';
-    case 'finalize_run': return 'finalize';
-    default: return assertNever(d);
-  }
-}
-
-function handleExecutionResult(r: ExecutionResult): string {
-  switch (r.type) {
-    case 'respond': return 'respond';
-    case 'tool': return 'tool';
-    case 'skill': return 'skill';
-    case 'self_modify_document': return 'doc';
-    case 'memory_write': return 'memory';
-    case 'conversation_compact': return 'compact';
-    case 'marketplace_search': return 'search';
-    case 'skill_install': return 'install';
-    case 'skill_generate_local': return 'generate';
-    case 'skill_update_local': return 'update';
-    case 'request_approval': return 'approval';
-    case 'finalize_run': return 'finalize';
-    default: return assertNever(r);
   }
 }
 
@@ -141,52 +103,6 @@ describe('Exhaustive content block handling', () => {
   });
 });
 
-describe('Exhaustive decision handling', () => {
-  const decisions: AgentDecision[] = [
-    { type: 'respond', content: '' },
-    { type: 'tool', toolId: '', args: {} },
-    { type: 'skill', skillId: '', args: {} },
-    { type: 'self_modify_document', documentType: 'agent_profile', patch: {} },
-    { type: 'memory_write', category: 'episodic', content: '', metadata: {} },
-    { type: 'conversation_compact' },
-    { type: 'marketplace_search', query: '', filters: null },
-    { type: 'skill_install', sourceRepositoryId: '', skillSlug: '' },
-    { type: 'skill_generate_local', description: '', constraints: [] },
-    { type: 'skill_update_local', skillId: '', changes: {} },
-    { type: 'request_approval', action: '', reason: '', options: [] },
-    { type: 'finalize_run' },
-  ];
-
-  it('handles all 12 variants without throwing', () => {
-    for (const d of decisions) {
-      expect(() => handleDecision(d)).not.toThrow();
-    }
-  });
-});
-
-describe('Exhaustive execution result handling', () => {
-  const results: ExecutionResult[] = [
-    { type: 'respond', messageId: id },
-    { type: 'tool', toolId: '', result: null, error: null, duration: 0 },
-    { type: 'skill', skillId: '', result: null, error: null, duration: 0 },
-    { type: 'self_modify_document', documentType: 'user_model', newVersion: 1 },
-    { type: 'memory_write', memoryId: id },
-    { type: 'conversation_compact', checkpointId: id, messagesCompacted: 0 },
-    { type: 'marketplace_search', resultCount: 0, results: [], sourcesSummary: [] },
-    { type: 'skill_install', skillId: id, version: '', sourceRepositoryId: '', sourceRepositoryUrl: '' },
-    { type: 'skill_generate_local', skillId: id, skillName: '' },
-    { type: 'skill_update_local', skillId: '', newVersion: '' },
-    { type: 'request_approval', decision: '', resolvedBy: 'user' },
-    { type: 'finalize_run', summary: '', totalDecisions: 0, totalDuration: 0 },
-  ];
-
-  it('handles all 12 variants without throwing', () => {
-    for (const r of results) {
-      expect(() => handleExecutionResult(r)).not.toThrow();
-    }
-  });
-});
-
 describe('Exhaustive skill step handling', () => {
   const steps: SkillStep[] = [
     { type: 'tool_call', toolId: '', args: {} },
@@ -233,8 +149,13 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('skill.install.completed', { skillId: '', skillName: '', version: '', sourceRepositoryId: '', sourceRepositoryUrl: '' }),
     makeEvent('skill.generate.started', { description: '', fallbackAfterSearch: false }),
     makeEvent('skill.generate.completed', { skillId: '', skillName: '' }),
-    makeEvent('approval.requested', { action: '', reason: '', options: [] }),
-    makeEvent('approval.resolved', { decision: '', resolvedBy: 'user' }),
+    makeEvent('run.paused', { runId: '', reason: '' }),
+    makeEvent('run.resumed', { runId: '', approvalRequestId: '' }),
+    makeEvent('approval.created', { requestId: '', runId: '', action: '', reason: '' }),
+    makeEvent('approval.requested', { requestId: '', action: '', reason: '', options: [] }),
+    makeEvent('approval.resolved', { decision: 'approved', resolvedBy: 'user' }),
+    makeEvent('document.changed', { changeLogId: '', documentType: '', documentId: '', initiatedBy: 'agent' }),
+    makeEvent('document.rolledback', { changeLogId: '', documentType: '', documentId: '' }),
     makeEvent('assistant.message.started', { messageId: '' }),
     makeEvent('assistant.message.delta', { messageId: '', content: '' }),
     makeEvent('assistant.message.completed', { messageId: '', finalContent: '' }),
@@ -243,8 +164,8 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'idle', metadata: null }),
   ];
 
-  it('handles all 29 event types without throwing', () => {
-    expect(events).toHaveLength(29);
+  it('handles all 34 event types without throwing', () => {
+    expect(events).toHaveLength(34);
     for (const e of events) {
       expect(() => handleRuntimeEvent(e)).not.toThrow();
     }

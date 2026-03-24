@@ -3,7 +3,7 @@ import type { AgentDocumentType, PatchValidationResult, DocumentPatchRule } from
 const DEFAULT_PATCH_RULES: Record<AgentDocumentType, DocumentPatchRule> = {
   agent_profile: {
     documentType: 'agent_profile',
-    allowedFields: ['name', 'bio', 'avatarUrl', 'displayPreferences'],
+    allowedFields: '*',
     forbiddenFields: [],
   },
   agent_settings: {
@@ -30,18 +30,18 @@ const DEFAULT_PATCH_RULES: Record<AgentDocumentType, DocumentPatchRule> = {
   },
   identity_definition: {
     documentType: 'identity_definition',
-    allowedFields: ['traits', 'roleDefinition'],
-    forbiddenFields: ['behavioralAnchors'],
+    allowedFields: '*',
+    forbiddenFields: [],
   },
   soul_definition: {
     documentType: 'soul_definition',
-    allowedFields: ['principles', 'values', 'toneGuidelines', 'personalityConstraints'],
-    forbiddenFields: ['ethicalBoundaries'],
+    allowedFields: '*',
+    forbiddenFields: [],
   },
   policy_set: {
     documentType: 'policy_set',
-    allowedFields: [],
-    forbiddenFields: ['*'],
+    allowedFields: '*',
+    forbiddenFields: [],
   },
   boot_definition: {
     documentType: 'boot_definition',
