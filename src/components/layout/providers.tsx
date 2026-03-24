@@ -56,6 +56,8 @@ import { createAgentDocumentStore } from '@/stores/agent-document-store';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
+import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
+import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
 import {
   DexieScheduledTaskRepository,
@@ -172,6 +174,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       skillRegistry,
       toolRegistry,
       eventBus: bus,
+      llmProviderResolver: async () => {
+        const agentState = await loadAgentStateBundle(agentDocumentRepo);
+        return resolveLlmProvider(agentState.settings, secretRepo);
+      },
       secretRepo,
       bindingRepo,
       oauthTokenRepo,

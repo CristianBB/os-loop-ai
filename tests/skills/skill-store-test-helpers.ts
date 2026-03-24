@@ -124,7 +124,7 @@ export function createTestSkillStoreDeps(
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
     eventBus,
-    llmProvider: noopLlmProvider,
+    llmProviderResolver: async () => noopLlmProvider,
     secretRepo: createNoopSecretRepo(),
     bindingRepo: createNoopBindingRepo(),
     oauthTokenRepo: createNoopOAuthTokenRepo(),

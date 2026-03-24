@@ -83,7 +83,7 @@ export interface SkillStoreDeps {
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   eventBus: RuntimeEventBus;
-  llmProvider: LlmProvider;
+  llmProviderResolver: () => Promise<LlmProvider>;
   secretRepo: SecretRecordRepository;
   bindingRepo: CredentialBindingRepository;
   oauthTokenRepo: OAuthTokenRepository;
@@ -168,7 +168,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     skillRegistry,
     toolRegistry,
     eventBus,
-    llmProvider,
+    llmProviderResolver,
     idGen,
     tsGen,
   } = deps;
@@ -418,6 +418,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       set({ executionLoading: true, executionResult: null });
 
       try {
+        const llmProvider = await llmProviderResolver();
         const executionId = idGen();
         const runId = idGen();
         const draftResolveBindingFn = async (bindingName: string) =>
