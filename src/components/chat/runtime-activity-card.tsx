@@ -2,22 +2,33 @@
 
 import type { RuntimeEvent } from '@/types';
 import { cn } from '@/lib/ui/cn';
+import { SkillSetupCard } from './skill-setup-card';
+
+export interface RuntimeActivityCardProps {
+  event: RuntimeEvent;
+  className?: string;
+  onApprove?: (requestId: string) => void;
+  onDeny?: (requestId: string) => void;
+}
 
 export function RuntimeActivityCard({
   event,
   className,
-}: {
-  event: RuntimeEvent;
-  className?: string;
-}) {
+  onApprove,
+  onDeny,
+}: RuntimeActivityCardProps) {
   return (
-    <div className={cn('rounded-lg border border-border p-3 text-sm', className)}>
-      {renderContent(event)}
+    <div className={cn('rounded-lg border border-border p-3 text-sm overflow-hidden', className)}>
+      {renderContent(event, onApprove, onDeny)}
     </div>
   );
 }
 
-function renderContent(event: RuntimeEvent) {
+function renderContent(
+  event: RuntimeEvent,
+  onApprove?: (requestId: string) => void,
+  onDeny?: (requestId: string) => void,
+) {
   switch (event.type) {
     case 'thinking.started':
       return (
@@ -164,26 +175,54 @@ function renderContent(event: RuntimeEvent) {
         </div>
       );
 
-    case 'approval.requested':
+    case 'skill.setup.required':
+      return <SkillSetupCard payload={event.payload} />;
+
+    case 'approval.requested': {
+      const actionLabel = formatApprovalAction(event.payload.action);
       return (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <ShieldIcon className="h-3 w-3 text-amber-500" />
-            <span className="font-medium">{event.payload.action}</span>
+        <div className="space-y-2 overflow-hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldIcon className="h-3 w-3 shrink-0 text-amber-500" />
+            <span className="font-medium truncate">{actionLabel}</span>
           </div>
-          <p className="text-xs text-muted-foreground">{event.payload.reason}</p>
-          <div className="flex gap-2">
-            {event.payload.options.map((opt) => (
-              <span
-                key={opt}
-                className="rounded-md border border-border px-2 py-0.5 text-xs"
-              >
-                {opt}
-              </span>
-            ))}
-          </div>
+          <p className="text-xs text-muted-foreground break-words">{event.payload.reason}</p>
+          {(onApprove || onDeny) && event.payload.requestId ? (
+            <div className="flex gap-2">
+              {onApprove && (
+                <button
+                  type="button"
+                  onClick={() => onApprove(event.payload.requestId)}
+                  className="rounded-md border border-green-500/30 bg-green-500/10 px-3 py-1 text-xs font-medium text-green-600 hover:bg-green-500/20 dark:text-green-400"
+                >
+                  Approve
+                </button>
+              )}
+              {onDeny && (
+                <button
+                  type="button"
+                  onClick={() => onDeny(event.payload.requestId)}
+                  className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-500/20 dark:text-red-400"
+                >
+                  Deny
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              {event.payload.options.map((opt: string) => (
+                <span
+                  key={opt}
+                  className="rounded-md border border-border px-2 py-0.5 text-xs"
+                >
+                  {opt}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       );
+    }
 
     case 'approval.resolved':
       return (
@@ -202,11 +241,8 @@ function renderContent(event: RuntimeEvent) {
       );
 
     case 'assistant.message.delta':
-      return (
-        <div className="text-foreground">
-          <p>{event.payload.content}</p>
-        </div>
-      );
+      // Deltas are rendered in the chat view; not shown in activity.
+      return null;
 
     case 'assistant.message.completed':
       return (
@@ -235,7 +271,7 @@ function renderContent(event: RuntimeEvent) {
       return (
         <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
           <CheckIcon className="h-3 w-3" />
-          <span>Run completed — {event.payload.decisionsExecuted} decisions</span>
+          <span>Run completed — {event.payload.toolCallsExecuted} tool calls</span>
         </div>
       );
 
@@ -247,13 +283,57 @@ function renderContent(event: RuntimeEvent) {
         </div>
       );
 
-    case 'memory.persisted':
+    case 'memory.persisted': {
+      const memoryCategoryLabels: Record<string, string> = {
+        user: 'User preference',
+        episodic: 'Experience',
+        semantic: 'Knowledge',
+        checkpoint: 'Checkpoint',
+      };
+      const memoryCategoryBadgeStyles: Record<string, string> = {
+        user: 'bg-purple-600 text-white dark:bg-purple-500',
+        episodic: 'bg-blue-500 text-white dark:bg-blue-600',
+        semantic: 'bg-green-600 text-white dark:bg-green-600',
+        checkpoint: 'bg-amber-500 text-white dark:bg-amber-600',
+      };
+      const categoryLabel = memoryCategoryLabels[event.payload.category] ?? event.payload.category;
+      const badgeStyle = memoryCategoryBadgeStyles[event.payload.category] ?? 'bg-secondary text-secondary-foreground';
       return (
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <BrainIcon className="h-3 w-3" />
-          <span>Memory saved: {event.payload.summary}</span>
+        <div className="space-y-1 text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <BrainIcon className="h-3 w-3 shrink-0" />
+            <span className="font-medium">Memory saved</span>
+            <span className={cn('inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium', badgeStyle)}>
+              {categoryLabel}
+            </span>
+          </div>
+          <p className="text-xs pl-5 break-words">{event.payload.summary}</p>
         </div>
       );
+    }
+
+    case 'document.changed': {
+      const docTypeLabels: Record<string, string> = {
+        user_model: 'User Model',
+        agent_profile: 'Agent Profile',
+        identity_definition: 'Identity',
+        soul_definition: 'Soul',
+        policy_set: 'Policies',
+        agent_settings: 'Settings',
+      };
+      const docLabel = docTypeLabels[event.payload.documentType] ?? event.payload.documentType;
+      return (
+        <div className="space-y-1 text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <PencilIcon className="h-3 w-3 shrink-0 text-teal-500" />
+            <span className="font-medium">Document updated</span>
+            <span className={cn('inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-teal-600 text-white dark:bg-teal-500')}>
+              {docLabel}
+            </span>
+          </div>
+        </div>
+      );
+    }
 
     case 'conversation.compacted':
       return (
@@ -273,6 +353,38 @@ function renderContent(event: RuntimeEvent) {
     default:
       return null;
   }
+}
+
+// ─── Helpers ───
+
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  user_model: 'Update user model',
+  agent_profile: 'Update agent profile',
+  identity_definition: 'Update identity',
+  soul_definition: 'Update soul',
+  policy_set: 'Update policies',
+  agent_settings: 'Update settings',
+};
+
+function formatApprovalAction(action: string): string {
+  // Try to parse as JSON (e.g. {"type":"self_modify_document","documentType":"user_model",...})
+  try {
+    const parsed = JSON.parse(action);
+    if (parsed && typeof parsed === 'object' && parsed.documentType) {
+      return DOCUMENT_TYPE_LABELS[parsed.documentType] ?? `Modify ${parsed.documentType}`;
+    }
+  } catch {
+    // Not JSON — check if it contains a known document type pattern like "self_modify_document: user_model"
+  }
+
+  for (const [docType, label] of Object.entries(DOCUMENT_TYPE_LABELS)) {
+    if (action.includes(docType)) {
+      return label;
+    }
+  }
+
+  // Return as-is but truncate if too long
+  return action.length > 80 ? `${action.slice(0, 77)}...` : action;
 }
 
 // ─── Icons ───
@@ -329,6 +441,14 @@ function ShieldIcon({ className }: { className?: string }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+    </svg>
+  );
+}
+
+function PencilIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
     </svg>
   );
 }

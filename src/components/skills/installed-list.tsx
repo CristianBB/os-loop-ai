@@ -17,8 +17,8 @@ const INSTALLED_STATES: Set<SkillLifecycleState> = new Set([
 
 export function InstalledList({ className }: { className?: string }) {
   const packages = useSkillStore((s) => s.packages);
-  const activePackageId = useSkillStore((s) => s.activePackageId);
-  const selectPackage = useSkillStore((s) => s.selectPackage);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const selectSkill = useSkillStore((s) => s.selectSkill);
 
   const installedPackages = packages.filter((p) => INSTALLED_STATES.has(p.lifecycleState));
 
@@ -39,8 +39,8 @@ export function InstalledList({ className }: { className?: string }) {
           <div key={pkg.id} className="space-y-1">
             <SkillCard
               {...packageToCardProps(pkg)}
-              selected={activePackageId === pkg.id}
-              onClick={() => selectPackage(pkg.id)}
+              selected={activeSkillId === pkg.id}
+              onClick={() => selectSkill(pkg.id)}
             />
             {pkg.trustMetadata && (
               <div className="px-3">

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useSkillStore } from '@/stores/skill-store-context';
-import { SkillCard, draftToCardProps, packageToCardProps } from './skill-card';
+import { SkillCard, packageToCardProps } from './skill-card';
 import { EmptyState } from '@/components/primitives/empty-state';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/ui/cn';
@@ -16,33 +16,26 @@ export function SkillList({
   onCreateClick?: () => void;
   className?: string;
 }) {
-  const drafts = useSkillStore((s) => s.drafts);
   const packages = useSkillStore((s) => s.packages);
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
-  const activePackageId = useSkillStore((s) => s.activePackageId);
-  const selectDraft = useSkillStore((s) => s.selectDraft);
-  const selectPackage = useSkillStore((s) => s.selectPackage);
-  const draftValidationStateById = useSkillStore((s) => s.draftValidationStateById);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const selectSkill = useSkillStore((s) => s.selectSkill);
 
   const [filter, setFilter] = useState<FilterTab>('all');
 
-  const filteredDrafts = filter === 'active'
-    ? []
-    : filter === 'generated'
-      ? drafts.filter((d) => d.authorship.origin === 'agent' || d.sourceType === 'generated')
-      : drafts;
+  const filtered = packages.filter((pkg) => {
+    switch (filter) {
+      case 'drafts':
+        return pkg.lifecycleState === 'draft';
+      case 'active':
+        return pkg.lifecycleState !== 'draft' && pkg.lifecycleState !== 'disabled';
+      case 'generated':
+        return pkg.authorship.origin === 'agent' || pkg.sourceType === 'generated';
+      default:
+        return true;
+    }
+  });
 
-  const filteredPackages = filter === 'drafts'
-    ? []
-    : filter === 'generated'
-      ? packages.filter((p) => p.authorship.origin === 'agent' || p.sourceType === 'generated')
-      : packages;
-
-  const localPackages = filteredPackages.filter((p) =>
-    p.sourceType !== 'marketplace' || filter === 'all' || filter === 'generated',
-  );
-
-  const hasItems = filteredDrafts.length > 0 || localPackages.length > 0;
+  const hasItems = filtered.length > 0;
 
   return (
     <div className={cn('flex flex-col gap-3', className)}>
@@ -79,21 +72,12 @@ export function SkillList({
         />
       ) : (
         <div className="flex flex-col gap-2">
-          {filteredDrafts.map((draft) => (
-            <SkillCard
-              key={draft.id}
-              {...draftToCardProps(draft)}
-              state={draftValidationStateById[draft.id] ?? 'draft'}
-              selected={activeDraftId === draft.id}
-              onClick={() => selectDraft(draft.id)}
-            />
-          ))}
-          {localPackages.map((pkg) => (
+          {filtered.map((pkg) => (
             <SkillCard
               key={pkg.id}
               {...packageToCardProps(pkg)}
-              selected={activePackageId === pkg.id}
-              onClick={() => selectPackage(pkg.id)}
+              selected={activeSkillId === pkg.id}
+              onClick={() => selectSkill(pkg.id)}
             />
           ))}
         </div>

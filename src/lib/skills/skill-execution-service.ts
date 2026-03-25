@@ -1,8 +1,6 @@
 import type {
-  SkillStep,
   SkillExecutionDefinition,
   SkillExecutionResult,
-  SkillStepResult,
   UUIDv7,
   IsoDateString,
   PolicySet,
@@ -25,9 +23,8 @@ export interface SkillExecutionDeps {
 }
 
 interface ExecutionState {
-  variables: Record<string, unknown>;
-  stepResults: SkillStepResult[];
-  returned: boolean;
+  llmCallCount: number;
+  toolCallCount: number;
   returnValue: unknown;
 }
 
@@ -49,7 +46,7 @@ function makeEvent<T extends RuntimeEventType>(
 export async function executeSkill(
   deps: SkillExecutionDeps,
   definition: SkillExecutionDefinition,
-  steps: SkillStep[],
+  moduleSource: string,
 ): Promise<SkillExecutionResult> {
   const start = performance.now();
 
@@ -61,13 +58,12 @@ export async function executeSkill(
   );
 
   const state: ExecutionState = {
-    variables: { ...definition.args },
-    stepResults: [],
-    returned: false,
+    llmCallCount: 0,
+    toolCallCount: 0,
     returnValue: undefined,
   };
 
-  const executionPromise = executeStepsInternal(deps, definition, steps, state, 0);
+  const executionPromise = executeModule(deps, definition, moduleSource, state);
 
   const timeoutPromise = new Promise<'timeout'>((resolve) => {
     setTimeout(() => resolve('timeout'), definition.timeout);
@@ -91,8 +87,9 @@ export async function executeSkill(
         status: 'timeout',
         result: null,
         error: 'Execution timeout exceeded',
-        stepResults: state.stepResults,
         totalDuration: duration,
+        llmCallCount: state.llmCallCount,
+        toolCallCount: state.toolCallCount,
       };
     }
 
@@ -112,8 +109,9 @@ export async function executeSkill(
         status: 'failed',
         result: null,
         error: raceResult.error as string,
-        stepResults: state.stepResults,
         totalDuration: duration,
+        llmCallCount: state.llmCallCount,
+        toolCallCount: state.toolCallCount,
       };
     }
 
@@ -131,8 +129,9 @@ export async function executeSkill(
       status: 'completed',
       result: state.returnValue,
       error: null,
-      stepResults: state.stepResults,
       totalDuration: duration,
+      llmCallCount: state.llmCallCount,
+      toolCallCount: state.toolCallCount,
     };
   } catch (err) {
     const duration = performance.now() - start;
@@ -152,163 +151,134 @@ export async function executeSkill(
       status: 'failed',
       result: null,
       error: errorMsg,
-      stepResults: state.stepResults,
       totalDuration: duration,
+      llmCallCount: state.llmCallCount,
+      toolCallCount: state.toolCallCount,
     };
   }
 }
 
-async function executeStepsInternal(
+async function executeModule(
   deps: SkillExecutionDeps,
   definition: SkillExecutionDefinition,
-  steps: SkillStep[],
+  moduleSource: string,
   state: ExecutionState,
-  depth: number,
 ): Promise<{ error?: string }> {
-  for (let i = 0; i < steps.length; i++) {
-    if (state.returned) break;
-
-    const step = steps[i];
-    const stepStart = performance.now();
-
-    try {
-      const result = await executeStep(deps, definition, step, state, depth);
-      const stepDuration = performance.now() - stepStart;
-
-      state.stepResults.push({
-        stepIndex: i,
-        stepType: step.type,
-        result,
-        error: null,
-        duration: stepDuration,
-      });
-
-      deps.eventBus.emit(
-        makeEvent(deps, definition.runId, 'skill.progress', {
-          skillId: definition.skillId,
-          progress: (i + 1) / steps.length,
-          message: `Completed step ${i + 1}/${steps.length} (${step.type})`,
-        }),
-      );
-    } catch (err) {
-      const stepDuration = performance.now() - stepStart;
-      const errorMsg = err instanceof Error ? err.message : String(err);
-
-      state.stepResults.push({
-        stepIndex: i,
-        stepType: step.type,
-        result: null,
-        error: errorMsg,
-        duration: stepDuration,
-      });
-
-      return { error: errorMsg };
-    }
+  if (!moduleSource || moduleSource.trim().length === 0) {
+    return { error: 'Module source is empty' };
   }
 
-  return {};
+  const context = buildExecutionContext(deps, definition, state);
+
+  try {
+    // Construct a Function from the module source that receives the skill context
+    // as a parameter. The module is expected to export an `execute` function.
+    const wrappedSource = `
+      "use strict";
+      const module = { exports: {} };
+      const exports = module.exports;
+      ${moduleSource}
+      const __executeFn = module.exports.execute || module.exports.default;
+      if (typeof __executeFn !== 'function') {
+        throw new Error('Module must export an "execute" function or a default export');
+      }
+      return __executeFn(__ctx);
+    `;
+
+    const executor = new Function('__ctx', wrappedSource);
+    const result = await executor(context);
+    state.returnValue = result;
+
+    deps.eventBus.emit(
+      makeEvent(deps, definition.runId, 'skill.progress', {
+        skillId: definition.skillId,
+        progress: 1,
+        message: 'Module execution completed',
+      }),
+    );
+
+    return {};
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    return { error: errorMsg };
+  }
 }
 
-async function executeStep(
+function buildExecutionContext(
   deps: SkillExecutionDeps,
   definition: SkillExecutionDefinition,
-  step: SkillStep,
   state: ExecutionState,
-  depth: number,
-): Promise<unknown> {
-  switch (step.type) {
-    case 'return': {
-      state.returned = true;
-      state.returnValue = step.value;
-      return step.value;
-    }
+): Record<string, unknown> {
+  return {
+    args: { ...definition.args },
+    skillId: definition.skillId,
+    executionId: definition.executionId,
+    runId: definition.runId,
 
-    case 'tool_call': {
-      const registration = deps.toolRegistry.resolve(step.toolId);
+    async callTool(toolId: string, args: Record<string, unknown>): Promise<unknown> {
+      const registration = deps.toolRegistry.resolve(toolId);
       if (!registration) {
-        throw new Error(`Tool "${step.toolId}" not found in registry`);
+        throw new Error(`Tool "${toolId}" not found in registry`);
       }
-
-      const result = await registration.handler.execute(step.args, {
+      state.toolCallCount++;
+      return registration.handler.execute(args, {
         runId: definition.runId,
         executionId: definition.executionId,
         policySet: deps.policySet,
       });
+    },
 
-      state.variables['$lastResult'] = result;
-      return result;
-    }
-
-    case 'llm_call': {
-      const marker = {
-        __type: 'llm_call_pending',
-        prompt: step.prompt,
-        model: step.model,
-        temperature: step.temperature,
-      };
-      state.variables['$lastResult'] = marker;
-      return marker;
-    }
-
-    case 'condition': {
-      const conditionResult = evaluateExpression(step.expression, state.variables);
-      const branch = conditionResult ? step.ifTrue : step.ifFalse;
-      const branchResult = await executeStepsInternal(deps, definition, branch, state, depth);
-      if (branchResult.error) throw new Error(branchResult.error);
-      return conditionResult;
-    }
-
-    case 'loop': {
-      const collection = resolveVariablePath(step.collection, state.variables);
-      if (!Array.isArray(collection)) {
-        throw new Error(`Loop collection "${step.collection}" is not an array`);
-      }
-
-      const maxIter = step.maxIterations ?? deps.maxLoopIterations;
-      const limit = Math.min(collection.length, maxIter);
-
-      for (let i = 0; i < limit; i++) {
-        if (state.returned) break;
-        state.variables[step.itemVar] = collection[i];
-        const loopResult = await executeStepsInternal(deps, definition, step.body, state, depth);
-        if (loopResult.error) throw new Error(loopResult.error);
-      }
-      return null;
-    }
-
-    case 'invoke_skill': {
-      if (depth >= deps.maxRecursionDepth) {
-        throw new Error(`Maximum recursion depth (${deps.maxRecursionDepth}) exceeded`);
-      }
-
-      const registration = deps.skillRegistry.resolve(step.skillId);
+    async invokeSkill(skillId: string, args: Record<string, unknown>): Promise<unknown> {
+      const registration = deps.skillRegistry.resolve(skillId);
       if (!registration) {
-        throw new Error(`Skill "${step.skillId}" not found in registry`);
+        throw new Error(`Skill "${skillId}" not found in registry`);
       }
 
       const nestedState: ExecutionState = {
-        variables: { ...step.args },
-        stepResults: [],
-        returned: false,
+        llmCallCount: 0,
+        toolCallCount: 0,
         returnValue: undefined,
       };
 
-      const nestedResult = await executeStepsInternal(
+      const nestedResult = await executeModule(
         deps,
-        definition,
-        registration.package.steps,
+        {
+          ...definition,
+          skillId: skillId as UUIDv7,
+          executionId: deps.idGen(),
+        },
+        registration.package.moduleSource,
         nestedState,
-        depth + 1,
       );
 
-      if (nestedResult.error) throw new Error(nestedResult.error);
-      state.variables['$lastResult'] = nestedState.returnValue;
+      state.llmCallCount += nestedState.llmCallCount;
+      state.toolCallCount += nestedState.toolCallCount;
+
+      if (nestedResult.error) {
+        throw new Error(nestedResult.error);
+      }
+
       return nestedState.returnValue;
-    }
-  }
+    },
+
+    requestLlmCall(): { __type: string } {
+      state.llmCallCount++;
+      return { __type: 'llm_call_tracked' };
+    },
+
+    log(message: string): void {
+      deps.eventBus.emit(
+        makeEvent(deps, definition.runId, 'skill.progress', {
+          skillId: definition.skillId,
+          progress: 0,
+          message,
+        }),
+      );
+    },
+  };
 }
 
-// --- Safe expression evaluator ---
+// --- Safe expression evaluator (kept for backward compatibility with tests/utilities) ---
 
 const DANGEROUS_KEYS = new Set(['constructor', '__proto__', 'prototype']);
 
@@ -330,7 +300,7 @@ export function evaluateExpression(
     return resolved === eqMatch[2];
   }
 
-  // Simple path resolution → truthiness
+  // Simple path resolution -> truthiness
   const value = resolveVariablePath(trimmed, variables);
   return !!value;
 }

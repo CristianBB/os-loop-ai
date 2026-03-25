@@ -29,7 +29,7 @@ OS Loop AI is not a chatbot wrapper. It is an agent with persistent identity, lo
 
 ```bash
 git clone <repo-url>
-cd walla-walla
+cd os-loop-ai
 npm install
 cp .env.example .env.local
 npm run dev
@@ -87,7 +87,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [SOURCE_OF_TRUTH.md](./docs/architecture/SOURCE_OF_TRUTH.md) | Master reference. Product identity, agent documents, locked decisions. |
 | [DECISIONS.md](./docs/architecture/DECISIONS.md) | 16 locked architecture decision records with rationale. |
 | [REPOSITORY_STRUCTURE.md](./docs/architecture/REPOSITORY_STRUCTURE.md) | Canonical directory layout and file naming conventions. |
-| [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, decision types, provider interfaces, planner context. |
+| [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, tool-based execution model, provider interfaces, planner context. |
 | [CONVERSATIONS_AND_MEMORY.md](./docs/architecture/CONVERSATIONS_AND_MEMORY.md) | Conversation entities, compaction rules, memory model, retrieval. |
 | [SKILLS_AND_MARKETPLACE.md](./docs/architecture/SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy. |
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
@@ -112,8 +112,12 @@ The chat product is the primary user-facing experience. All state flows through 
 ```
 User types → Composer → sendMessage(text) → persistUserMessage() → store.messages updated
                                            → store.runStatus = 'running'
+                                           → store.activeEvents = [] (clear previous activity)
+                                           → store.pendingAssistantText = '' (clear stale text)
                                            → ChatRuntimeRunner.run({ sessionId, userMessage })
                                            → executeRun(...) in browser runtime
+                                           → LLM.generateResponseStream() streams text + tool calls
+                                           → respond content emits real-time delta events
                                            → event bus emits events
                                            → useRuntimeEvents hook → store mutations
                                            → components re-render
@@ -148,38 +152,52 @@ Events map to 6 visual activity states in the UI:
 | **Skill Execution** | `skill.started`, `skill.progress`, `skill.completed`, `skill.failed` | Zap icon + skill name + progress |
 | **Marketplace Activity** | `marketplace.search.started`, `marketplace.search.completed`, `skill.install.*`, `skill.generate.*` | Search icon + query / download progress |
 | **Approval Waiting** | `approval.requested`, `approval.resolved` | Shield icon + action + approve/deny options |
-| **Assistant Streaming** | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` | Text appearing progressively with cursor |
+| **Assistant Response** | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` | Typing indicator (bouncing dots) → streaming text with cursor → final message |
 
 Key behaviors:
+- `sendMessage` immediately clears `activeEvents` and `pendingAssistantText`, ensuring previous activity disappears when the user sends a new message
 - `run.created` registers `runId -> sessionId`; only active-session runs become the active UI run
 - non-active-session and non-active-run events are ignored by chat UI state
-- `assistant.message.delta` events append progressively to `pendingAssistantText`
+- `assistant.message.delta` events are **streamed in real-time from the LLM** via `generateResponseStream`, appending progressively to `pendingAssistantText` in the chat view but **excluded from the Activity panel** to avoid duplicating content
 - `run.completed` / `assistant.message.completed` finalize pending state, reload active history from DB, and allow auto-title updates for untitled chats
 - `run.failed` sets the error state without corrupting message history
 - Tool/skill/marketplace/approval events are rendered as distinct activity cards in the inspector panel, not flattened into text bubbles
+- The agent loop supports up to 50 iterations (configurable) before failing with max iterations exceeded
 
 ### Runtime Runner
 
-Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. The default runner uses a local fallback provider path so baseline chat remains browser-local and account-free.
+Chat submission is wired through `ChatRuntimeRunner`, which invokes the real local runtime engine (`executeRun`) with Dexie-backed repositories and the internal event bus. On each run, the runner resolves the configured LLM provider (OpenAI, Claude, or Gemini) from agent settings and the encrypted vault. If no provider is configured or the vault is locked, it falls back to a local echo provider. Provider resolution happens per-run so that settings and API key changes take effect immediately without restarting the app.
 
-### Three-Panel Layout
+All runtime tool handlers are wired to real service implementations:
+
+- **Skill generation** (`skill_generate_local`): Uses the LLM to generate real TypeScript skill modules from natural-language descriptions. The generation service (`skill-generation-service.ts`) builds a structured prompt with concrete examples (simple, OAuth+network+LLM, LLM-only) using a two-section delimited response format (`---SKILL_META---` / `---SKILL_MODULE---` / `---END_SKILL---`) that separates JSON metadata from raw TypeScript code to avoid JSON-escaping issues. The parser tries the delimited format first, then falls back to direct JSON, markdown fences, and brace-matching. A `validateParsedOutput()` function checks manifest sub-types (OAuth, llmUsage, permissions, networkRules) before draft creation. **OAuth Provider Resolution**: After LLM parse, incomplete OAuth entries are enriched from a well-known provider registry (`oauth-provider-resolution-service.ts`) covering 15 providers (Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch). If the LLM only provides a `providerId`, the registry fills authorizationUrl, tokenUrl, scopes, PKCE, and binding defaults. For unknown providers, the service returns a `needs_user_input` response with human-readable questions instead of failing. **Smart retry**: Non-OAuth validation errors trigger an LLM retry; OAuth gaps are converted to user clarification. The tool response contract is `success | needs_user_input | error`. The `generateSkillWithContext()` function allows re-generation after the user provides missing OAuth data. The generated skill is persisted as a draft via `skill-authoring-service` and auto-activated via `skill-lifecycle-service`, appearing immediately in the Skills page and SkillRegistry.
+- **Skill update** (`skill_update_local`): Re-generates skill steps via LLM using the current definition plus requested changes, creates a new activated package, and disables the old one.
+- **Skill execution** (`skill_execute`): Runs skill modules through the sandboxed `executeSkillModule` engine with host capabilities, timeout, event emissions, and duration tracking.
+- **Approval requests** (`request_approval`): Persists approval requests to the database and emits `approval.created` events via the existing `approval-workflow-service`.
+- **Conversation compaction** (`conversation_compact`): Runs the full `runCompaction` flow from `compaction-service`, creating checkpoint summaries from older messages.
+- **Duration tracking**: Tool execution and run completion events now report real `performance.now()` durations instead of zero.
+
+### App Layout
+
+The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps every route with `OnboardingGuard` + a 2-column grid: sidebar (260px) + main content. The sidebar is visible on all pages. The inspector panel is only rendered on the home/chat page.
 
 ```
-┌────────────────┬──────────────────────┬────────────────┐
-│   Left Sidebar │   Central Panel      │  Right Panel   │
-│   260px        │   flex-1             │  320px         │
-│                │                      │                │
-│  [New Chat]    │  MessageList         │  Activity      │
-│  ConvList      │   MessageBubble      │   EventCard    │
-│   ConvItem     │   StreamingBubble    │   EventCard    │
-│   ConvItem     │                      │   EventCard    │
-│   ...          │  ErrorAlert?         │   ...          │
-│                │  Composer            │                │
-│  ─────────     │                      │                │
-│  Skills        │                      │                │
-│  Memory        │                      │                │
-│  Settings      │                      │                │
-└────────────────┴──────────────────────┴────────────────┘
+┌────────────────┬──────────────────────────────────────┐
+│   Left Sidebar │   Route Content                      │
+│   260px        │   flex-1                             │
+│                │                                      │
+│  [New Chat]    │  / → ChatView + InspectorPanel       │
+│  ConvList      │  /skills → SkillsLayout              │
+│   ConvItem     │  /settings → SettingsView (tabs)     │
+│   ...          │  /memory → MemoryView (filter/search)│
+│  ─────────     │  /vault → VaultView (CRUD + edit)    │
+│  Skills        │  /approvals → ApprovalsPage          │
+│  Approvals     │  /history → HistoryView              │
+│  Memory        │  /scheduler → SchedulerView          │
+│  Vault         │                                      │
+│  History       │                                      │
+│  Settings      │                                      │
+└────────────────┴──────────────────────────────────────┘
 ```
 
 ---
@@ -187,15 +205,17 @@ Chat submission is wired through `ChatRuntimeRunner`, which invokes the real loc
 ## Project Structure
 
 ```
-walla-walla/
+os-loop-ai/
 ├── docs/architecture/        # Locked architecture documentation
 ├── e2e/                      # Playwright end-to-end tests
 ├── public/                   # Static assets
 ├── src/
-│   ├── app/                  # Next.js App Router (layout, pages, /skills route)
+│   ├── app/                  # Next.js App Router (layout, /, /skills, /settings, /memory, /vault, /approvals, /history, /scheduler)
 │   ├── components/
 │   │   ├── chat/             # Chat product UI (sidebar, messages, composer, activity)
-│   │   ├── layout/           # App shell, sidebar, workspace, inspector, providers
+│   │   ├── layout/           # App layout, sidebar, workspace, inspector, providers
+│   │   ├── memory/           # Memory browser UI (view, card, list)
+│   │   ├── vault/            # Vault management UI (secrets CRUD, bindings, add/edit dialogs)
 │   │   ├── primitives/       # Loading, empty state, error boundary
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
@@ -206,7 +226,7 @@ walla-walla/
 │   │   ├── conversations/    # Conversation management
 │   │   ├── db/               # Dexie database, schema, repositories, transactions
 │   │   ├── events/           # Internal event bus
-│   │   ├── marketplace/      # Marketplace service, remote adapter, decision handler
+│   │   ├── marketplace/      # Marketplace service and repository adapter
 │   │   ├── memory/           # Memory subsystem
 │   │   ├── observability/    # Logging and tracing
 │   │   ├── providers/        # LLM provider adapters (OpenAI, Gemini, Claude)
@@ -219,15 +239,15 @@ walla-walla/
 │   │   ├── ui/               # UI utilities (cn)
 │   │   ├── vault/            # Vault encryption
 │   │   └── workers/          # Web Worker entry points
-│   ├── stores/               # Zustand stores (chat-store, skill-store, contexts)
+│   ├── stores/               # Zustand stores (chat, skill, settings, memory, vault, approval, scheduler, observability, onboarding)
 │   └── types/                # Shared type contracts (source of truth)
 │       ├── common.ts         # Branded primitives (IsoDateString, UUIDv7)
 │       ├── agent.ts          # 8 agent persistent document types
 │       ├── conversation.ts   # Session, message, content blocks, compaction
-│       ├── runtime.ts        # AgentDecision (12), ExecutionResult, PlannerContext
+│       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
 │       ├── events.ts         # 29 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
-│       ├── skill.ts          # SkillPackage, SkillStep (6), lifecycle
+│       ├── skill.ts          # SkillPackage, SkillManifest, lifecycle
 │       ├── memory.ts         # MemoryEntry, search, extraction
 │       ├── marketplace.ts    # Marketplace refs, trust, install plans
 │       ├── voice.ts          # Voice session and transcript types
@@ -256,7 +276,7 @@ All shared type definitions live in `src/types/` — this is the **single source
 ### Usage
 
 ```typescript
-import type { ConversationSession, AgentDecision, RuntimeEvent } from '@/types';
+import type { ConversationSession, AgentRun, RuntimeEvent } from '@/types';
 ```
 
 Or import from a specific contract file:
@@ -281,16 +301,16 @@ import type { AgentRun } from '@/types/runtime';
 | Common | `common.ts` | `IsoDateString`, `UUIDv7`, `Timestamped`, `Versioned` |
 | Agent | `agent.ts` | 8 agent documents + `AgentDocument` union |
 | Conversations | `conversation.ts` | Session, Message, ContentBlock (6 variants), Checkpoint |
-| Runtime | `runtime.ts` | `AgentDecision` (12 variants), `ExecutionResult` (12 variants), `PlannerContext` |
+| Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
 | Events | `events.ts` | 29 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
-| Skills | `skill.ts` | Package, `SkillStep` (6 variants), lifecycle states |
+| Skills | `skill.ts` | Package, SkillManifest, module source, lifecycle states |
 | Memory | `memory.ts` | Entry, search, extraction |
-| Marketplace | `marketplace.ts` | Refs, trust, compatibility, install plans |
+| Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
 | Scheduler | `scheduler.ts` | Tasks, schedules, retry policies |
 | Sync | `sync.ts` | Operations, devices, merge policies |
-| Providers | `providers.ts` | LLM, embedding, voice capability interfaces |
+| Providers | `providers.ts` | LlmProvider, NormalizedMessage, ToolDefinition, LlmResponse, LlmResponseChunk, voice/embedding interfaces |
 | Vault | `vault.ts` | Encrypted secrets, credential bindings |
 | Approvals | `approvals.ts` | Requests and decision records |
 | Observability | `observability.ts` | Replay, event log, step inspection |
@@ -309,7 +329,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v4 — 20 tables)
+### Schema (v11 — 25 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -321,10 +341,11 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `agentRuns` | `id` | Agent runtime execution runs |
 | `agentRunSteps` | `id` | Individual steps within runs |
 | `runtimeEventLogs` | `id` | Persisted runtime events |
-| `skillPackages` | `id` | Installed and local skills |
-| `skillDrafts` | `id` | In-progress skill drafts |
-| `installedSkillRecords` | `skillId` | Marketplace install tracking |
-| `marketplaceCachedMeta` | `marketplaceId` | Cached marketplace metadata |
+| `skillPackages` | `id` | All skills including drafts (indexed by `lifecycleState`, `sourceRepositoryUrl`) |
+| `installedSkillRecords` | `skillId` | Marketplace install tracking (`sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`) |
+| `skillUpdateRecords` | `id` | Skill version update records (indexed by `sourceRepositoryId`) |
+| `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata with repository provenance |
+| `repositorySources` | `id` | Marketplace repository source configuration (official + custom) |
 | `secretRecords` | `id` | Encrypted secrets (ArrayBuffer + Uint8Array) |
 | `credentialBindings` | `id` | Secret-to-tool/skill bindings |
 | `approvalRequests` | `id` | Pending approval requests |
@@ -333,6 +354,9 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `scheduledRuns` | `id` | Scheduled task execution records |
 | `syncOperations` | `id` | Sync operation tracking |
 | `deviceRecords` | `id` | Device registration for sync |
+| `voiceSessions` | `id` | Voice interaction sessions |
+| `agentChangeLogs` | `id` | Agent document change audit trail |
+| `syncChangeRecords` | `id` | Change tracking for optional sync |
 
 ### Repository Pattern
 
@@ -359,7 +383,34 @@ IndexedDB structured clone preserves typed arrays natively:
 Atomic multi-table operations are available via `@/lib/db/transactions`:
 - `createSessionWithMessage` — session + initial message
 - `completeRunWithStep` — update run status + add final step
-- `installSkillFromMarketplace` — skill package + install record
+- `installSkillFromRepository` — skill package + install record (with `sourceRepositoryId`, `skillSlug`)
+
+### Repository Source Persistence
+
+Marketplace repository source configuration is persisted locally in the `repositorySources` table. This is browser-local and authoritative — no remote service is needed.
+
+- **Official source seeding**: On first database creation (or upgrade to v9+), the official repository source (`https://github.com/os-loop-ai/marketplace`) is automatically seeded. If it is missing after migration, it is re-seeded.
+- **Custom sources**: Users can add third-party repository URLs. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
+- **Enable/disable**: Each source can be toggled. Disabled sources are excluded from marketplace search.
+- **Remove**: Custom sources can be removed. Official source cannot. Removing a repository source does not affect already-installed skills — `InstalledSkillRecord` entries remain intact with their original `sourceRepositoryId`.
+- **Survives reloads**: All configuration is persisted in IndexedDB and survives page reloads and browser restarts.
+
+### Migrations & Data Evolution
+
+| Version | Migration | Description |
+|---------|-----------|-------------|
+| 2 | `MIGRATIONS[2]` | Adds `agentId` to sessions, restructures messages and checkpoints |
+| 3 | `MIGRATIONS[3]` | Adds `agentId` to memory entries |
+| 4 | `MIGRATIONS[4]` | Enriches skill drafts and packages with version, authorship, config |
+| 9 | `MIGRATIONS[9]` | Creates `repositorySources` table, seeds official source, adds `sourceRepositoryUrl` to skill records |
+| 10 | `MIGRATIONS[10]` | Full repository model transformation (see below) |
+| 11 | `MIGRATIONS[11]` | Backfills `forkedFrom: null` on existing skill drafts for fork origin tracking |
+
+**Migration 10 details:**
+- **Repository sources**: Renames `url` → `remoteUrl`, `name` → `label`, `official` → `isOfficial`, `addedAt` → `createdAt`. Adds `id`, `kind`, `trustMode`, `priority` fields. Re-seeds official source if missing.
+- **Installed skill records**: Migrates `marketplaceId` → `skillSlug` (extracts last path segment for scoped names like `@scope/name` → `name`). Maps records to `sourceRepositoryId` based on `sourceRepositoryUrl`.
+- **Skill packages**: Removes deprecated trust fields (`installCount`, `rating`, `ratingCount`). Normalizes `official` → `isOfficial`. Adds `repositoryStars` and `lastCommitAt` defaults. Removes `marketplaceId`.
+- **Safety**: Old central-API records (keyed by `marketplaceId`) and old npm-style records (scoped `@scope/package` format) are transparently migrated without data loss.
 
 ---
 
@@ -401,12 +452,38 @@ After bootstrap, the boot runner executes ordered boot steps with graceful error
 | Order | Step | Description |
 |---|---|---|
 | 1 | `load_documents` | Verifies agent documents exist in the database |
-| 2 | `hydrate_memory` | Loads memory entries (future phase) |
-| 3 | `initialize_registries` | Sets up skill/tool registries (future phase) |
-| 4 | `reconcile_scheduler` | Checks scheduled tasks (future phase) |
-| 5 | `prepare_sync_state` | Initializes sync state if enabled (future phase) |
+| 2 | `reconcile_core_documents` | Upgrades core-managed document fields to latest defaults (see below) |
+| 3 | `hydrate_memory` | Loads memory entries (future phase) |
+| 4 | `initialize_registries` | Sets up skill/tool registries (future phase) |
+| 5 | `reconcile_scheduler` | Checks scheduled tasks (future phase) |
+| 6 | `prepare_sync_state` | Initializes sync state if enabled (future phase) |
 
 Steps execute sequentially. A failing step logs its error but does not block remaining steps. The boot result reports `completed`, `partial`, or `failed` status.
+
+### Core Document Reconciliation
+
+Existing workspaces automatically receive core improvements on boot without losing user personalization.
+
+**How it works:**
+
+- A `CORE_TEMPLATE_VERSION` constant (in `src/lib/agent/defaults/core-template-version.ts`) tracks the current version of core document defaults. Bump this integer when changing any core-managed default.
+- `BootstrapDefinition.coreTemplateVersion` records the version last applied to a workspace.
+- On boot, `reconcileCoreDocuments()` compares stored vs current version. If stale, it applies per-document merge rules.
+
+**Ownership rules:**
+
+| Document | Core-managed (always reconciled) | User-managed (preserved if version > 1) |
+|---|---|---|
+| `BootDefinition` | All fields | — |
+| `BootstrapDefinition` | `defaultSkillInstallation` | `completed`, `completedAt`, `onboardingFlow` |
+| `IdentityDefinition` | `roleDefinition` | `traits`, `behavioralAnchors` |
+| `SoulDefinition` | `principles`, `values`, `ethicalBoundaries` | `toneGuidelines`, `personalityConstraints` |
+| `PolicySet` | `memoryAcceptanceThresholds.default` | All other keys |
+| `AgentSettings` | `compactionThresholds`, `defaultModelPerProvider` | Provider, model, temperature, language, UI prefs |
+| `AgentProfile` | `name`, `bio` (only if version === 1) | All fields (if version > 1) |
+| `UserModel` | — | All fields (never reconciled) |
+
+A document with `version > 1` means the user or agent has modified it — user-managed fields are preserved. Core-managed fields (like `roleDefinition`, `principles`) are always updated to the latest defaults regardless of document version.
 
 ```typescript
 import { runBoot, DEFAULT_BOOT_STEPS } from '@/lib/agent';
@@ -455,6 +532,106 @@ await resetAgent(repo, freshDocs);
 
 ---
 
+## First-Run Onboarding
+
+When a user visits OS Loop AI for the first time (no local environment exists), the app guides them through a polished onboarding flow entirely in the browser. The experience is designed to feel premium, intentional, and memorable.
+
+### Onboarding State Machine
+
+```
+not_started → environment_initializing → environment_ready → provider_configured → onboarding_complete
+```
+
+| Stage | What happens | UI |
+|---|---|---|
+| `not_started` | No agent documents in IndexedDB | Welcome screen with privacy badges and "Initialize Workspace" CTA |
+| `environment_initializing` | Bootstrap running step-by-step | Progress screen with ASCII bot assembly animation, progress bar, and phase labels |
+| `environment_ready` | Local env ready, no provider key yet | Provider selection screen with security reassurance |
+| `provider_configured` | API key validated and saved | First chat transition with ASCII bot ready state |
+| `onboarding_complete` | First chat created, personalization started | Normal app shell |
+
+### Visual Experience
+
+- **Welcome screen**: Monospace "OS" logomark, product subtitle ("Your local-first AI workspace"), privacy feature badges (Local-first, Private by default, Your API keys), entrance animations with reduced-motion support.
+- **ASCII bot assembly**: A box-drawing character bot that evolves across 5 frames as bootstrap progresses — from empty shell to smiling face. Wrapped in a glowing container with smooth frame transitions.
+- **Progress system**: Phase labels (e.g., "Initializing core systems", "Establishing identity"), a horizontal progress bar with aria support, and step-by-step list with animated checkmarks.
+- **Completion state**: When all bootstrap steps finish, a success indicator appears with a "Continue" button. The user must click Continue to proceed to provider setup — this avoids the completed state flashing away before the user can see it.
+- **Multilingual support**: All UI copy is localized into 8 languages (EN, ES, FR, DE, PT, JA, ZH, KO) with automatic browser language detection.
+
+### Local Environment Initialization
+
+The bootstrap prepares the complete local environment in 11 steps:
+1. Setting up local storage (seeds 8 agent documents)
+2. Establishing agent identity
+3. Loading personality model
+4. Personalizing your experience
+5. Detecting language preferences
+6. Securing your private vault (PBKDF2 + AES-GCM)
+7. Initializing memory systems
+8. Loading available skills
+9. Connecting skill marketplace
+10. Starting task scheduler
+11. Running final checks
+
+### Provider Setup
+
+After bootstrap, the user must configure at least one LLM provider:
+- **Supported**: OpenAI, Google Gemini, Anthropic Claude
+- The API key is validated via a real API call before saving
+- Credentials are stored in the browser-local encrypted vault, never in plain state
+- Security note displayed: "Your key is encrypted and stored locally"
+- No account or remote service is required
+
+### Onboarding Personalization Chat
+
+After provider setup, an initial chat session is automatically created with a welcome message from the agent ("Loop"). The welcome message is a **personal agent introduction** — it introduces Loop by name, explains its role in human terms (help you think, organize, automate, adapt), and asks three personalization questions (name, use case, communication style). The message deliberately avoids listing technical capabilities (providers, vault, scheduler, etc.) to keep cognitive load low. Capabilities are explained on demand when the user asks "What can you do?", using the 4-tier model from the core agent prompt backed by the live `RuntimeCapabilitySnapshot`. The welcome is localized to the detected browser language (8 languages). This is a real chat session using the normal runtime, not a fake modal. After session creation, the `FirstChatTransition` component navigates to `/chat/{sessionId}` so the user lands directly in the welcome conversation.
+
+### Capability Discovery UX
+
+The chat interface provides lightweight capability discovery via **suggestion chips** — small pill-shaped buttons shown in two contexts:
+
+1. **Empty state** (no active session): chips appear below the "Start a conversation" prompt. Clicking a chip creates a new session and sends the chip text as the first message.
+2. **Post-welcome state** (first chat, only the welcome message exists): chips appear below the welcome message, inviting the user to explore.
+
+Default chips (localized for 8 languages): "What can you do?", "Show my skills", "Search marketplace". When clicked, the agent responds using the 4-tier capability explanation model from the core agent prompt (available now / available after setup / installable / not available), drawing from the live `RuntimeCapabilitySnapshot`.
+
+Key files:
+- `src/lib/onboarding/capability-aware-welcome.ts` — pure functions: `buildCapabilitySummary()` (for runtime context) and `buildWelcomeMessage()` (personal welcome, no capability dump)
+- `src/components/chat/suggestion-chips.tsx` — `SuggestionChips` component and `DEFAULT_DISCOVERY_CHIPS` constants
+
+### Data Loading Gate
+
+All Zustand store data loaders (sessions, skills, settings, approvals, scheduler, memory, vault) are deferred until onboarding completes. This prevents race conditions where `loadSettings()` could create documents before `seedAgent()` runs, and ensures no data is loaded for pages the user cannot yet access.
+
+### Resumable Onboarding
+
+If the user closes the browser mid-onboarding, the app detects the current stage on next visit and resumes from the correct step. Detection relies exclusively on `onboardingFlow.stage` in the bootstrap definition document — the `bootstrap.completed` flag alone is not sufficient (it may be set by legacy seeders without proper onboarding flow state).
+
+### Error Handling
+
+- **Bootstrap errors**: If any bootstrap step fails, the progress screen displays contextual error text with a "Try Again" button. Bootstrap is idempotent — retrying re-runs from the beginning safely.
+- **First-chat errors**: If creating the initial chat session fails, an error message and "Try Again" button are shown instead of an infinite spinner. The transition message is localized to the detected browser language.
+- **Reset errors**: If the reset operation fails, the error is displayed inline in the danger zone section so the user can try again.
+
+### Local Reset
+
+Settings → Danger Zone → "Reset All Local Data" wipes all local IndexedDB data (agent documents, conversations, memories, skills, vault secrets, scheduler tasks, provider keys, observability data) and returns the app to the first-run onboarding state. Requires typing "DELETE" to confirm, preventing accidental data loss. Errors during reset are displayed inline.
+
+### Accessibility
+
+- All animations respect `prefers-reduced-motion` via `motion-safe:` Tailwind prefixes
+- Error containers use `role="alert"` for screen reader announcements
+- Bootstrap progress uses `aria-live="polite"` and `role="progressbar"` with `aria-valuenow`
+- Provider cards use `role="radio"` with `focus-visible` ring styles
+- Responsive layouts adapt from mobile (375px) to desktop
+- ASCII bot art is marked `aria-hidden="true"`
+
+### Local-Only Usage
+
+No remote account is required for baseline functionality. The entire onboarding, bootstrap, provider setup, and chat experience runs locally in the browser.
+
+---
+
 ## Conversation System
 
 The conversation system provides persistent multi-chat with streaming message support and automatic compaction. All data stays local in IndexedDB.
@@ -464,7 +641,7 @@ The conversation system provides persistent multi-chat with streaming message su
 | Entity | Key Fields |
 |---|---|
 | `ConversationSession` | `id`, `agentId`, `title`, `titleSource` (manual/generated/fallback), `status` (active/archived), timestamps |
-| `ConversationMessage` | `id`, `sessionId`, `role` (user/assistant/system/tool), `contentBlocks`, `status` (pending/streaming/completed/failed), `linkedRunId` |
+| `ConversationMessage` | `id`, `sessionId`, `role` (user/assistant/system/tool), `contentBlocks`, `status` (pending/streaming/completed/failed/interrupted), `linkedRunId` |
 | `ConversationCheckpointSummary` | `id`, `sessionId`, `turnRangeStart`, `turnRangeEnd`, `summary`, `goals`, `unresolvedItems`, `learnedPreferences`, referenced tools/skills, memory candidates |
 
 ### Session Lifecycle
@@ -481,7 +658,9 @@ const details = await getSessionWithDetails(sessionRepo, messageRepo, checkpoint
 
 ### Streaming Message Lifecycle
 
-Messages follow a state machine: `pending` → `streaming` → `completed` | `failed`.
+Messages follow a state machine: `pending` → `streaming` → `completed` | `failed` | `interrupted`.
+
+The `interrupted` status is set by the recovery service when a page reload occurs mid-stream. Interrupted messages retain their partial content and receive a `system_note` warning block. On app boot, `recoverOrphanedState()` transitions orphaned `pending`/`streaming` messages and `running` AgentRun records to terminal states before stores load.
 
 ```typescript
 import { createStreamingMessage, startStreaming, appendChunk, finalizeMessage, persistUserMessage } from '@/lib/conversations';
@@ -549,7 +728,7 @@ Each memory entry stores: `id`, `agentId`, `title`, `category`, `content`, `embe
 
 ### Local Embedding Model
 
-Embeddings are generated in-browser using `@xenova/transformers` with the `Xenova/all-MiniLM-L6-v2` model (384-dimensional vectors). The model loads lazily on first use and is cached by the browser.
+Embeddings are generated in-browser using `@xenova/transformers` with the `Xenova/all-MiniLM-L6-v2` model (384-dimensional vectors). The model is eagerly downloaded during the onboarding bootstrap (`prepare_memory` step) so it is ready when memory operations are first needed. The browser caches the model files for subsequent visits.
 
 ```typescript
 import { BrowserTransformersEmbeddingProvider } from '@/lib/memory';
@@ -571,6 +750,14 @@ const result = await searchMemories(query, embedder, memoryRepo, vectorClient);
 // result.entries — ranked MemoryEntry[]
 // result.scores — cosine similarity scores (aligned by index)
 ```
+
+### Memory Deduplication
+
+All memory categories use cosine-similarity deduplication (threshold 0.85). When a new memory candidate is semantically similar to an existing entry in the same category, the existing entry is updated (content replaced, confidence/importance maximized, source ref appended) instead of creating a duplicate. Distinct facts — even in the same category — are stored as separate entries. This allows the `user` category to accumulate multiple independent facts about the user (name, preferences, communication style, etc.) rather than overwriting a single entry.
+
+### Memory UI
+
+The Memory view provides tabbed filtering (`All`, `Episodic`, `Semantic`, `User`, `Checkpoint`), full-text search across title/content/tags, and per-entry actions: **edit** (title, content, confidence, importance, tags) and **delete**.
 
 ### Memory Candidate Extraction
 
@@ -664,7 +851,7 @@ Each `CredentialBinding` has:
 | `VaultEncryptionService` | `src/lib/vault/vault-encryption-service.ts` | PBKDF2 key derivation + AES-GCM encrypt/decrypt primitives |
 | `VaultUnlockService` | `src/lib/vault/vault-unlock-service.ts` | Vault setup, unlock, lock, status check |
 | `BindingValidationService` | `src/lib/vault/binding-validation-service.ts` | Validate bindings against tool requirements |
-| `VaultManagementService` | `src/lib/vault/vault-management-service.ts` | Secret/binding CRUD, safe listing, binding resolution |
+| `VaultManagementService` | `src/lib/vault/vault-management-service.ts` | Secret/binding CRUD, safe listing, binding resolution. `addSecret()` auto-deduplicates names (appends `-2`, `-3`, etc.) when a secret with the same name already exists. |
 
 ---
 
@@ -748,13 +935,15 @@ All provider errors are wrapped in `ProviderError` with normalized error codes: 
 
 Text streaming uses SSE (Server-Sent Events). A shared `readSseStream()` async generator parses `ReadableStream<Uint8Array>` into `SseEvent` objects. Each adapter has a thin extraction layer for its vendor-specific JSON delta format.
 
-### Structured Generation
+### Tool Calling
 
-- **OpenAI**: Uses `response_format: { type: 'json_schema' }` with the `AgentDecision[]` schema.
-- **Gemini**: Uses `generationConfig.responseMimeType: 'application/json'` with `responseSchema`.
-- **Claude**: Uses a tool called `emit_decisions` whose input schema matches `AgentDecision[]`. Decisions are extracted from the tool use response.
+All three providers use native tool-calling APIs — no structured JSON output format:
 
-All three paths converge on `parseDecisionsFromJson()`, which validates the response against the 12 `AgentDecision` variant types.
+- **OpenAI**: Uses `tools` array with `function` definitions. Model returns `tool_calls` in the response.
+- **Gemini**: Uses `tools` with `functionDeclarations`. Model returns `functionCall` parts.
+- **Claude**: Uses `tools` array with `input_schema`. Model returns `tool_use` content blocks.
+
+Each provider maps internal `ToolDefinition[]` to its vendor-specific format and translates responses back to `LlmResponse` / `LlmResponseChunk`.
 
 ### Key Implementation Files
 
@@ -763,8 +952,7 @@ All three paths converge on `parseDecisionsFromJson()`, which validates the resp
 | `src/lib/providers/provider-config.ts` | `ProviderConfig`, `ProviderVendor`, `MODEL_CATALOG` |
 | `src/lib/providers/provider-error.ts` | `ProviderError`, `ProviderErrorCode`, `classifyHttpError` |
 | `src/lib/providers/provider-registry.ts` | `ProviderRegistry` |
-| `src/lib/providers/context-mapper.ts` | `plannerContextToMessages()`, `DECISION_ARRAY_SCHEMA` |
-| `src/lib/providers/response-parser.ts` | `parseDecisionsFromJson()` |
+| `src/lib/providers/context-mapper.ts` | `plannerContextToMessages()` |
 | `src/lib/providers/sse-reader.ts` | `readSseStream()` |
 | `src/lib/providers/openai/openai-provider.ts` | `OpenAiProvider` (streaming, structured, voice, realtime) |
 | `src/lib/providers/gemini/gemini-provider.ts` | `GeminiProvider` (streaming, structured) |
@@ -772,9 +960,70 @@ All three paths converge on `parseDecisionsFromJson()`, which validates the resp
 
 ---
 
+## Settings & Provider Configuration
+
+The settings system provides user-facing configuration for the agent, LLM providers, compaction, memory, UI preferences, sync, and marketplace behavior. All settings are persisted locally as an `AgentSettings` document in IndexedDB.
+
+### Settings Model
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `defaultProvider` | `string` | `'openai'` | Active LLM provider (`openai`, `gemini`, `claude`) |
+| `model` | `string` | `'gpt-4o'` | Active model ID |
+| `defaultModelPerProvider` | `Record<string, string>` | Per-vendor defaults | Preferred model per provider |
+| `preferredLanguage` | `string` | `'en'` | User's preferred language |
+| `compactionThresholds` | `object` | `{ maxTurns: 50, maxTokenBudget: 8000, preserveRecentTurns: 10 }` | Conversation compaction triggers |
+| `memoryRetrievalLimits` | `object` | `{ maxResults: 10, minRelevanceScore: 0.5 }` | Memory search constraints |
+| `uiPreferences` | `object` | `{ theme: 'system', compactMode: false }` | UI display preferences |
+| `syncPreferences` | `SyncPreferences` | `{ enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null }` | Sync preferences (local-only default) |
+| `marketplacePreferences` | `object` | `{ autoUpdateInstalled: true, allowPrerelease: false }` | Marketplace behavior flags |
+
+### Provider Setup Flow
+
+1. User navigates to **Settings > Providers**
+2. Selects a provider (OpenAI, Gemini, or Claude)
+3. Enters API key in a password field
+4. Clicks **Save key** — key is encrypted via the vault and stored as a `SecretRecord`
+5. The input field is cleared immediately; the key value never persists in React state
+6. A **Configured** badge appears next to the provider
+
+### Vault-Linked Credential Flow
+
+```
+User enters API key
+       │
+       ▼
+saveProviderApiKey()
+       │
+       ▼
+Vault encrypt (AES-GCM) → SecretRecord in IndexedDB
+       │
+       ▼
+providerKeyStatus[vendor] = true (boolean only, no key value in store)
+```
+
+- Secret name convention: `provider_{vendor}_api_key`
+- Keys are never exposed in UI state, logs, or planner context
+- The runtime resolves keys at execution time through the vault binding system
+
+### Key Files
+
+| File | Purpose |
+|---|---|
+| `src/types/agent.ts` | `AgentSettings` type definition |
+| `src/lib/settings/settings-validation-service.ts` | Pure validation functions |
+| `src/lib/settings/settings-service.ts` | Load, save, update settings via repository |
+| `src/lib/settings/provider-config-service.ts` | Provider API key management via vault |
+| `src/stores/settings-store.ts` | Zustand vanilla store for settings state |
+| `src/stores/settings-store-context.ts` | React context + hooks |
+| `src/components/settings/settings-view.tsx` | Tabbed settings UI |
+| `src/app/settings/page.tsx` | Next.js route |
+
+---
+
 ## Agent Runtime Architecture
 
-The agent runtime is the core execution engine that ties together all subsystems. It runs entirely in the browser and processes user messages through an agentic loop.
+The agent runtime is the core execution engine that ties together all subsystems. It runs entirely in the browser and processes user messages through an agentic loop. The runtime uses **native LLM tool calling exclusively** — there is no decision JSON, action array, or structured plan output mode. The LLM communicates actions only through tool calls and natural language text.
 
 ### Runtime Flow
 
@@ -785,40 +1034,30 @@ User Message / System Event
    Create AgentRun  ──→  Persist to agentRuns table
         │
         ▼
-   Build PlannerContext  ──→  Agent docs + recent turns + checkpoints + memories + tools + skills
+   Build System Prompt  ──→  Agent docs + policies + memories + capabilities
+   Build Tool Definitions  ──→  From ToolRegistry (runtime tools + installed tools)
         │
         ▼
-   ┌─── Agentic Loop (max 10 iterations) ───┐
+   ┌─── Agentic Loop (max 50 iterations) ───┐
    │                                         │
-   │  Call LLM Provider (generateDecisions)  │
+   │  Call LLM Provider                      │
+   │  (generateResponseStream with tools)    │
    │         │                               │
    │         ▼                               │
-   │  Validate Decisions (12 types)          │
+   │  Stream text deltas → assistant message │
+   │  Accumulate tool calls                  │
    │         │                               │
    │         ▼                               │
-   │  Policy Engine Check                    │
-   │         │                               │
-   │         ▼                               │
-   │  Execute Decisions Sequentially         │
-   │    ├── respond → persist message        │
-   │    ├── tool → delegate to handler       │
-   │    ├── skill → delegate to handler      │
-   │    ├── memory_write → persist memory    │
-   │    ├── conversation_compact → compact   │
-   │    ├── marketplace_search → search      │
-   │    ├── skill_install → install          │
-   │    ├── skill_generate_local → generate  │
-   │    ├── skill_update_local → update      │
-   │    ├── self_modify_document → approve   │
-   │    ├── request_approval → pause run     │
-   │    └── finalize_run → complete run      │
-   │         │                               │
-   │         ▼                               │
-   │  Persist AgentRunStep for each decision │
-   │         │                               │
-   │  If tool/skill → loop back to LLM      │
-   │  If finalize_run → exit loop            │
-   │  If request_approval → pause            │
+   │  If end_turn (text only) → complete run │
+   │                                         │
+   │  If tool_use (has tool calls):          │
+   │    For each tool call:                  │
+   │      ├── Resolve from ToolRegistry      │
+   │      ├── Policy engine check            │
+   │      ├── If approval required → pause   │
+   │      └── Execute tool handler           │
+   │    Append tool results to conversation  │
+   │    Continue loop                        │
    └─────────────────────────────────────────┘
         │
         ▼
@@ -831,14 +1070,12 @@ The planner context is assembled from multiple sources, with strict budget contr
 
 | Slot | Source | Budget Rule |
 |------|--------|-------------|
-| System preamble | BootDefinition + AgentProfile + IdentityDefinition + SoulDefinition | Full inclusion |
+| System preamble | Core agent prompt + AgentProfile + IdentityDefinition + SoulDefinition + Runtime capability snapshot | Full inclusion |
 | Policies | PolicySet (serialized) | Full inclusion |
 | User model | UserModel (serialized) | Full inclusion |
 | Recent raw turns | Last N messages (default 15) | Bounded, most recent only |
 | Checkpoint summaries | ConversationCheckpointSummary[] | Replaces old raw history |
 | Retrieved memories | Top-k by similarity × importance | Pre-filtered before context |
-| Tool summaries | Short name + description | All installed |
-| Skill summaries | Short name + description + capabilities | All installed |
 | Active objective | Current user goal | Full inclusion |
 
 ```typescript
@@ -849,18 +1086,57 @@ const context = buildPlannerContext({
   recentRawMessages: messages,  // Bounded to maxRecentTurns
   checkpointSummaries,          // Compressed old history
   retrievedMemories,            // Top-k semantic matches
-  toolSummaries,
-  skillSummaries,
   activeObjective: 'Help user debug their app',
   maxRecentTurns: 15,           // Default
+  runtimeCapabilities: snapshot, // Optional: RuntimeCapabilitySnapshot
 });
 ```
 
+### Agent Prompting Architecture
+
+The system prompt is assembled from three layers:
+
+1. **Core Agent Prompt** (`src/lib/runtime/core-agent-prompt.ts`): A static, code-defined prompt that gives the agent its product identity ("OS Loop AI"), architecture awareness (local-first, encrypted vault, etc.), and behavioral rules. This is a pure function — not a stored document — so the agent cannot self-modify its own truthfulness rules. The core prompt includes these sections:
+   - **Architecture** — local-first, encrypted vault, API key model
+   - **Operating Model** — persistent identity, memory continuity, action types, careful memory use
+   - **Subsystems** — Memory, Vault, Skills, Marketplace (availability ≠ installed), Scheduler, Sync (doesn't define baseline), Voice (provider-dependent)
+   - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
+   - **Capability Explanation Behavior** — 4-tier response structure for "what can you do?" queries: (1) Available now, (2) Available after setup, (3) Installable from marketplace, (4) Not available
+   - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
+   - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_uninstall, and marketplace_get_details
+   - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
+   - **Self-Modification Rules** — which agent documents can be modified and which require approval
+   - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
+   - **Onboarding Behavior** — conditional section included only during onboarding (stage-specific guidance)
+   - **Communication Style** — direct, factual, user-owned assistant tone (general personality delegated to soul document)
+   - **Language** — respond in the user's preferred language
+
+2. **Agent Personality** (from persistent agent documents): Profile bio, identity role/traits/behavioral anchors, and soul principles/values/tone. These are user-customizable via the agent document system.
+
+3. **Runtime Capability Snapshot** (`src/lib/runtime/runtime-capability-snapshot.ts`): A dynamic block computed fresh each run from real runtime state. It tells the agent exactly what is available right now:
+
+| Capability | State Logic |
+|------------|-------------|
+| LLM Provider | `active` if provider configured with API key; `not_configured` if using local fallback |
+| Voice | `active` if provider has voiceInput/voiceOutput/realtimeConversation capabilities |
+| Memory | Always `active` (system always exists) |
+| Vault | Always `active` (system always exists) |
+| Scheduler | Always `active` |
+| Marketplace | Always `active` |
+| Sync | `active` if enabled in settings; `not_configured` if disabled |
+| Onboarding | Current onboarding stage (not_started, environment_ready, provider_configured, onboarding_complete) |
+| Language | User's preferred locale (BCP-47 code) |
+| Pending Approvals | Count of pending approval requests (shown only when non-zero) |
+
+Capability states: `active` (working now), `not_configured` (needs user action), `unavailable` (not in environment).
+
+The agent is instructed to only describe capabilities that appear in its Runtime Status section and to never claim capabilities it cannot verify.
+
 ### Policy Engine
 
-The policy engine evaluates each decision before execution. Built-in rules:
+The policy engine evaluates each tool call before execution. Built-in rules:
 
-| Decision Type | Policy |
+| Tool Name | Policy |
 |---------------|--------|
 | `self_modify_document` | Always requires user approval |
 | `memory_write` (user category) | Requires user approval |
@@ -871,7 +1147,7 @@ Custom rules can be added and are evaluated before built-in rules (first non-nul
 ```typescript
 import { evaluatePolicy } from '@/lib/runtime/policy-engine';
 
-const result = evaluatePolicy(policySet, decision);
+const result = evaluatePolicy(policySet, { name: 'self_modify_document', args: { documentType: 'user_model' } });
 // result.allowed, result.requiresApproval, result.reason
 ```
 
@@ -885,7 +1161,7 @@ The runtime emits structured events through an internal event bus. All 28 event 
 | Thinking | `thinking.started`, `thinking.updated`, `thinking.completed` |
 | Tool execution | `tool.started`, `tool.progress`, `tool.completed`, `tool.failed` |
 | Skill execution | `skill.started`, `skill.progress`, `skill.completed`, `skill.failed` |
-| Marketplace | `marketplace.search.started/completed`, `skill.install.started/completed`, `skill.generate.started/completed` |
+| Marketplace | `marketplace.search.started/completed` (includes `sourcesSummary`), `skill.install.started/completed` (includes `sourceRepositoryId`, `sourceRepositoryUrl`), `skill.generate.started/completed` (`fallbackAfterSearch` flag) |
 | Approvals | `approval.requested`, `approval.resolved` |
 | Messages | `assistant.message.started`, `assistant.message.delta`, `assistant.message.completed` |
 | Memory | `memory.persisted` |
@@ -910,8 +1186,8 @@ Every execution is auditable:
 
 | Table | Entity | Purpose |
 |-------|--------|---------|
-| `agentRuns` | `AgentRun` | One record per execution. Tracks session, trigger, status, timing, decision count, error. |
-| `agentRunSteps` | `AgentRunStep` | One record per decision executed. Stores the decision, its result, step number, and timing. |
+| `agentRuns` | `AgentRun` | One record per execution. Tracks session, trigger, status, timing, tool call count, error. |
+| `agentRunSteps` | `AgentRunStep` | One record per tool call executed. Stores tool name, args, result, step number, and timing. |
 | `runtimeEventLogs` | `RuntimeEventLogRecord` | Persisted event stream for replay and debugging. |
 
 ```typescript
@@ -928,11 +1204,137 @@ const result = await executeRun(deps, sessionId, 'user_message', objective, mess
 
 | File | Purpose |
 |------|---------|
-| `src/lib/runtime/agent-runtime-engine.ts` | Core agentic loop, decision dispatch, run lifecycle |
+| `src/lib/runtime/agent-runtime-engine.ts` | Core agentic loop, tool-calling execution, run lifecycle |
 | `src/lib/runtime/planner-context-builder.ts` | Assembles PlannerContext from agent docs + conversation + memory |
 | `src/lib/runtime/policy-engine.ts` | Policy evaluation with extensible rule chain |
 | `src/lib/runtime/thinking-summary-emitter.ts` | Safe thinking event emission with sensitive content filtering |
 | `src/lib/events/runtime-event-bus.ts` | Typed pub/sub event bus with optional persistence |
+| `src/lib/runtime/self-modification-service.ts` | Agent self-modify document execution with audit |
+| `src/lib/runtime/document-patch-validator.ts` | Validates allowed/forbidden document fields per type |
+| `src/lib/runtime/approval-workflow-service.ts` | Creates and resolves approval requests |
+| `src/lib/runtime/rollback-service.ts` | Restores previous document state from change log |
+| `src/lib/runtime/run-resume-service.ts` | Resumes paused runs after approval resolution |
+
+---
+
+## Self-Modification Rules
+
+The agent can modify its own persistent documents (identity, user model, settings, etc.) through the `self_modify_document` tool. All self-modifications go through a validation and approval pipeline.
+
+### Document Patch Validation
+
+Each document type has explicit field-level access rules for agent-initiated patches:
+
+| Document Type | Agent-Allowed Fields | Forbidden Fields |
+|---|---|---|
+| `agent_profile` | `name`, `bio`, `avatarUrl`, `displayPreferences` | — |
+| `agent_settings` | `temperature`, `model`, `defaultProvider`, `maxTokens`, `preferredLanguage`, `uiPreferences`, `compactionThresholds`, `memoryRetrievalLimits`, `defaultModelPerProvider`, `marketplacePreferences`, `voiceSettings` | `syncPreferences` |
+| `user_model` | All fields (wildcard) | — |
+| `identity_definition` | `traits`, `roleDefinition` | `behavioralAnchors` |
+| `soul_definition` | `principles`, `values`, `toneGuidelines`, `personalityConstraints` | `ethicalBoundaries` |
+| `policy_set` | None (fully locked) | All fields |
+| `boot_definition` | None (fully locked) | All fields |
+| `bootstrap_definition` | None (fully locked) | All fields |
+
+User-initiated patches bypass all validation rules.
+
+### Self-Modification Flow
+
+```
+Tool Call: self_modify_document
+        │
+        ▼
+  Policy Engine → requiresApproval: true
+        │
+        ▼
+  Create ApprovalRequest (status: pending)
+        │
+        ▼
+  Pause Run (status: paused)
+        │
+        ▼
+  User resolves in Approval Center
+        │
+  ┌─────┴─────┐
+  │ Approved   │ Denied / Cancelled
+  │            │
+  ▼            ▼
+  Validate     Skip action,
+  Patch        complete/fail run
+  │
+  ▼
+  Apply Patch → Bump version
+  │
+  ▼
+  Persist AgentChangeLog
+  │
+  ▼
+  Emit document.changed event
+  │
+  ▼
+  Resume Run
+```
+
+---
+
+## Approval Workflow
+
+The approval system gates sensitive tool calls behind user review before execution.
+
+### Approval-Gated Action Categories
+
+| Category | Trigger |
+|---|---|
+| `self_modify_document` | All agent-initiated document modifications |
+| `memory_write` (user category) | Writing to user memory |
+| `skill_install` | When `policySet.toolApprovalRequirements.skill_install` is true |
+| `skill_uninstall` | Always requires approval (destructive operation) |
+| Sensitive tool execution | When `toolId` is in `policySet.toolApprovalRequirements` |
+| Sensitive binding usage | When `toolId` is classified as `'sensitive'` in `policySet.dataSensitivityClassifications` |
+
+### Approval Lifecycle
+
+1. **Runtime detects approval-gated tool call** — the policy engine returns `requiresApproval: true`
+2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated tool call
+3. **Run paused** — status changes to `'paused'`, `run.paused` event emitted
+4. **User resolves** — approve, deny, or cancel via Approval Center
+5. **ApprovalDecisionRecord persisted** — records who resolved and how
+6. **Run resumes** — `run.resumed` event emitted:
+   - **Approved**: gated tool call executes, run continues
+   - **Denied**: gated tool call skipped, run completes gracefully
+   - **Cancelled**: run fails with cancellation error
+
+### Paused/Resumed Run Behavior
+
+- Paused runs have `status: 'paused'` in the `agentRuns` table
+- The `RunResumeService` handles run state transitions after approval
+- All approval events (`approval.created`, `approval.requested`, `approval.resolved`, `run.paused`, `run.resumed`) are broadcast via the `RuntimeEventBus`
+
+---
+
+## Approval Center
+
+The Approval Center is a dedicated UI at `/approvals` for reviewing and acting on pending approval requests.
+
+### Features
+
+- **Pending approvals list** — prominent section showing unresolved requests
+- **Resolved approvals** — collapsible section with historical decisions
+- **Detail panel** — click any approval to see full details including the gated tool call
+- **Action buttons** — Approve, Deny, or Cancel pending requests
+- **Status badges** — color-coded: amber (pending), green (approved), red (denied), gray (cancelled)
+- **Sidebar badge** — shows pending approval count in the navigation sidebar
+
+### Change Log & Rollback
+
+Every agent document modification is recorded in the `agentChangeLogs` table with:
+- Previous and new document snapshots
+- The patch applied
+- Version numbers (before/after)
+- Who initiated (`agent` or `user`)
+- Associated run ID
+
+The `RollbackService` can restore any document to its previous state using the latest change log entry, creating its own audit entry for the rollback.
 
 ---
 
@@ -943,7 +1345,7 @@ The tool system provides governed, browser-local tool execution with manifest va
 ### Architecture
 
 ```
-Runtime (ToolDecision)
+Runtime (tool call via ToolRegistry)
        │
        ▼
   ToolExecutor  ──→  validate input  ──→  policy check  ──→  execute  ──→  validate output  ──→  emit events
@@ -963,6 +1365,29 @@ Tools are governed capabilities — not arbitrary code execution. Every tool dec
 | `local_datetime` | Returns current local date, time, timezone, ISO string, day of week, and Unix timestamp | None | None |
 | `controlled_http_fetch` | Performs outbound HTTP GET to allowed domains with truncated response body | `network` | Domain allowlist (GET only) |
 | `local_storage_inspector` | Reads permitted local app state summaries (sessions, memories, settings) | `storage` | None |
+
+### Runtime Tools
+
+These tools are registered per-run and provide the model with its full capability set:
+
+| Tool | Purpose | Approval |
+|------|---------|----------|
+| `self_modify_document` | Update agent documents (user_model, agent_profile, identity, soul, policy, settings) | Never (blocked for boot/bootstrap) |
+| `agent_read_document` | Read current contents of any modifiable agent document | Never |
+| `memory_write` | Write episodic, semantic, user, or checkpoint memory | Never |
+| `memory_search` | Search stored memories using semantic similarity with category/tag filters | Never |
+| `skill_execute` | Execute an installed skill by ID | Never |
+| `skill_list_installed` | List all installed and active skills | Never |
+| `skill_install` | Install a skill from a marketplace repository | Per policy |
+| `skill_uninstall` | Disable and remove an installed skill | Always |
+| `skill_generate_local` | Generate a new local skill from description | Never |
+| `skill_update_local` | Update an existing local skill | Never |
+| `marketplace_search` | Search marketplace repositories for skills | Never |
+| `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
+| `request_approval` | Explicitly request user approval for an action | Never |
+| `conversation_compact` | Compact conversation history into checkpoint summary | Never |
+
+Total: **17 tools** (3 built-in + 14 runtime)
 
 ### Tool Manifest
 
@@ -1041,12 +1466,13 @@ const result = await executeTool(
 | `src/lib/tools/handlers/local-datetime.ts` | `local_datetime` built-in tool |
 | `src/lib/tools/handlers/controlled-http-fetch.ts` | `controlled_http_fetch` built-in tool |
 | `src/lib/tools/handlers/local-storage-inspector.ts` | `local_storage_inspector` built-in tool |
+| `src/lib/tools/handlers/runtime/` | Runtime tool handlers (14 tools: self_modify_document, agent_read_document, memory_write, memory_search, skill_execute, skill_list_installed, skill_install, skill_uninstall, skill_generate_local, skill_update_local, marketplace_search, marketplace_get_details, request_approval, conversation_compact) |
 
 ---
 
 ## Local Skill System
 
-Skills are declarative execution definitions — not arbitrary code. They execute locally in the browser without remote infrastructure. A skill is a sequence of typed steps (tool calls, LLM calls, conditions, loops, nested skill invocations, and returns) with a manifest declaring capabilities, permissions, bindings, and schemas.
+Skills are TypeScript modules that execute in a sandboxed browser environment with governed host capabilities. They are not arbitrary code — the sandbox strips DOM/window/document access and enforces manifest-declared permissions for network, storage, OAuth, LLM, WASM, and browser APIs.
 
 ### Skill Model
 
@@ -1057,8 +1483,9 @@ SkillDraft → validate → SkillPackage (ready) → install → configured → 
 ```
 
 Every skill has:
-- **Manifest**: capabilities, required bindings, permissions, input/output JSON Schema, compatibility requirements
-- **Steps**: ordered `SkillStep[]` (6 discriminated variants)
+- **Manifest** (`SkillManifest`, schema 2.0): capabilities, required bindings, permissions, input/output JSON Schema, OAuth providers, LLM usage declarations, WASM modules, sandbox requirements, lifecycle hooks, tool declarations, view declarations
+- **Module source**: TypeScript source (`moduleSource: string`) compiled to JS at execution time
+- **Compiled module**: cached compiled JS (`compiledModule: string | null`)
 - **Authorship**: `{ origin: 'user' | 'agent', agentRunId?: UUIDv7 }`
 - **Configuration schema**: JSON Schema for user settings
 - **Runtime dependencies**: tool IDs and other requirements
@@ -1098,9 +1525,9 @@ Validation failures return to `draft` for editing.
 | Input/output schema have `type: "object"` | Manifest | Error |
 | Non-empty scope on network permissions | Permissions | Error |
 | Non-empty name, scope, description on bindings | Bindings | Error |
-| Valid fields per step type (toolId, prompt, expression, etc.) | Steps | Error |
-| Recursive validation of nested steps (condition branches, loop body) | Steps | Error |
-| Referenced tool exists in ToolRegistry | Steps | Warning |
+| Module source is non-empty and exports `execute` function | Module | Error/Warning |
+| OAuth definitions have providerId, authorizationUrl, tokenUrl | OAuth | Error |
+| Referenced tool exists in ToolRegistry | Tools | Warning |
 
 ### Import / Export Flow
 
@@ -1110,20 +1537,26 @@ Validation failures return to `draft` for editing.
 
 ### Execution Model
 
-Skills execute as a sequence of declarative steps via `executeSkill()`:
+Skills execute as TypeScript modules in a sandboxed environment via `executeSkillModule()`:
 
-| Step Type | Behavior |
-|---|---|
-| `tool_call` | Resolves tool from ToolRegistry, executes handler, stores result in `$lastResult` |
-| `llm_call` | Produces a structured marker for LLM provider dispatch |
-| `condition` | Evaluates safe expression against variables, branches to `ifTrue` / `ifFalse` |
-| `loop` | Iterates over array variable with `maxIterations` guard |
-| `invoke_skill` | Resolves from SkillRegistry, executes recursively with depth guard |
-| `return` | Halts execution and returns value |
+1. **Compile**: TypeScript source is compiled to JavaScript (type annotations stripped, imports removed, exports converted to CommonJS)
+2. **Sandbox**: Module runs in `new Function()` with controlled globals — dangerous globals (window, document, XMLHttpRequest, process, require) are stripped; only safe globals (Promise, Math, JSON, crypto, URL, etc.) are available
+3. **Host capabilities**: Module receives a `host` object providing governed access to:
 
-Expression evaluation is safe (no `eval`, no `Function`): supports property paths (`data.status`), equality (`status == 'ok'`), truthiness, and negation (`!error`).
+| Capability | Interface | Governance |
+|---|---|---|
+| `host.llm` | `complete(purposeId, prompt, options)` | Purpose must be declared in `manifest.llmUsage`; token counting and audit events |
+| `host.vault` | `resolveBinding(name)` | Binding must be declared in `manifest.requiredBindings` |
+| `host.network` | `fetch(url, options)` | URL + method must match `manifest.sandbox.networkRules` |
+| `host.storage` | `get/set/delete/list` | Keys scoped to `skill:{skillId}:` prefix |
+| `host.oauth` | `authorize(providerId)`, `getToken(providerId)`, `refresh(providerId)`, `authStatus(providerId)` | Provider must be declared in `manifest.oauth`; browser popup flow with PKCE support |
+| `host.wasm` | `instantiate(moduleId)` | Module must be declared in `manifest.wasm` |
+| `host.tools` | `registerTool/callTool` | Namespaced as `skill:{name}:{toolName}` |
+| `host.events` | `emitProgress/emitCustom` | Structured event emission |
+| `host.log` | `info/warn/error` | Structured logging |
 
-Guards: `maxLoopIterations` (default 1000), `maxRecursionDepth` (default 5), `timeout` (per execution).
+4. **Timeout**: Execution is race'd against a configurable timeout
+5. **Dispose**: Sandbox is cleaned up after execution
 
 ### Services
 
@@ -1132,102 +1565,252 @@ Guards: `maxLoopIterations` (default 1000), `maxRecursionDepth` (default 5), `ti
 | `SkillValidationService` | `src/lib/skills/skill-validation-service.ts` | Validate drafts against all rules |
 | `SkillAuthoringService` | `src/lib/skills/skill-authoring-service.ts` | Create, edit, version, mark authorship, delete drafts |
 | `SkillRegistry` | `src/lib/skills/skill-registry.ts` | Register/resolve active skills by ID, name, capability |
-| `SkillExecutionService` | `src/lib/skills/skill-execution-service.ts` | Execute skill steps locally with event emission |
+| `SkillModuleExecutor` | `src/lib/skills/skill-module-executor.ts` | Execute skill modules in sandbox with host capabilities |
 | `SkillLifecycleService` | `src/lib/skills/skill-lifecycle-service.ts` | Activate, disable, enable skills |
 | `SkillImportExportService` | `src/lib/skills/skill-import-export-service.ts` | Export/import JSON packages |
 | `SkillCompatibilityService` | `src/lib/skills/skill-compatibility-service.ts` | Check environment compatibility |
+| `SkillGenerationService` | `src/lib/skills/skill-generation-service.ts` | LLM-driven skill generation with OAuth provider resolution and conversational fallback |
+| `OAuthProviderResolutionService` | `src/lib/skills/oauth-provider-resolution-service.ts` | Well-known OAuth provider registry (15 providers), enrichment of incomplete OAuth manifests, user question generation |
+| `SkillUpdateService` | `src/lib/skills/skill-update-service.ts` | LLM-driven skill updates with manifest preservation |
+| `RuntimeAdapters` | `src/lib/skills/runtime-adapters.ts` | In-memory storage, persistent OAuth token store (IndexedDB + vault encryption), WASM cache, browser OAuth flow initiator |
+| `BrowserOAuthFlowInitiator` | `src/lib/skills/oauth/browser-oauth-flow-initiator.ts` | Popup-based OAuth authorization_code flow with PKCE, state validation, token exchange |
+| `PKCE Utilities` | `src/lib/skills/oauth/pkce.ts` | Code verifier/challenge generation (SHA-256 + base64url), state parameter generation |
+
+### OAuth Browser Flow
+
+Skills that declare OAuth providers in their manifest (`manifest.oauth[]`) can request authorization via `host.oauth.authorize(providerId)`. The flow works as follows:
+
+1. **Initiation**: `authorize()` validates the provider against the manifest, resolves the `clientId` from vault bindings via `resolveBinding()` (vault-management-service), generates a cryptographic `state` parameter and optional PKCE `code_verifier`/`code_challenge` (SHA-256/S256), then opens a popup window to the provider's authorization URL. If the popup is blocked by the browser, the flow fails immediately with a descriptive error.
+2. **Callback**: The provider redirects to `/oauth/callback[/provider]` (an optional catch-all Next.js route at `src/app/oauth/callback/[[...slug]]/page.tsx`) which reads the `code`/`state`/`error` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes.
+3. **Token exchange**: The initiator validates the `state`, sends a POST to the provider's `tokenUrl` with the authorization code, client credentials, and PKCE verifier, then returns the `SkillOAuthTokenResult` (`accessToken`, `refreshToken?`, `expiresAt`).
+4. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token, auto-refresh if expired with a refresh token, or auto-trigger `authorize()` if no token exists or the token is expired without a refresh token. Tokens survive page reloads.
+5. **Security**: PKCE (RFC 7636) is used when `pkceRequired: true` in the manifest. State parameters prevent CSRF. Popup close and 5-minute timeout prevent orphaned flows. Origin validation on `postMessage` prevents cross-origin attacks.
+6. **Binding resolution**: Both `ChatRuntimeRunner` and `SkillStore` resolve `clientIdBinding` and `clientSecretBinding` through `resolveBinding()` from `vault-management-service.ts`, which validates the credential binding against the vault, checks domain/tool allowlists, and decrypts the secret. The vault must be unlocked for OAuth to work.
+7. **UI authorization**: The `SkillSetupCard` (shown in chat when a skill requires bindings) includes an "Authorize [Provider]" button for each OAuth provider declared in the manifest. The button is disabled until the provider's credential bindings (client ID/secret) are configured, then enabled for the user to explicitly trigger the OAuth popup. The `skill.setup.required` event payload now includes `oauthProviders` alongside `requiredBindings`.
+
+The scheduler runtime uses a non-interactive fallback (`createPendingOAuthFlowInitiator`) that throws a descriptive error since popup OAuth is not possible without a browser window.
 
 ---
 
 ## Marketplace System
 
-The marketplace enables skill discovery, installation, updates, forking, and publishing. It is a core system feature but operates as an optional remote service — local skill usage never depends on marketplace availability.
+The marketplace is **repository-based**: the source of truth for available skills is the content and metadata of Git repositories, not a central API. One official GitHub repository exists by default. Users may add third-party repositories. Local skill usage never depends on marketplace availability.
+
+### Repository Sources
+
+| Concept | Description |
+|---|---|
+| **Official repository** | `https://github.com/os-loop-ai/marketplace` — default source, always present, cannot be removed. |
+| **Custom repositories** | Users can add third-party Git repository URLs as additional skill sources. |
+| **Source management** | Each source can be enabled or disabled. Disabled sources are excluded from search. |
+| **Stored in** | `repositorySources` table in IndexedDB (Dexie), schema version 10. Keyed by `id`. |
+
+### Skill Repository Folder Structure
+
+Each skill in a marketplace repository lives in its own folder:
+
+```
+skill-name/
+  manifest.json         — SkillManifest (schema 2.0): capabilities, permissions, bindings, OAuth, LLM usage, WASM, sandbox, tools, views
+  module.ts             — TypeScript module source with execute(args, host) entry point
+  docs.md               — documentation
+  config-schema.json    — optional JSON Schema for configuration
+  assets/               — optional static assets
+```
+
+**No `package.json`. Skills are source-first browser-executed TypeScript modules, not npm packages.**
 
 ### Reuse-Before-Generate Policy
 
 The runtime follows a strict resolution order when a task needs a skill:
 
 1. **Search installed skills** — check the local `SkillRegistry` for matching capabilities.
-2. **Search marketplace** — if no installed skill matches, query the marketplace.
-3. **Generate locally** — only if the marketplace returns no results (or is unreachable), generate a new local skill.
+2. **Search enabled marketplace repositories** — if no installed skill matches, query all enabled repository sources (official and custom). The runtime does not assume a single marketplace API; it aggregates results from every enabled `MarketplaceRepositorySource`, sorted by priority. Each source's query status (`success` / `error` / `disabled`) is tracked in `sourcesSummary` on the search result.
+3. **Evaluate compatibility and trust** — each repository skill reference carries a `compatibility` report (compatible / partially_compatible / incompatible) and a `trust` report (official status, stars, security audit, commit recency). The agent uses these signals to decide whether to install.
+4. **Install from repository** — if a suitable repository skill exists, the agent calls the `skill_install` tool with `sourceRepositoryId` and `skillSlug`. The runtime creates an install plan, evaluates compatibility, auto-approves, fetches artifacts, and registers the skill in the local `SkillRegistry`. All install events carry full repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl`).
+5. **Generate locally (fallback)** — only if the marketplace returns no results (or all repositories are unreachable), generate a new local skill. The `skill.generate.started` event includes `fallbackAfterSearch: true` when generation follows an empty marketplace search, enabling UI to distinguish intentional generation from fallback.
 
-This policy is enforced at the planner context level. Marketplace unavailability triggers graceful degradation (empty results), allowing the runtime to fall through to local generation.
+This policy is enforced at the planner context level. Repository unavailability triggers graceful degradation (empty results with error status in `sourcesSummary`), allowing the runtime to fall through to local generation.
 
-### Remote Adapter Boundary
+#### Runtime Marketplace Tool Flow
 
-All marketplace communication goes through a `MarketplaceRemoteAdapter` interface (`src/lib/marketplace/marketplace-remote-adapter.ts`). The adapter defines:
+```
+LLM → marketplace_search tool call
+  ↓
+Runtime queries all enabled repository sources via MarketplaceRepositoryAdapter
+  ↓
+Results aggregated with per-source status (sourcesSummary)
+  ↓
+marketplace.search.completed event emitted (includes sourcesSummary)
+  ↓
+Results fed back to LLM (shouldContinueLoop = true)
+  ↓
+LLM decides: skill_install (with sourceRepositoryId) OR skill_generate_local (fallback)
+  ↓
+If install → create plan, evaluate compatibility/trust, install, register in SkillRegistry
+If generate → local skill creation (fallbackAfterSearch = true if preceded by empty search)
+  ↓
+Result fed back to LLM → finalize_run or continue
+```
 
-- `search()` — query marketplace skills with filters and pagination
-- `getSkillDetails()` — full skill metadata including trust and publisher info
-- `fetchSkillPackage()` — download a specific version as `SkillExportPackage`
-- `getLatestVersion()` — check for updates
-- `preparePublishPayload()` — validate and format a skill for publication
+The runtime runners (`ChatRuntimeRunner`, `SchedulerRuntimeRunner`) accept an optional `repositoryAdapter` dependency. When provided (e.g., `createOfficialGitHubMarketplaceAdapter()`), marketplace searches query real repository sources. When omitted, they fall back to `createNoopRepositoryAdapter()` which returns empty results, preserving local-only operation.
 
-No concrete remote adapter implementation exists yet. Actual transport will be wired via Next.js API routes. Tests use a configurable stub adapter.
+### Repository Adapter Boundary
+
+All marketplace communication goes through a `MarketplaceRepositoryAdapter` interface (`src/lib/marketplace/marketplace-repository-adapter.ts`). The adapter operates against Git repository content:
+
+- `listSkills(repoUrl)` — list all skill folders in a repository
+- `getSkillManifest(repoUrl, skillName)` — read manifest.json
+- `resolveSkillModuleSource(repoUrl, skillName)` — read module.ts
+- `getSkillDocs(repoUrl, skillName)` — read docs.md
+- `fetchSkillArtifacts(repoUrl, skillName, version)` — download all artifacts for installation
+- `getRepositoryMetadata(repoUrl)` — fetch repository metadata (stars, last commit)
+
+Next.js API routes may exist as optional caching/proxy helpers (e.g., for GitHub API rate limiting) but are never the conceptual source of truth. Tests use a configurable stub adapter.
+
+### GitHub Repository Adapter Layer
+
+The concrete adapter implementation lives in `src/lib/marketplace/github/` and reads skills directly from GitHub repositories via HTTP:
+
+| Component | File | Responsibility |
+|---|---|---|
+| `MarketplaceGitSourceAdapter` | `marketplace-git-source-adapter.ts` | Core `MarketplaceRepositoryAdapter` implementation — composes URL parser, index resolver, and manifest resolver |
+| `OfficialGitHubMarketplaceAdapter` | `official-github-marketplace-adapter.ts` | Factory for the official `os-loop-ai/marketplace` repository |
+| `CustomGitRepositoryMarketplaceAdapter` | `custom-git-repository-marketplace-adapter.ts` | Factory for third-party GitHub repositories |
+| `MarketplaceRepositoryIndexResolver` | `marketplace-repository-index-resolver.ts` | Discovers skills in a repository (fast path via `index.json`, fallback via GitHub Contents API) |
+| `MarketplaceSkillManifestResolver` | `marketplace-skill-manifest-resolver.ts` | Fetches `manifest.json`, `module.ts`, `docs.md`, `config-schema.json` from skill folders |
+| `MarketplaceRepositorySearchService` | `marketplace-repository-search-service.ts` | Pure in-memory search across resolved repository indices |
+| `GitHubHttpClient` | `github-http-client.ts` | Abstracted HTTP client — injectable `fetch`, auth token support, timeout, typed errors |
+| `GitHubUrlParser` | `github-url-parser.ts` | Parses GitHub URLs into `{ owner, repo, branch, skillsDirectory }` coordinates |
+
+**Folder-per-skill discovery model**: Each marketplace repository contains a top-level `skills/` directory. Each subdirectory is a skill folder containing declarative artifacts:
+
+```
+marketplace-repo/
+  skills/
+    index.json              ← optional fast-path skill index
+    summarize-text/
+      manifest.json         ← required (name, description, version, capabilities, permissions, schemas)
+      module.ts              ← TypeScript runtime module (compiled to JS in sandbox)
+      docs.md               ← optional documentation
+      config-schema.json    ← optional configuration JSON Schema
+      assets/               ← optional static assets
+```
+
+**Index resolution strategy**:
+1. Try `skills/index.json` via raw.githubusercontent.com (fast path, single request)
+2. Fall back to GitHub Contents API directory listing + per-folder `manifest.json` fetch
+
+**URL construction**:
+- Raw content: `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/skills/{slug}/manifest.json`
+- Contents API: `https://api.github.com/repos/{owner}/{repo}/contents/skills?ref={branch}`
+- Repo metadata: `https://api.github.com/repos/{owner}/{repo}`
+
+**Source-first artifact model**: Skills are browser-executed TypeScript modules, not npm packages. No `package.json` is required. The `manifest.json` defines capabilities, permissions, OAuth, LLM usage, WASM, and schemas. The `module.ts` contains the TypeScript source with an `execute(args, host)` entry point.
+
+**Official vs custom repository handling**: Both use the same underlying `MarketplaceGitSourceAdapter`. The official factory pre-configures defaults for `os-loop-ai/marketplace`. Custom factories accept arbitrary GitHub URLs with optional auth tokens for private repositories.
+
+**Degradation behavior**:
+- Optional artifacts (`module.ts`, `docs.md`, `config-schema.json`) return graceful defaults (empty module, null) on 404
+- Index resolution falls back from `index.json` to Contents API on 404
+- Repository metadata returns `{ stars: null, lastCommitAt: null }` when the GitHub API is unreachable
+- The existing `searchRepositories()` in `marketplace-service.ts` skips unreachable repositories via try/catch per source
+- All HTTP errors surface as typed `GitHubFetchError` with status and URL for diagnosability
 
 ### Trust and Compatibility
 
-Before installation, the system evaluates two reports and builds an install plan:
+Before installation, the system evaluates compatibility and trust:
 
 | Report | Fields | Purpose |
 |---|---|---|
-| `MarketplaceCompatibilityReport` | `status` (compatible/partially_compatible/incompatible), `warnings`, `blockers` | Checks required tools and runtime capabilities |
-| `MarketplaceTrustReport` | `verified`, `installCount`, `rating`, `ratingCount`, `lastAuditedAt`, `securityStatus` | Surfaces publisher trust signals |
-| `MarketplaceInstallPlan` | `skillRef`, `compatibilityReport`, `trustReport`, `requiredBindings`, `requiredPermissions`, `requiresConfiguration`, `estimatedSize` | Pre-install decision artifact used for approval-gated install |
+| `MarketplaceCompatibilityReport` | `status`, `warnings`, `blockers` | Checks required tools and runtime capabilities |
+| `TrustMetadata` | `repositoryStars`, `lastCommitAt`, `isOfficial`, `securityStatus` | Repository-derived trust signals |
 
-Compatibility checks reuse the existing `checkSkillCompatibility()` service. Missing required tools produce blockers (incompatible). Unknown runtime requirements produce warnings (partially compatible). Installation is blocked when blockers exist.  
-Trust is evaluated and surfaced in the install plan (non-blocking by default).
+Compatibility checks reuse the existing `checkSkillCompatibility()` service. Missing required tools produce blockers (incompatible). Unknown runtime requirements produce warnings (partially compatible). Installation is blocked when blockers exist.
+
+Trust is derived from repository metadata (stars, last commit date, official flag), not from central API metrics.
 
 ### Marketplace Operations
 
 | Operation | Service Method | Description |
 |---|---|---|
-| Search | `search()` | Query marketplace, cache results locally |
-| View details | `getSkillDetails()` | Full skill info with trust + publisher |
+| Search | `searchRepositories()` | Aggregated relevance-ranked search across enabled repository sources with provenance |
+| Install from repo | `installFromRepository()` | Source-aware, approval-validated install from a specific repository source |
 | Check compatibility | `evaluateCompatibility()` | Local environment check |
-| Check trust | `evaluateTrust()` | Surface trust metadata before install |
-| Build install plan | `createInstallPlan()` | Build compatibility/trust + requirements plan before install |
-| Install | `installSkill()` | Approval-gated install into local registry (`SkillPackage` + `InstalledSkillRecord`) |
-| Update | `updateSkill()` | Fetch new version, preserve config, create `SkillUpdateRecord` |
+| Fork | `forkSkill()` | Create editable local `SkillDraft` copy with `forkedFrom` origin metadata |
+| Export artifact | `exportAsRepositoryArtifact()` | Export as repository-compatible folder structure |
+| Check updates | `checkForRepositoryUpdates()` | Compare installed skills against source repositories |
 | Disable | `disableMarketplaceSkill()` | Set disabled state, unregister from registry |
-| Fork | `forkSkill()` | Create editable local `SkillDraft` copy |
-| Publish | `preparePublishPayload()` | Convert to export format, validate via adapter |
-| Check updates | `checkForUpdates()` | Batch check all installed marketplace skills |
+| Source management | `addRepositorySource()`, `removeRepositorySource()`, etc. | CRUD for repository sources |
 
-### Install Flow
+Additional operations: `createRepositoryInstallPlan()`, `updateFromRepository()`, `preparePublicationPayload()`.
 
-1. Check not already installed (by marketplace ID)
-2. Build `MarketplaceInstallPlan` from details + package metadata
+### Aggregated Repository Search
+
+`searchRepositories()` queries all enabled repository sources and merges results into a single ranked list with full provenance:
+
+1. **Aggregation**: All enabled sources are queried in priority order. Disabled sources are excluded from search but tracked in `sourcesSummary`. Errored sources are skipped gracefully and reported as `status: 'error'` with the error message.
+2. **Relevance ranking**: Results are scored by match quality — exact name match (tier 0) > name-contains match (tier 100) > description-only match (tier 200). Within the same relevance tier, source priority acts as a tiebreaker (lower priority number = higher rank).
+3. **Provenance preservation**: If the same skill slug exists in multiple repositories, all instances appear as separate results with distinct `sourceRepositoryId`, `sourceRepositoryLabel`, and `sourceRepositoryUrl`. Results are never deduplicated across sources — the user chooses which source to install from.
+4. **Lightweight compatibility**: When a repository skill entry includes `compatibilityRequirements`, a lightweight compatibility check runs against the local tool registry at search time. Otherwise `compatibility` remains `null` until install plan creation.
+5. **Source summary**: `MarketplaceSearchResult.sourcesSummary` reports per-source query status (`success` / `error` / `disabled`) with result counts and optional error messages, enabling the UI to display "searched N sources, M unavailable".
+
+### Source-Aware Install Flow
+
+Installation resolves a skill from a **specific repository source**, not from a global registry:
+
+1. Resolve the `MarketplaceRepositorySource` by `sourceRepositoryId` — fail if source not found
+2. Fetch skill artifacts from the source repository via the repository adapter (declarative artifacts, no `package.json`)
 3. Evaluate compatibility — reject if incompatible
-4. Evaluate trust metadata — surfaced in plan (non-blocking)
-5. Require explicit approval for:
-   - declared permissions
-   - required bindings
-   - configuration requirement (when `configSchema` exists)
-6. Create `SkillPackage` with `sourceType: 'marketplace'`, `trustMetadata`, and `marketplaceId`
-7. Create `InstalledSkillRecord` for tracking
+4. Validate approval — reject if required permissions or bindings are not acknowledged
+5. Build trust report from repository metadata (stars, last commit, official flag)
+6. Create `SkillPackage` with `sourceType: 'marketplace'`, `sourceRepositoryUrl` set to the source's `remoteUrl`
+7. Create `InstalledSkillRecord` preserving full origin metadata: `sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`
 8. Register in `SkillRegistry` — skill is now available for runtime use
 
-### Fork Flow
+**Local independence**: Once installed, the skill runs entirely from local data. If the source repository becomes unavailable, the installed skill continues to work. Update checks degrade gracefully (skip unreachable sources).
 
-Forking creates a local editable copy of an installed marketplace skill:
+### Source-Aware Update Flow
+
+Update checks compare the installed skill against its **original source repository**:
+
+1. Look up the `InstalledSkillRecord` to find `sourceRepositoryUrl` and `skillSlug`
+2. Fetch latest artifacts from that specific repository URL
+3. Compare version — if newer, mark `SkillPackage.lifecycleState` as `update_available`
+4. On user-initiated update, replace package artifacts and create a `SkillUpdateRecord` preserving `sourceRepositoryId` and `sourceRepositoryUrl`
+
+### Source-Aware Fork Flow
+
+Forking converts an installed marketplace skill into an independently editable local draft while preserving origin metadata:
 
 1. Load the installed `SkillPackage`
-2. Create a `SkillDraft` with `sourceType: 'local'` and `authorship: { origin: 'user' }`
-3. Preserve manifest, steps, config schema
-4. The fork is independent — marketplace updates do not affect it
+2. Look up the `InstalledSkillRecord` to resolve origin metadata
+3. Create a `SkillDraft` with `sourceType: 'local'` and `authorship: { origin: 'user' }`
+4. Set `forkedFrom: { sourceRepositoryId, sourceRepositoryUrl, skillSlug, originalVersion }` — preserving where the skill came from
+5. Preserve manifest, steps, config schema
+6. The fork is independent — marketplace updates do not affect it, and the draft can be freely edited
 
-### Decision Handler Integration
+For non-marketplace skills (local, builtin), `forkedFrom` is set to `null`.
 
-The `MarketplaceDecisionHandler` implements `handleMarketplaceSearch` and `handleSkillInstall` for the runtime `DecisionHandler` interface. `handleSkillInstall` now builds an install plan and performs approval-gated install through the marketplace service. After marketplace search or skill install, the runtime loop continues to the next planner iteration, allowing the agent to use newly available skills.
+### Tool Handler Integration
+
+Marketplace operations are registered as tool handlers in the `ToolRegistry`. The `marketplace_search` and `skill_install` tools handle search and installation respectively. Search results include repository provenance (`sourceRepositoryId`, `sourceRepositoryUrl` per result) and aggregated source status (`sourcesSummary`). Install results include full provenance. After marketplace search or skill install, the runtime loop continues to the next iteration, allowing the agent to use newly available skills. The runtime tracks whether the most recent search returned empty, and sets `fallbackAfterSearch: true` on subsequent `skill.generate.started` events.
 
 ### Services
 
 | Service | File | Purpose |
 |---|---|---|
-| `MarketplaceRemoteAdapter` | `src/lib/marketplace/marketplace-remote-adapter.ts` | Interface for remote marketplace calls |
-| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/details/compatibility/trust/install-plan/install/update/disable/fork/publish/update-check) |
-| `MarketplaceDecisionHandler` | `src/lib/marketplace/marketplace-decision-handler.ts` | Runtime DecisionHandler integration |
+| `MarketplaceRepositoryAdapter` | `src/lib/marketplace/marketplace-repository-adapter.ts` | Interface for repository-based marketplace operations |
+| `MarketplaceGitSourceAdapter` | `src/lib/marketplace/github/marketplace-git-source-adapter.ts` | Concrete GitHub adapter implementing the interface |
+| `OfficialGitHubMarketplaceAdapter` | `src/lib/marketplace/github/official-github-marketplace-adapter.ts` | Factory for official marketplace repository |
+| `CustomGitRepositoryMarketplaceAdapter` | `src/lib/marketplace/github/custom-git-repository-marketplace-adapter.ts` | Factory for third-party repositories |
+| `MarketplaceRepositoryIndexResolver` | `src/lib/marketplace/github/marketplace-repository-index-resolver.ts` | Skill discovery from repository contents |
+| `MarketplaceSkillManifestResolver` | `src/lib/marketplace/github/marketplace-skill-manifest-resolver.ts` | Artifact resolution from skill folders |
+| `MarketplaceRepositorySearchService` | `src/lib/marketplace/github/marketplace-repository-search-service.ts` | In-memory search across resolved indices |
+| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
+| `MarketplaceHandler` | `src/lib/marketplace/marketplace-handler.ts` | Runtime tool handler integration |
+| `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
+
 
 ---
 
@@ -1241,6 +1824,8 @@ Lists installed packages with lifecycle state badges (`installed`, `configured`,
 - action bar (disable/enable, export, fork-to-local where supported)
 - trust metadata and compatibility status
 - update indicator when `latestVersion` differs
+- **vault binding setup status**: for skills with `requiredBindings`, shows per-binding status (configured/missing/optional) with color indicators. Missing required bindings display a warning. "Configure" button opens a dialog to create a new secret or bind an existing one directly from the skill detail panel.
+- **expandable module source viewer**: inline code preview with line numbers and an "Expand" button that opens a full-screen modal for easier code review
 - setup/configuration form when the package defines `configSchema`
 
 ### Local Drafts View
@@ -1259,11 +1844,27 @@ Selected draft opens in the right detail panel:
 
 ### Marketplace View
 
-Marketplace search results render in the left panel. Selecting a result loads a marketplace detail surface on the right with:
-- compatibility summary
+The marketplace panel includes a collapsible **Repository Sources** section that shows all configured sources with a "Sources (N)" toggle indicating how many are enabled:
+
+- **Official source**: Always present, labeled "Official OS Loop AI", with an "Official" badge. Cannot be removed.
+- **Custom sources**: Users can add third-party repositories via URL + label. Each custom source has an enable/disable toggle and a remove button.
+- **Add repository form**: URL input, label input, and "Add" button to register new custom sources.
+
+Marketplace search results render below, aggregated from all enabled repository sources. Each result card shows:
+- skill title, version, publisher name
+- **repository provenance** — "from {sourceRepositoryLabel}" (e.g., "from Official OS Loop AI" or "from My Custom Repo")
+- official badge when the skill comes from the official repository
+
+Selecting a result loads a marketplace detail surface on the right with:
+- repository provenance (source label and URL link)
+- **TrustBadge** with trust signals from the install plan (verified, official, stars, security status)
+- compatibility summary (warnings, blockers)
 - required permissions
 - required bindings
-- install action
+- Install button
+- **Fork to Local** button (installs then creates an editable local draft)
+
+The install confirmation dialog also shows source repository label and trust badge.
 
 ### Skill Execution / Test View
 
@@ -1286,7 +1887,7 @@ Embedded in the draft editor panel:
    - path targeting (for example `manifest.capabilities`, `steps[0].toolId`)
 4. **Activate**: "Activate" button calls `activateSkill`. Only succeeds for valid drafts. Creates a `SkillPackage` with `ready` state and registers in `SkillRegistry`.
 5. **Export**: Serializes activated package to JSON with copy-to-clipboard.
-6. **Import**: Paste JSON dialog, parses with format validation, creates new draft.
+6. **Import**: File upload (browse or drag-and-drop) or paste JSON. Shows a preview card (name, version, author, capabilities, bindings count) before importing. Structured validation error messages for invalid JSON, wrong format version, or missing fields.
 
 ### State Distinction
 
@@ -1304,24 +1905,343 @@ Saving valid config persists `pkg.config` and promotes lifecycle state to `confi
 
 ## Marketplace UX
 
+### Repository Sources Management
+
+The marketplace UI surfaces repository source management directly to the user:
+
+- **Official repository** (`https://github.com/os-loop-ai/marketplace`) is always present and cannot be removed. Bootstrapped automatically on first load.
+- **Custom repositories**: Users add third-party Git repositories by URL. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
+- **Enable/disable**: Each custom source can be toggled. Disabled sources are excluded from search. The "Sources (N)" button in the marketplace panel shows the enabled count.
+- **Remove**: Custom sources can be removed. Official source is protected.
+- **Graceful degradation**: When a repository source is unreachable, the UI shows "N unavailable" in the source summary. Search results from other sources still display.
+
 ### Browse & Search
 
-Search input queries the marketplace remote adapter. Results display as selectable cards (name, description, version, author). Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
+Search input queries all enabled repository sources via the repository adapter. Results display as selectable cards showing title, version, publisher, **source provenance** ("from {sourceRepositoryLabel}"), and official badge. Empty results show a clear empty state. The noop adapter returns empty results for offline mode.
 
 ### Marketplace Detail + Install Flow
 
-Selecting a marketplace skill loads detail and install plan data in the right panel. Install then triggers: detail/plan validation, approval mapping, package download, local package creation (`installed`), registration, and `InstalledSkillRecord` persistence.
+Selecting a marketplace skill loads detail and install plan data in the right panel. The detail view shows:
+- Source repository label and URL
+- TrustBadge (verified, official, stars, security status)
+- Compatibility report with warnings/blockers
+- Required permissions and bindings
+- Install and Fork to Local buttons
+
+Install triggers: artifact download from the source repository, compatibility check, approval mapping, local package creation (`installed` with `sourceRepositoryUrl`), registration, and `InstalledSkillRecord` persistence (with `sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`).
+
+The install confirmation dialog includes source repository label and trust badge for informed consent.
 
 ### Fork to Local
 
-"Fork to Local" creates an editable `SkillDraft` from any installed package, with `sourceType: 'local'` and `authorship: { origin: 'user' }`. The fork appears in the My Skills tab ready for editing.
+"Fork to Local" in the marketplace detail view first installs the skill, then creates an editable `SkillDraft` from the installed package, with `sourceType: 'local'` and `authorship: { origin: 'user' }`. The fork appears in the My Skills tab ready for editing. Fork origin metadata is preserved for provenance tracking.
 
 ### Trust, Compatibility, and Update State
 
 Installed/package detail surfaces show:
-- **Trust badge**: verified icon, install count, rating with count, security status (audited/unaudited/flagged)
+- **Trust badge**: verified icon, repository stars, security status (audited/unaudited/flagged), official badge
 - **Compatibility indicator**: compatible (green), partially compatible (yellow), incompatible (red) with warning/blocker lists
 - **Update indicator**: version diff badge with "Update" button when `update_available`
+
+---
+
+## Voice Interaction System
+
+Voice interactions run through the same normalized event-driven runtime as text chat. Voice is an input/output modality layer — transcribed speech feeds into the chat runtime runner as a normal user message, and TTS synthesizes the response. The runtime engine is unmodified; voice state is tracked separately and synchronized via the event bus.
+
+### Voice Architecture
+
+```
+Browser Microphone
+       │
+       ▼
+  VoiceFlowOrchestrator
+       │
+       ├─── VoiceSessionService (state machine + persistence)
+       │         │
+       │         ├── VoiceSession entity (IndexedDB via Dexie)
+       │         └── voice.state.changed events (RuntimeEventBus)
+       │
+       ├─── Provider capabilities (VoiceInputCapability / VoiceOutputCapability)
+       │         │
+       │         ├── transcribe(audio) → text  (speech-to-text)
+       │         └── synthesize(text) → audio  (text-to-speech)
+       │
+       ├─── ChatRuntimeRunner.run()  ← same path as typed messages
+       │         │
+       │         └── executeRun() → runtime events
+       │
+       └─── VoiceRuntimeBridge
+                 │
+                 └── subscribes to runtime events → maps to voice states
+```
+
+### Voice Session States (8)
+
+| State | Description |
+|---|---|
+| `idle` | No active voice interaction |
+| `listening` | Microphone active, capturing audio |
+| `transcribing` | Audio captured, running speech-to-text |
+| `thinking` | Transcription sent to runtime, LLM processing |
+| `tool_activity` | Runtime is executing a tool or skill |
+| `speaking` | TTS synthesizing or playing assistant response |
+| `interrupted` | User interrupted during listening/thinking/speaking |
+| `failed` | Error occurred (microphone denied, transcription failed, etc.) |
+
+### State Transitions
+
+```
+idle ──────────► listening ──────► transcribing ──────► thinking
+  ▲                 │                   │                  │
+  │                 ▼                   ▼                  ▼
+  │            interrupted          idle/failed      tool_activity
+  │                 │                                     │
+  │                 ▼                                     ▼
+  │          idle / listening                        thinking / speaking
+  │                                                       │
+  │◄───────────── speaking ◄──────────────────────────────┘
+  │                 │
+  │                 ▼
+  │            interrupted / idle
+  │                 │
+  └─────────────────┘
+```
+
+All transitions are validated by a pure state machine (`src/lib/voice/voice-state-machine.ts`). Invalid transitions throw.
+
+### Capability Usage
+
+Voice capabilities are modeled as optional properties on `LlmProviderCapabilities`:
+
+- **`voiceInput?: VoiceInputCapability`** — speech-to-text. The orchestrator calls `transcribe(audio)` to convert captured audio to text.
+- **`voiceOutput?: VoiceOutputCapability`** — text-to-speech. The orchestrator calls `synthesize(text, voice)` after the runtime completes.
+- **`realtimeConversation?: RealtimeConversationCapability`** — direct streaming voice (future). Bypasses the standard transcribe→run→synthesize flow.
+
+Vendor logic stays inside provider adapters. The voice service, store, and bridge never reference vendor-specific types.
+
+### Voice UI Behavior
+
+The voice store (`src/stores/voice-store.ts`) tracks:
+- `activeVoiceSessionId` — current voice session
+- `voiceState` — one of the 8 states above
+- `transcriptionText` — latest transcription result
+- `error` — error message when in `failed` state
+
+State is updated via `voice.state.changed` events from the event bus (single source of truth). The voice store subscribes to these events and filters by `voiceSessionId` to ignore unrelated sessions.
+
+The voice store and chat store operate independently — voice state transitions do not interfere with chat `runStatus`, `messages`, or `pendingAssistantText`.
+
+### Key Implementation Files
+
+| File | Purpose |
+|---|---|
+| `src/types/voice.ts` | `VoiceSession`, `VoiceSessionState`, `VoiceTranscriptChunk`, `VoiceOutputChunk` |
+| `src/types/events.ts` | `VoiceStateChangedPayload` with `voiceSessionId` |
+| `src/lib/voice/voice-state-machine.ts` | Pure state transition map + validation |
+| `src/lib/voice/voice-session-service.ts` | Session creation, state transitions, persistence, event emission |
+| `src/lib/voice/voice-runtime-bridge.ts` | Maps runtime events to voice state transitions |
+| `src/lib/voice/voice-flow-orchestrator.ts` | Full voice flow: transcribe → run → synthesize |
+| `src/lib/db/repositories/voice.repository.ts` | `DexieVoiceSessionRepository` |
+| `src/stores/voice-store.ts` | Zustand store for voice UI state |
+| `src/stores/voice-store-context.ts` | React context for voice store |
+
+---
+
+## Browser-Local Scheduler System
+
+The scheduler runs entirely in the browser with no server-side cron. Tasks are persisted locally in IndexedDB.
+
+### Scheduler Behavior
+
+- **Reconciliation loop**: A `setInterval`-based tick (every 15 seconds) queries due tasks from the `scheduledTasks` table and creates `ScheduledRun` records. When the tab is backgrounded, `setInterval` is throttled by the browser; an immediate reconciliation fires on `visibilitychange` back to visible.
+- **Schedule types**: `interval` (fixed ms period), `cron` (5-field expression via `cron-parser`), `once` (one-time execution at a specific datetime).
+- **Missed-run policies**: When a task's `nextRunAt` is in the past (e.g., tab was closed):
+  - `skip` — advance `nextRunAt` to the next future occurrence, create no runs
+  - `replay` — create exactly one run, then advance `nextRunAt`
+  - `catch_up` — create one run per missed period (capped at 50), then advance `nextRunAt`
+- **Retry policy**: Failed runs can be retried with `fixed` or `exponential` backoff, configurable `maxRetries`, `baseDelayMs`, and `maxDelayMs`.
+- **Runtime integration**: Scheduled runs invoke the same `executeRun` engine as chat-triggered runs, using `trigger: 'scheduler'`. Each task gets a dedicated conversation session prefixed with `[Scheduler]`.
+- **Once-type tasks**: Automatically disabled (`enabled: false`) after execution.
+- **Concurrency guard**: Tasks with an existing `running` run are not double-scheduled. The reconciliation loop uses a boolean guard to prevent overlapping ticks.
+
+### Scheduler UI
+
+- **Task list**: Displays all scheduled tasks with name, schedule summary, next run time, missed-run policy badge, and retry policy indicator.
+- **Paused tasks**: Visually distinct with muted opacity and a "Paused" badge.
+- **Create/edit form**: Name, description, schedule type selector (with conditional fields), missed-run policy selector, and optional retry policy with full configuration.
+- **Task detail panel**: Shows selected task with pause/resume, edit, and delete actions.
+- **Run history**: Lists recent runs for a selected task with status badges (pending/running/completed/failed), timestamps, error messages, and retry counts.
+- **Route**: `/scheduler`
+
+### Browser-Local Scheduling Limitations
+
+- `setInterval` is throttled to ~1 tick/minute in background tabs (Chromium). The visibility-change handler compensates.
+- No guaranteed sub-second precision; the reconciliation interval is 15 seconds.
+- Scheduling depends on the tab being open. If the browser is closed, no tasks run until reopened.
+- Missed-run policies handle the gap between intended and actual execution times.
+
+### Scheduler Key Files
+
+| File | Purpose |
+|---|---|
+| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy` |
+| `src/lib/scheduler/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
+| `src/lib/scheduler/scheduler-reconciler.ts` | Reconciliation engine: `reconcile`, `startReconciliationLoop` |
+| `src/lib/scheduler/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
+| `src/lib/scheduler/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/stores/scheduler-store.ts` | Zustand store: task CRUD, toggle enabled, run loading, reconciler lifecycle |
+| `src/stores/scheduler-store-context.ts` | React context for scheduler store |
+| `src/components/scheduler/scheduler-view.tsx` | Top-level scheduler page component |
+| `src/components/scheduler/scheduled-task-list.tsx` | Task list component |
+| `src/components/scheduler/scheduled-task-card.tsx` | Individual task card with policy badges |
+| `src/components/scheduler/scheduled-task-form.tsx` | Create/edit form for scheduled tasks |
+| `src/components/scheduler/scheduled-run-list.tsx` | Run history list for selected task |
+| `src/components/scheduler/scheduled-run-row.tsx` | Individual run row with status badge |
+
+---
+
+## Observability, Run History & Replay
+
+### Observability Model
+
+All runtime activity is captured as structured events (32 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
+
+Event categories:
+- **Run lifecycle**: `run.created`, `run.status`, `run.completed`, `run.failed`, `run.paused`, `run.resumed`
+- **Thinking**: `thinking.started`, `thinking.updated` (safe summaries only), `thinking.completed`
+- **Tool/Skill execution**: started, progress, completed, failed events for both tools and skills
+- **Marketplace**: search started/completed, install started/completed, generate started/completed
+- **Approvals**: created, requested, resolved
+- **Assistant messaging**: started, delta (streaming chunks), completed
+- **Memory/Conversation**: `memory.persisted`, `conversation.compacted`
+- **Documents/Voice**: `document.changed`, `document.rolledback`, `voice.state.changed`
+
+### Run History
+
+Run history is automatically persisted for every agent execution. The observability service layer (`src/lib/observability/observability-service.ts`) provides query APIs:
+
+- `getRunHistory(deps, sessionId?)` — all runs sorted by start time, with step/event counts
+- `getRunDetail(deps, runId)` — single run with steps sorted by step number
+- `getStepDetail(deps, runId, stepNumber)` — step decision, result, and related events within the step time window
+- `getRunEvents(deps, runId)` — all events for a run sorted by timestamp
+
+The `/history` page shows a two-column layout: run list on the left, detail/replay on the right.
+
+### Replay Behavior
+
+Replay is **read-only inspection/reconstruction**, not re-execution. The replay builder (`src/lib/observability/replay-builder.ts`) constructs a `ReplayTimeline` on-demand from persisted `RuntimeEventLogRecord` entries — no separate replay storage is needed.
+
+The replay viewer reconstructs the following activity states from event data:
+- Thinking summaries (safe, no raw chain-of-thought)
+- Tool activity (tool name, args, result, duration)
+- Skill activity (skill name, progress, result)
+- Marketplace activity (search queries, install results)
+- Approval states (requested, resolved decisions)
+- Assistant message progression (where stored via delta events)
+- Completion/failure status
+
+Replay controls: step backward, play/pause (timer-based auto-play), step forward, seek slider, speed selector (1x/2x/4x). The UI clearly shows a "Viewing History" banner to distinguish replay from live run activity.
+
+### Debugging Usage
+
+1. Navigate to `/history` in the sidebar
+2. Select a run from the history list to see its details (status, trigger, duration, decisions, steps)
+3. Click any step to inspect its decision, result, and related events
+4. Click "Replay" to step through the full event timeline of a completed or failed run
+5. Use auto-play or step-by-step to trace exactly what the agent did
+
+Key files:
+- `src/lib/observability/observability-service.ts` — query/aggregation service
+- `src/lib/observability/replay-builder.ts` — replay timeline builder
+- `src/stores/observability-store.ts` — Zustand store (run history, selection, replay state)
+- `src/components/observability/` — UI components (history view, run detail, step detail, timeline, replay viewer)
+
+---
+
+## Optional Sync System
+
+### Sync Modes
+
+| Mode | Description |
+|------|-------------|
+| **Local-only** (default) | All data stays in browser IndexedDB. No network requests, no account required. Full product functionality. |
+| **Account-linked sync** | Enabled when user creates an account and explicitly toggles sync on. Data syncs between devices via Next.js API routes backed by Supabase. |
+
+### Account-Linked Sync Behavior
+
+1. User signs in via NextAuth.js (Google or GitHub OAuth)
+2. User enables sync in Settings > Sync Preferences
+3. A device record is registered locally and remotely
+4. Sync cycle runs: **pull** remote changes → **merge** using last-write-wins → **push** local changes
+5. Sync triggers: manual, on app launch, or periodic (default every 5 minutes)
+6. Tombstone-based soft deletes propagate across devices
+
+### Sync Entity Types
+
+| Entity | Synced? | Notes |
+|--------|---------|-------|
+| Conversations | Yes | Session metadata and messages |
+| Memories | Yes | Excludes `sensitivity: 'restricted'` entries |
+| Agent documents | Yes | All 8 document types |
+| Skill metadata | Yes | Manifests and config; marketplace code re-fetched |
+| Settings | Yes | AgentSettings document |
+| Vault secrets | **Never** | Device-local only |
+| Vault bindings | **Never** | Device-local only |
+
+### Next.js API Route Role
+
+All remote interactions go through Next.js API routes (`src/app/api/`). The browser client never connects directly to Supabase.
+
+| Route | Responsibility |
+|-------|---------------|
+| `api/auth/[...nextauth]` | OAuth authentication (Google, GitHub) via NextAuth.js |
+| `api/sync` | Bidirectional sync: pull and push operations |
+| `api/sync/snapshot` | Store/retrieve state snapshots for recovery |
+| `api/account` | User profile and account deletion |
+| `api/account/devices` | Device registration, heartbeat, and removal |
+
+### Supabase Role
+
+Supabase provides server-side infrastructure for optional remote features:
+- **PostgreSQL** — storage for synced data, devices, snapshots
+- **Authentication** — OAuth integration (delegated through NextAuth.js)
+- **Storage** — asset storage for marketplace packages (future)
+
+Supabase is never initialized in local-only mode. No Supabase environment variables are required in the browser bundle.
+
+### Secret Sync Policy
+
+| Policy | Behavior |
+|--------|----------|
+| `never` (default) | Vault secrets and bindings are never included in sync. This is the safest mode. |
+| `encrypted_only` | The encrypted `ArrayBuffer` blob syncs between devices. The vault encryption model is preserved — devices without the passphrase cannot decrypt. |
+
+**Security guarantees:**
+- Plaintext secret sync is **never** allowed regardless of policy
+- The `SyncEntityType` union excludes vault tables at the type level
+- `validateSyncPayload()` runtime-strips any vault entity types before push
+- `assertNoPlaintextSecrets()` scans payloads as a final safety net
+- Devices unable to decrypt encrypted secrets fail safely with a clear error
+- Local-only bindings and secrets remain local even when normal sync is enabled
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/types/sync.ts` | All sync types (SyncOperation, DeviceRecord, StateSnapshot, SyncChangeRecord, etc.) |
+| `src/lib/sync/sync-engine.ts` | Orchestrator: pull→merge→push cycle, enable/disable sync |
+| `src/lib/sync/sync-adapter.ts` | SyncRemoteAdapter interface, HttpSyncRemoteAdapter, NullSyncRemoteAdapter |
+| `src/lib/sync/change-tracking-service.ts` | Record and query local entity changes |
+| `src/lib/sync/entity-merge-policy-service.ts` | Per-entity merge strategies and conflict resolution |
+| `src/lib/sync/secret-sync-policy-service.ts` | Vault sync guards (3-layer protection) |
+| `src/lib/sync/sync-queue-service.ts` | Sync operation lifecycle (pending→running→completed/failed) |
+| `src/lib/sync/device-registration-service.ts` | Device registration and heartbeat |
+| `src/lib/sync/state-snapshot-service.ts` | Local state snapshots and comparison |
+| `src/app/api/sync/route.ts` | Sync push/pull API endpoint |
+| `src/app/api/account/devices/route.ts` | Device coordination endpoint |
+| `src/app/api/_lib/supabase-client.ts` | Server-only Supabase client initialization |
+| `src/app/api/_lib/auth-guard.ts` | Session validation for API routes |
 
 ---
 
@@ -1341,4 +2261,13 @@ Phase 11 complete: local skill authoring and execution system (draft/edit/versio
 Phase 12 complete: marketplace model and runtime integration (search/install/update/disable/fork/publish, reuse-before-generate policy, trust and compatibility evaluation, remote adapter boundary, decision handler integration — schema v5, 36 tests).
 Phase 13 complete: skills and marketplace frontend UI (skill builder with draft editor/manifest/steps/config schema, validation panel, execution panel, import/export, installed skills list, marketplace browser, Zustand skill store with DI, noop marketplace adapter — 210 tests across 22 test files).
 Phase 14 complete: skills and marketplace product surfaces hardening (single-page detail modes for draft/package/marketplace, structured validation issue targeting, marketplace detail/install panel, fork-to-local from package detail, setup/configuration flow with configured transition, lifecycle visibility tightening — 221 skills tests across 23 test files).
+Phase 17 complete: voice interaction system (voice session entity/repository, 8-state machine with exhaustive validation, voice session service, voice-runtime bridge, voice flow orchestrator with STT/TTS capability usage, Zustand voice store, continuous mode — schema v6, 110 tests across 7 test files).
+Phase 19 complete: browser-local scheduler system (scheduled task CRUD, reconciliation engine, missed-run policies catch_up/replay/skip, retry with fixed/exponential backoff, runtime integration via executeRun, scheduler UI with task list/form/run history/policy badges — schema v7, 59 tests across 6 test files).
+Phase 20 complete: observability, run history, execution viewer & replay system (observability service, replay builder, observability store, run history list, run detail view, step detail view, activity timeline, replay viewer with controls, history page — 38 tests across 6 test files).
+Phase 21 complete: optional sync system (SyncRemoteAdapter interface, change tracking, entity merge policies with last-write-wins + tombstones, secret sync policies with 3-layer protection, sync queue with state machine, device registration, state snapshots, sync engine orchestrator, HttpSyncRemoteAdapter + NullSyncRemoteAdapter, NextAuth.js OAuth, Next.js API routes for sync/account/devices, Supabase server-side integration, expanded SyncPreferences with validation — schema v8, 76 tests across 11 test files).
+Phase 22 complete: runtime marketplace integration refactor — repository-backed reuse-before-generate (wired real GitHub adapter into ChatRuntimeRunner and SchedulerRuntimeRunner, enriched marketplace events with repository provenance and sourcesSummary, added fallbackAfterSearch indicator to generate events, 6 integration tests — 1598 tests across 162 test files).
+Phase 23 complete: marketplace UI refactor for repository-based architecture — repository source management UI (add/remove/enable/disable custom sources, official source always present), collapsible sources panel in marketplace browser, repository provenance on skill cards ("from {sourceLabel}"), TrustBadge and source metadata in marketplace detail view, Fork to Local button, source info and trust badge in install confirmation dialog, skill store wired to real RepositorySourceRepository — 25 new tests across 6 test files, 1623 total tests across 166 test files.
+Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth authorization_code flow with PKCE (RFC 7636), cryptographic state validation, token exchange, /oauth/callback page, origin-validated postMessage, popup-close detection, 5-minute timeout, browser flow initiator wired into ChatRuntimeRunner and SkillStore — 20 new OAuth tests across 2 test files, 2085 total tests across 216 test files.
+Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
+Phase 26 complete: provider-agnostic OAuth resolution in skill generation — new oauth-provider-resolution-service with well-known provider registry (15 providers: Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch), automatic enrichment of incomplete OAuth manifests from registry, smart retry logic (OAuth gaps → user clarification, non-OAuth errors → LLM retry), extended tool response contract (success | needs_user_input | error), generateSkillWithContext for retry with user-provided OAuth data, strengthened validation (permission scope and OAuth scopes array must be non-empty), updated generation prompt with OAuth rules — 29 new resolution service tests + 13 new generation service tests, 2169 total tests across 219 test files.
 Architecture documentation is locked.

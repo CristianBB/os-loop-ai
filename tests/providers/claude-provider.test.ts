@@ -5,7 +5,6 @@ import { ClaudeProvider } from '@/lib/providers/claude/claude-provider';
 import { ProviderError } from '@/lib/providers/provider-error';
 import type { ProviderConfig } from '@/lib/providers/provider-config';
 import {
-  makePlannerContext,
   makeFakeGetApiKey,
   FAKE_API_KEY,
   sseEvent,
@@ -45,8 +44,8 @@ describe('ClaudeProvider', () => {
     expect(provider.capabilities.functionCalling).toBe(true);
     expect(provider.capabilities.vision).toBe(true);
     expect(provider.capabilities.maxContextTokens).toBe(200000);
-    expect(typeof provider.generateStream).toBe('function');
-    expect(typeof provider.generateDecisions).toBe('function');
+    expect(typeof provider.generateResponse).toBe('function');
+    expect(typeof provider.generateResponseStream).toBe('function');
   });
 
   it('capabilities do not include voice or realtime', () => {
@@ -56,7 +55,7 @@ describe('ClaudeProvider', () => {
     expect(provider.capabilities.realtimeConversation).toBeUndefined();
   });
 
-  it('generateStream yields LlmTextChunk objects from SSE response', async () => {
+  it('generateResponseStream yields LlmResponseChunk from SSE response', async () => {
     server.use(
       http.post(`${BASE_URL}/messages`, () => {
         const body =
@@ -74,18 +73,19 @@ describe('ClaudeProvider', () => {
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    const chunks: Array<{ content: string; done: boolean }> = [];
-    for await (const chunk of provider.generateStream(makePlannerContext())) {
+    const chunks: Array<{ type: string }> = [];
+    for await (const chunk of provider.generateResponseStream('system prompt', [{ role: 'user', content: 'hi' }], [])) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThanOrEqual(2);
-    expect(chunks.some((c) => c.content === 'Hello')).toBe(true);
-    expect(chunks[chunks.length - 1].done).toBe(true);
+    const textChunks = chunks.filter((c) => c.type === 'text_delta');
+    expect(textChunks.length).toBeGreaterThanOrEqual(1);
+    const doneChunks = chunks.filter((c) => c.type === 'done');
+    expect(doneChunks).toHaveLength(1);
   });
 
-  it('generateDecisions returns AgentDecision array via tool use pattern', async () => {
-    const decisions = [{ type: 'respond', content: 'Claude response.' }];
+  it('generateResponse returns LlmResponse with tool calls', async () => {
     server.use(
       http.post(`${BASE_URL}/messages`, () => {
         return HttpResponse.json({
@@ -96,8 +96,8 @@ describe('ClaudeProvider', () => {
             {
               type: 'tool_use',
               id: 'tu-1',
-              name: 'emit_decisions',
-              input: decisions,
+              name: 'web_search',
+              input: { query: 'test' },
             },
           ],
           stop_reason: 'tool_use',
@@ -106,9 +106,12 @@ describe('ClaudeProvider', () => {
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    const result = await provider.generateDecisions(makePlannerContext());
-    expect(result).toHaveLength(1);
-    expect(result[0].type).toBe('respond');
+    const result = await provider.generateResponse('system', [{ role: 'user', content: 'search' }], [
+      { name: 'web_search', description: 'Search', inputSchema: { type: 'object' } },
+    ]);
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].name).toBe('web_search');
+    expect(result.stopReason).toBe('tool_use');
   });
 
   it('sends x-api-key header (not Authorization)', async () => {
@@ -123,14 +126,14 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
-          stop_reason: 'tool_use',
+          content: [{ type: 'text', text: 'hello' }],
+          stop_reason: 'end_turn',
         });
       }),
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext());
+    await provider.generateResponse('system', [], []);
     expect(capturedHeaders['x-api-key']).toBe(FAKE_API_KEY);
     expect(capturedHeaders.authorization).toBe('');
   });
@@ -148,14 +151,14 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
-          stop_reason: 'tool_use',
+          content: [{ type: 'text', text: '' }],
+          stop_reason: 'end_turn',
         });
       }),
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext());
+    await provider.generateResponse('system', [], []);
     expect(capturedHeaders['anthropic-version']).toBe('2023-06-01');
     expect(capturedHeaders['anthropic-dangerous-direct-browser-access']).toBe('true');
   });
@@ -172,7 +175,7 @@ describe('ClaudeProvider', () => {
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateDecisions(makePlannerContext());
+      await provider.generateResponse('system', [], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -189,14 +192,14 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
-          stop_reason: 'tool_use',
+          content: [{ type: 'text', text: '' }],
+          stop_reason: 'end_turn',
         });
       }),
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext({ systemPreamble: 'Be helpful.' }));
+    await provider.generateResponse('Be helpful.', [{ role: 'user', content: 'hi' }], []);
     expect(typeof capturedBody.system).toBe('string');
     expect(capturedBody.system).toContain('Be helpful.');
   });
@@ -210,14 +213,14 @@ describe('ClaudeProvider', () => {
           id: 'msg-1',
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'tool_use', id: 'tu-1', name: 'emit_decisions', input: [] }],
-          stop_reason: 'tool_use',
+          content: [{ type: 'text', text: '' }],
+          stop_reason: 'end_turn',
         });
       }),
     );
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext());
+    await provider.generateResponse('system', [], []);
     expect(capturedBody.max_tokens).toBeDefined();
     expect(typeof capturedBody.max_tokens).toBe('number');
   });

@@ -6,53 +6,58 @@ import { Button } from '@/components/ui/button';
 import { ExportDialog } from './export-dialog';
 
 export function SkillActionsBar() {
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
-  const activePackageId = useSkillStore((s) => s.activePackageId);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
   const packages = useSkillStore((s) => s.packages);
   const storeApi = useSkillStoreApi();
 
   const [exportJson, setExportJson] = useState<string | null>(null);
 
-  const selectedPackage = packages.find((p) => p.id === activePackageId);
-  const isDraft = !!activeDraftId;
-  const isPackage = !!activePackageId;
+  const selectedPackage = packages.find((p) => p.id === activeSkillId);
+  const isDraft = selectedPackage?.lifecycleState === 'draft';
+  const isPackage = !!selectedPackage && !isDraft;
 
-  if (!isDraft && !isPackage) return null;
+  if (!selectedPackage) return null;
 
   async function handleActivate() {
-    if (activeDraftId) {
-      await storeApi.getState().activateDraft(activeDraftId);
+    if (activeSkillId && isDraft) {
+      await storeApi.getState().activateDraft(activeSkillId);
     }
   }
 
   async function handleDelete() {
-    if (activeDraftId) {
-      await storeApi.getState().deleteDraft(activeDraftId);
+    if (activeSkillId && isDraft) {
+      await storeApi.getState().deleteDraft(activeSkillId);
+    }
+  }
+
+  async function handleDeleteSkill() {
+    if (activeSkillId && isPackage) {
+      await storeApi.getState().deleteSkill(activeSkillId);
     }
   }
 
   async function handleDisable() {
-    if (activePackageId) {
-      await storeApi.getState().disableSkill(activePackageId);
+    if (activeSkillId) {
+      await storeApi.getState().disableSkill(activeSkillId);
     }
   }
 
   async function handleEnable() {
-    if (activePackageId) {
-      await storeApi.getState().enableSkill(activePackageId);
+    if (activeSkillId) {
+      await storeApi.getState().enableSkill(activeSkillId);
     }
   }
 
   async function handleExport() {
-    if (activePackageId) {
-      const json = await storeApi.getState().exportSkill(activePackageId);
+    if (activeSkillId) {
+      const json = await storeApi.getState().exportSkill(activeSkillId);
       setExportJson(json);
     }
   }
 
   async function handleFork() {
-    if (activePackageId) {
-      await storeApi.getState().forkSkill(activePackageId);
+    if (activeSkillId) {
+      await storeApi.getState().forkSkill(activeSkillId);
     }
   }
 
@@ -64,7 +69,7 @@ export function SkillActionsBar() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => storeApi.getState().validateDraft(activeDraftId!)}
+              onClick={() => storeApi.getState().validateDraft(activeSkillId!)}
             >
               Validate
             </Button>
@@ -96,6 +101,9 @@ export function SkillActionsBar() {
                 Fork to Local
               </Button>
             )}
+            <Button variant="destructive" size="sm" onClick={handleDeleteSkill}>
+              Delete
+            </Button>
           </>
         )}
       </div>

@@ -1,4 +1,5 @@
 import type { IsoDateString, UUIDv7, Timestamped, Versioned } from './common';
+import type { SyncPreferences } from './sync';
 
 export type AgentDocumentType =
   | 'agent_profile'
@@ -68,6 +69,21 @@ export interface AgentSettings extends Timestamped, Versioned {
     maxTokenBudget: number;
     preserveRecentTurns: number;
   };
+  defaultModelPerProvider: Record<string, string>;
+  preferredLanguage: string;
+  memoryRetrievalLimits: {
+    maxResults: number;
+    minRelevanceScore: number;
+  };
+  uiPreferences: {
+    theme: 'light' | 'dark' | 'system';
+    compactMode: boolean;
+  };
+  syncPreferences: SyncPreferences;
+  marketplacePreferences: {
+    autoUpdateInstalled: boolean;
+    allowPrerelease: boolean;
+  };
 }
 
 export interface BootDefinition extends Timestamped, Versioned {
@@ -86,6 +102,7 @@ export interface BootstrapDefinition extends Timestamped, Versioned {
   defaultSkillInstallation: string[];
   completed: boolean;
   completedAt: IsoDateString | null;
+  coreTemplateVersion: number;
 }
 
 export type AgentDocument =

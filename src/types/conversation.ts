@@ -3,7 +3,7 @@ import type { IsoDateString, UUIDv7 } from './common';
 export type ConversationStatus = 'active' | 'archived';
 export type TitleSource = 'manual' | 'generated' | 'fallback';
 export type MessageRole = 'user' | 'assistant' | 'system' | 'tool';
-export type MessageStatus = 'pending' | 'streaming' | 'completed' | 'failed';
+export type MessageStatus = 'pending' | 'streaming' | 'completed' | 'failed' | 'interrupted';
 export type CompactionResultStatus = 'completed' | 'failed';
 
 export interface ConversationSession {
@@ -17,7 +17,7 @@ export interface ConversationSession {
   lastMessageAt: IsoDateString | null;
 }
 
-// --- Content block discriminated union (6 variants) ---
+// --- Content block discriminated union (7 variants) ---
 
 export interface TextContentBlock {
   readonly type: 'text';
@@ -54,13 +54,38 @@ export interface VoiceTranscriptReferenceBlock {
   transcriptId: string;
 }
 
+export interface SkillSetupReferenceBlock {
+  readonly type: 'skill_setup_reference';
+  skillId: string;
+  skillName: string;
+  requiredBindings: Array<{
+    name: string;
+    scope: string;
+    description: string;
+    required: boolean;
+  }>;
+  oauthProviders?: Array<{
+    providerId: string;
+    displayName: string;
+    grantType: 'authorization_code' | 'client_credentials';
+    authorizationUrl: string;
+    tokenUrl: string;
+    scopes: string[];
+    pkceRequired: boolean;
+    clientIdBinding: string;
+    clientSecretBinding?: string;
+    redirectPath: string;
+  }>;
+}
+
 export type ConversationMessageContentBlock =
   | TextContentBlock
   | ToolActivityReferenceBlock
   | SkillActivityReferenceBlock
   | MarketplaceActivityReferenceBlock
   | SystemNoteBlock
-  | VoiceTranscriptReferenceBlock;
+  | VoiceTranscriptReferenceBlock
+  | SkillSetupReferenceBlock;
 
 export type ContentBlockType = ConversationMessageContentBlock['type'];
 

@@ -1,5 +1,10 @@
 import type { MemoryCandidateExtraction, MemoryCategory, UUIDv7 } from '@/types';
-import type { MemoryWriteDecision } from '@/types/runtime';
+
+export interface MemoryWriteInput {
+  content: string;
+  category: MemoryCategory;
+  metadata: Record<string, unknown>;
+}
 
 export interface CandidateExtractionConfig {
   minContentLength: number;
@@ -17,12 +22,12 @@ export interface AcceptancePolicy {
 }
 
 export function extractCandidate(
-  decision: MemoryWriteDecision,
+  input: MemoryWriteInput,
   sessionId: UUIDv7,
   messageId: UUIDv7,
   config: CandidateExtractionConfig,
 ): MemoryCandidateExtraction | null {
-  const { content, category, metadata } = decision;
+  const { content, category, metadata } = input;
 
   if (content.length < config.minContentLength || content.length > config.maxContentLength) {
     return null;

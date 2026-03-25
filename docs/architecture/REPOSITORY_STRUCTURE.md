@@ -8,7 +8,7 @@
 ## Root Layout
 
 ```
-walla-walla/
+os-loop-ai/
 ├── .github/
 │   └── workflows/              # CI/CD pipelines
 ├── docs/

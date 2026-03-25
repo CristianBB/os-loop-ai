@@ -26,14 +26,17 @@ export function TrustBadge({
           Verified
         </span>
       )}
-      <span className="text-muted-foreground">
-        {trust.installCount.toLocaleString()} installs
-      </span>
-      <span className="inline-flex items-center gap-1">
-        <StarIcon className="h-3.5 w-3.5 text-yellow-500" />
-        <span className="font-medium">{trust.rating}</span>
-        <span className="text-muted-foreground">({trust.ratingCount})</span>
-      </span>
+      {trust.isOfficial && (
+        <span className="inline-flex items-center gap-1 text-blue-700 font-medium">
+          Official
+        </span>
+      )}
+      {trust.repositoryStars != null && (
+        <span className="inline-flex items-center gap-1">
+          <StarIcon className="h-3.5 w-3.5 text-yellow-500" />
+          <span className="font-medium">{trust.repositoryStars.toLocaleString()}</span>
+        </span>
+      )}
       <span className={securityConfig.className}>{securityConfig.label}</span>
     </div>
   );

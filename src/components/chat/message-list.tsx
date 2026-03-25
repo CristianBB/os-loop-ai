@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { ConversationMessage } from '@/types';
 import { cn } from '@/lib/ui/cn';
-import { MessageBubble, StreamingBubble } from './message-bubble';
+import { MessageBubble, StreamingBubble, TypingIndicator } from './message-bubble';
 
 export interface MessageListProps {
   messages: ConversationMessage[];
@@ -25,11 +25,12 @@ export function MessageList({ messages, pendingText, isStreaming, className }: M
     <div
       role="log"
       aria-label="Message history"
-      className={cn('flex-1 space-y-4 overflow-y-auto p-4', className)}
+      className={cn('min-h-0 flex-1 space-y-4 overflow-y-auto p-4', className)}
     >
       {messages.map((msg) => (
         <MessageBubble key={msg.id} message={msg} />
       ))}
+      {isStreaming && !pendingText && <TypingIndicator />}
       {isStreaming && pendingText && <StreamingBubble text={pendingText} />}
       <div ref={endRef} />
     </div>

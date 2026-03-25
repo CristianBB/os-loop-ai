@@ -1,0 +1,788 @@
+import type {
+  LlmProvider,
+  NormalizedMessage,
+  SkillManifest,
+  SkillOAuthDefinition,
+  SkillRequiredBinding,
+  UUIDv7,
+  IsoDateString,
+} from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillRegistry } from './skill-registry';
+import type { ToolRegistry } from '@/lib/tools/tool-registry';
+import { createDraft } from './skill-authoring-service';
+import { activateSkill } from './skill-lifecycle-service';
+import { enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-resolution-service';
+
+export interface SkillGenerationDeps {
+  llmProvider: LlmProvider;
+  packageRepo: SkillPackageRepository;
+  skillRegistry: SkillRegistry;
+  toolRegistry: ToolRegistry;
+  idGen: () => UUIDv7;
+  tsGen: () => IsoDateString;
+}
+
+export type SkillGenerationStatus = 'success' | 'needs_user_input' | 'error';
+
+export type SkillGenerationResult =
+  | { status: 'success'; skillId: UUIDv7; skillName: string }
+  | {
+      status: 'needs_user_input';
+      missingOAuthFields: Record<string, string[]>;
+      questions: string[];
+      partialContext: ParsedSkillOutput;
+    }
+  | { status: 'error'; error: string };
+
+export interface ParsedSkillOutput {
+  name: string;
+  description: string;
+  capabilities: string[];
+  inputSchema: Record<string, unknown>;
+  outputSchema: Record<string, unknown>;
+  moduleSource: string;
+  manifest: Partial<SkillManifest>;
+}
+
+export function buildGenerationSystemPrompt(
+  toolSummaries: Array<{ name: string; description: string }>,
+  skillSummaries: Array<{ name: string; description: string }>,
+): string {
+  const toolList = toolSummaries.length > 0
+    ? toolSummaries.map((t) => `  - ${t.name}: ${t.description}`).join('\n')
+    : '  (none)';
+
+  const skillList = skillSummaries.length > 0
+    ? skillSummaries.map((s) => `  - ${s.name}: ${s.description}`).join('\n')
+    : '  (none)';
+
+  return `You are a skill generator for OS Loop AI. Your task is to produce a real TypeScript skill module that runs in the user's browser.
+
+EXECUTION ENVIRONMENT:
+- Skills execute in a browser-safe sandbox
+- No access to Node.js APIs, filesystem, or process
+- No access to window, document, or DOM unless explicitly granted
+- All external operations go through governed host capabilities
+
+HOST CAPABILITIES (injected as 'host' parameter):
+- host.llm.complete({ purposeId, systemPrompt, messages, temperature?, maxTokens? }) — Make governed LLM calls. purposeId must match a declared llmUsage entry.
+- host.vault.resolveBinding(bindingName) — Resolve a declared credential binding to its plaintext value.
+- host.network.fetch(url, init?) — Governed fetch, only allowed URLs per manifest networkRules.
+- host.storage.get/set/delete/list — Scoped key-value storage for the skill.
+- host.events.emitProgress(progress, message) — Emit progress events.
+- host.tools.registerTool(definition, handler) — Register a tool the LLM can call.
+- host.tools.callTool(name, args) — Call another registered tool.
+- host.oauth.authorize(providerId) — Initiate browser OAuth flow.
+- host.oauth.getToken(providerId) — Get current token (auto-refreshes if expired).
+- host.wasm.instantiate(moduleId) — Instantiate a declared WASM module.
+- host.log.debug/info/warn/error — Structured logging.
+
+SKILL MODULE FORMAT:
+The module must export an 'execute' function:
+
+export async function execute(
+  args: Record<string, unknown>,
+  host: SkillHostCapabilities,
+): Promise<unknown> {
+  // Implementation here
+}
+
+Available tools:
+${toolList}
+
+Available skills:
+${skillList}
+
+RESPONSE FORMAT:
+You MUST respond using this exact delimited format. Do NOT use markdown fences. Do NOT add any text outside the delimiters.
+
+---SKILL_META---
+<A single JSON object with these fields: name, description, capabilities, inputSchema, outputSchema, manifest>
+---SKILL_MODULE---
+<Raw TypeScript code for the skill module — NOT inside a JSON string>
+---END_SKILL---
+
+The JSON object in SKILL_META must have this structure:
+{
+  "name": "kebab-case-skill-name",
+  "description": "What the skill does",
+  "capabilities": ["capability-tag"],
+  "inputSchema": { "type": "object", "properties": { ... }, "required": [...] },
+  "outputSchema": { "type": "object", "properties": { ... }, "required": [...] },
+  "manifest": {
+    "oauth": [],
+    "llmUsage": [],
+    "wasm": [],
+    "permissions": [],
+    "requiredBindings": [],
+    "sandbox": {
+      "isolation": "standard",
+      "maxExecutionMs": 30000,
+      "maxMemoryMB": 64,
+      "allowedGlobals": [],
+      "networkRules": []
+    }
+  }
+}
+
+MANIFEST FIELD SCHEMAS:
+
+oauth entry (when the skill needs OAuth):
+{
+  "providerId": "google",
+  "displayName": "Google Gmail",
+  "grantType": "authorization_code",
+  "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+  "tokenUrl": "https://oauth2.googleapis.com/token",
+  "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+  "pkceRequired": true,
+  "clientIdBinding": "GOOGLE_CLIENT_ID",
+  "redirectPath": "/oauth/callback"
+}
+
+llmUsage entry (when the skill calls host.llm.complete):
+{
+  "purposeId": "classify-email",
+  "kind": "classification",
+  "description": "Classify email importance",
+  "estimatedTokenBudget": 500,
+  "modelPreference": null,
+  "temperatureHint": 0.0
+}
+kind must be one of: classification, generation, extraction, summarization, custom
+
+permissions entry:
+{
+  "kind": "network",
+  "scope": "gmail-api",
+  "description": "Access Gmail API endpoints"
+}
+kind must be one of: network, storage, vault, conversation, llm, browser, wasm
+
+sandbox.networkRules entry (when the skill calls host.network.fetch):
+{
+  "urlPattern": "https://gmail.googleapis.com/*",
+  "methods": ["GET"],
+  "description": "Read Gmail API"
+}
+
+requiredBindings entry (when the skill uses host.vault.resolveBinding or needs OAuth client credentials):
+{
+  "name": "Google Client ID",
+  "scope": "google_client_id",
+  "description": "OAuth Client ID for Google APIs",
+  "required": true
+}
+Every host.vault.resolveBinding(scope) call must have a matching requiredBindings entry with that scope.
+When using OAuth, include requiredBindings for client_id and client_secret (scope should match the clientIdBinding in the oauth entry, plus a corresponding client_secret binding).
+
+EXAMPLES:
+
+Example 1 — Simple skill (no OAuth, no LLM):
+
+---SKILL_META---
+{
+  "name": "word-counter",
+  "description": "Counts words in text",
+  "capabilities": ["text-analysis"],
+  "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+  "outputSchema": { "type": "object", "properties": { "count": { "type": "number" } }, "required": ["count"] },
+  "manifest": {
+    "oauth": [],
+    "llmUsage": [],
+    "wasm": [],
+    "permissions": [{ "kind": "storage", "scope": "cache", "description": "Cache word counts" }],
+    "requiredBindings": [],
+    "sandbox": { "isolation": "standard", "maxExecutionMs": 5000, "maxMemoryMB": 16, "allowedGlobals": [], "networkRules": [] }
+  }
+}
+---SKILL_MODULE---
+export async function execute(args, host) {
+  const text = args.text;
+  const words = text.split(/\\s+/).filter(Boolean);
+  const count = words.length;
+  await host.storage.set("last-count", String(count));
+  return { count };
+}
+---END_SKILL---
+
+Example 2 — OAuth + network + LLM skill:
+
+---SKILL_META---
+{
+  "name": "gmail-reader",
+  "description": "Reads and classifies emails from Gmail",
+  "capabilities": ["email-read", "email-classify"],
+  "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "maxResults": { "type": "number" } }, "required": ["query"] },
+  "outputSchema": { "type": "object", "properties": { "emails": { "type": "array" } }, "required": ["emails"] },
+  "manifest": {
+    "oauth": [{
+      "providerId": "google",
+      "displayName": "Google Gmail",
+      "grantType": "authorization_code",
+      "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+      "tokenUrl": "https://oauth2.googleapis.com/token",
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "pkceRequired": true,
+      "clientIdBinding": "GOOGLE_CLIENT_ID",
+      "redirectPath": "/oauth/callback"
+    }],
+    "llmUsage": [{
+      "purposeId": "classify-email",
+      "kind": "classification",
+      "description": "Classify email importance and category",
+      "estimatedTokenBudget": 500,
+      "modelPreference": null,
+      "temperatureHint": 0.0
+    }],
+    "wasm": [],
+    "permissions": [
+      { "kind": "network", "scope": "gmail-api", "description": "Access Gmail API" },
+      { "kind": "llm", "scope": "classify", "description": "Classify emails using LLM" },
+      { "kind": "vault", "scope": "google-creds", "description": "Read Google OAuth credentials" }
+    ],
+    "requiredBindings": [
+      { "name": "Google Client ID", "scope": "GOOGLE_CLIENT_ID", "description": "OAuth Client ID for Google APIs", "required": true },
+      { "name": "Google Client Secret", "scope": "GOOGLE_CLIENT_SECRET", "description": "OAuth Client Secret for Google APIs", "required": true }
+    ],
+    "sandbox": {
+      "isolation": "standard",
+      "maxExecutionMs": 30000,
+      "maxMemoryMB": 64,
+      "allowedGlobals": [],
+      "networkRules": [
+        { "urlPattern": "https://gmail.googleapis.com/*", "methods": ["GET"], "description": "Gmail API read access" }
+      ]
+    }
+  }
+}
+---SKILL_MODULE---
+export async function execute(args, host) {
+  const token = await host.oauth.getToken("google");
+  const maxResults = args.maxResults ?? 10;
+  const url = \`https://gmail.googleapis.com/gmail/v1/users/me/messages?q=\${encodeURIComponent(args.query)}&maxResults=\${maxResults}\`;
+  const response = await host.network.fetch(url, {
+    headers: { Authorization: \`Bearer \${token}\` },
+  });
+  const data = await response.json();
+  const messages = data.messages ?? [];
+
+  const classified = [];
+  for (const msg of messages) {
+    const detail = await host.network.fetch(
+      \`https://gmail.googleapis.com/gmail/v1/users/me/messages/\${msg.id}?format=metadata\`,
+      { headers: { Authorization: \`Bearer \${token}\` } },
+    );
+    const meta = await detail.json();
+    const subject = meta.payload?.headers?.find(h => h.name === "Subject")?.value ?? "(no subject)";
+
+    const classification = await host.llm.complete({
+      purposeId: "classify-email",
+      systemPrompt: "Classify this email as important, normal, or low-priority. Respond with one word.",
+      messages: [{ role: "user", content: subject }],
+      temperature: 0.0,
+    });
+
+    classified.push({ id: msg.id, subject, priority: classification });
+  }
+
+  return { emails: classified };
+}
+---END_SKILL---
+
+Example 3 — LLM-only skill (no OAuth, no network):
+
+---SKILL_META---
+{
+  "name": "text-summarizer",
+  "description": "Summarizes text using LLM",
+  "capabilities": ["text-summarization"],
+  "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "maxLength": { "type": "number" } }, "required": ["text"] },
+  "outputSchema": { "type": "object", "properties": { "summary": { "type": "string" } }, "required": ["summary"] },
+  "manifest": {
+    "oauth": [],
+    "llmUsage": [{
+      "purposeId": "summarize",
+      "kind": "summarization",
+      "description": "Summarize user-provided text",
+      "estimatedTokenBudget": 2000,
+      "modelPreference": null,
+      "temperatureHint": 0.3
+    }],
+    "wasm": [],
+    "permissions": [{ "kind": "llm", "scope": "summarize", "description": "Use LLM for summarization" }],
+    "requiredBindings": [],
+    "sandbox": { "isolation": "standard", "maxExecutionMs": 30000, "maxMemoryMB": 32, "allowedGlobals": [], "networkRules": [] }
+  }
+}
+---SKILL_MODULE---
+export async function execute(args, host) {
+  const maxLength = args.maxLength ?? 200;
+  const result = await host.llm.complete({
+    purposeId: "summarize",
+    systemPrompt: \`Summarize the following text in at most \${maxLength} characters.\`,
+    messages: [{ role: "user", content: args.text }],
+    temperature: 0.3,
+  });
+  return { summary: result };
+}
+---END_SKILL---
+
+CRITICAL RULES:
+- Skills are real TypeScript modules, not declarative step arrays or workflow DSL
+- No Node.js APIs (fs, path, process, child_process, etc.)
+- Every host.llm.complete() call must have a purposeId that matches a manifest.llmUsage entry
+- Every host.network.fetch() URL must match a manifest.sandbox.networkRules entry
+- Every host.oauth call must reference a manifest.oauth entry
+- No hardcoded secrets — use host.vault.resolveBinding(scope) and declare each scope in manifest.requiredBindings
+- When using OAuth, always declare requiredBindings for the OAuth client_id and client_secret
+- The module code goes in the SKILL_MODULE section as raw TypeScript, NOT as a JSON string
+
+OAUTH RULES:
+- If you are unsure of the exact OAuth authorization URL or token URL for a provider, include only the providerId and leave authorizationUrl and tokenUrl empty. The system has a built-in registry that can resolve well-known OAuth providers (Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Discord, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch, Twitter/X, Facebook) automatically.
+- Never output empty strings or placeholder URLs for OAuth fields. Either provide the correct, known URL or omit the field entirely.
+- If any required OAuth fields are unknown, do not guess. Leave them out and rely on the system to request missing information.
+- Every permission entry must have a non-empty "scope" field.
+- Every OAuth entry must have a non-empty "scopes" array with at least one valid scope.`;
+}
+
+export function parseDelimitedResponse(text: string): ParsedSkillOutput | null {
+  const metaStart = text.indexOf('---SKILL_META---');
+  const moduleStart = text.indexOf('---SKILL_MODULE---');
+  const endMarker = text.indexOf('---END_SKILL---');
+
+  if (metaStart === -1 || moduleStart === -1 || endMarker === -1) {
+    return null;
+  }
+  if (!(metaStart < moduleStart && moduleStart < endMarker)) {
+    return null;
+  }
+
+  const metaJson = text.slice(metaStart + '---SKILL_META---'.length, moduleStart).trim();
+  const moduleSource = text.slice(moduleStart + '---SKILL_MODULE---'.length, endMarker).trim();
+
+  const meta = JSON.parse(metaJson);
+
+  return {
+    name: meta.name,
+    description: meta.description,
+    capabilities: meta.capabilities,
+    inputSchema: meta.inputSchema,
+    outputSchema: meta.outputSchema,
+    moduleSource,
+    manifest: meta.manifest ?? {},
+  };
+}
+
+export function parseModuleFromLlm(text: string): ParsedSkillOutput {
+  // Strategy 1: Delimited format (preferred — avoids JSON-escaping of TypeScript code)
+  try {
+    const delimited = parseDelimitedResponse(text);
+    if (delimited) return delimited;
+  } catch {
+    // Delimiters found but meta JSON was invalid — fall through to JSON strategies
+  }
+
+  // Strategy 2: Direct JSON parse (backward compatibility)
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Continue to next strategy
+  }
+
+  // Strategy 3: Markdown fences
+  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/);
+  if (fenceMatch) {
+    try {
+      return JSON.parse(fenceMatch[1].trim());
+    } catch {
+      // Continue
+    }
+  }
+
+  // Strategy 4: Brace-matching
+  const firstBrace = text.indexOf('{');
+  const lastBrace = text.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    try {
+      return JSON.parse(text.slice(firstBrace, lastBrace + 1));
+    } catch {
+      // Fall through to error
+    }
+  }
+
+  throw new Error('Failed to parse LLM output as JSON. The model did not produce a valid skill definition.');
+}
+
+export function validateParsedOutput(parsed: ParsedSkillOutput): string[] {
+  const errors: string[] = [];
+
+  if (!parsed.name || typeof parsed.name !== 'string') {
+    errors.push('Missing or invalid "name" field (must be a non-empty string)');
+  }
+  if (!parsed.description || typeof parsed.description !== 'string') {
+    errors.push('Missing or invalid "description" field');
+  }
+  if (!Array.isArray(parsed.capabilities) || parsed.capabilities.length === 0) {
+    errors.push('Must have at least one capability');
+  }
+
+  if (!parsed.moduleSource || typeof parsed.moduleSource !== 'string' || parsed.moduleSource.trim().length === 0) {
+    errors.push('moduleSource is empty');
+  } else if (!parsed.moduleSource.includes('execute')) {
+    errors.push('moduleSource must export an "execute" function');
+  }
+
+  const m = parsed.manifest;
+  if (m) {
+    if (Array.isArray(m.oauth)) {
+      for (const o of m.oauth) {
+        if (!o.providerId) errors.push('OAuth entry missing providerId');
+        if (!o.tokenUrl) errors.push('OAuth entry missing tokenUrl');
+        if (o.grantType === 'authorization_code' && !o.authorizationUrl) {
+          errors.push('OAuth authorization_code entry missing authorizationUrl');
+        }
+        if (!Array.isArray(o.scopes) || o.scopes.length === 0) {
+          errors.push('OAuth entry has empty scopes array');
+        }
+      }
+    }
+    if (Array.isArray(m.llmUsage)) {
+      for (const l of m.llmUsage) {
+        if (!l.purposeId) errors.push('llmUsage entry missing purposeId');
+        if (!l.kind) errors.push('llmUsage entry missing kind');
+      }
+    }
+    if (Array.isArray(m.permissions)) {
+      for (const p of m.permissions) {
+        if (!p.kind) errors.push('Permission entry missing kind');
+        if (!p.scope || (typeof p.scope === 'string' && p.scope.trim().length === 0)) {
+          errors.push('Permission entry missing scope');
+        }
+      }
+    }
+    if (m.sandbox?.networkRules && Array.isArray(m.sandbox.networkRules)) {
+      for (const r of m.sandbox.networkRules) {
+        if (!r.urlPattern) errors.push('Network rule missing urlPattern');
+        if (!Array.isArray(r.methods) || r.methods.length === 0) {
+          errors.push('Network rule missing methods');
+        }
+      }
+    }
+  }
+
+  return errors;
+}
+
+export function validateGeneratedModule(moduleSource: string): void {
+  if (!moduleSource || typeof moduleSource !== 'string' || moduleSource.trim().length === 0) {
+    throw new Error('Generated skill must have a non-empty moduleSource');
+  }
+
+  if (!moduleSource.includes('execute')) {
+    throw new Error('Generated module must export an "execute" function');
+  }
+}
+
+function isOAuthError(error: string): boolean {
+  const oauthPatterns = ['OAuth', 'providerId', 'tokenUrl', 'authorizationUrl', 'scopes array'];
+  return oauthPatterns.some((p) => error.includes(p));
+}
+
+function classifyValidationErrors(errors: string[]): { oauthErrors: string[]; otherErrors: string[] } {
+  const oauthErrors: string[] = [];
+  const otherErrors: string[] = [];
+  for (const e of errors) {
+    if (isOAuthError(e)) {
+      oauthErrors.push(e);
+    } else {
+      otherErrors.push(e);
+    }
+  }
+  return { oauthErrors, otherErrors };
+}
+
+interface OAuthEnrichResult {
+  hasUnresolved: boolean;
+  missingOAuthFields: Record<string, string[]>;
+  questions: string[];
+}
+
+function enrichParsedOAuth(parsed: ParsedSkillOutput): OAuthEnrichResult {
+  if (!parsed.manifest || !Array.isArray(parsed.manifest.oauth) || parsed.manifest.oauth.length === 0) {
+    return { hasUnresolved: false, missingOAuthFields: {}, questions: [] };
+  }
+
+  const allMissing: Record<string, string[]> = {};
+  const allQuestions: string[] = [];
+  const enrichedOAuth: Partial<SkillOAuthDefinition>[] = [];
+
+  for (let i = 0; i < parsed.manifest.oauth.length; i++) {
+    const oauthEntry: Partial<SkillOAuthDefinition> = parsed.manifest.oauth[i] as Partial<SkillOAuthDefinition>;
+    const result = enrichOAuthDefinition(oauthEntry, oauthEntry.providerId);
+    enrichedOAuth.push(result.definition);
+
+    if (!result.resolved) {
+      const key = oauthEntry.providerId || `oauth-${i}`;
+      allMissing[key] = result.missingFields;
+      allQuestions.push(...buildOAuthQuestions(result.missingFields, key));
+    }
+  }
+
+  parsed.manifest.oauth = enrichedOAuth as SkillOAuthDefinition[];
+
+  return {
+    hasUnresolved: Object.keys(allMissing).length > 0,
+    missingOAuthFields: allMissing,
+    questions: allQuestions,
+  };
+}
+
+export function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<SkillManifest> {
+  const manifest: Partial<SkillManifest> = {
+    schemaVersion: '2.0',
+    capabilities: parsed.capabilities,
+    inputSchema: parsed.inputSchema ?? { type: 'object', properties: {}, required: [] },
+    outputSchema: parsed.outputSchema ?? { type: 'object', properties: {}, required: [] },
+    requiredBindings: [],
+    permissions: [],
+    compatibilityRequirements: [],
+    oauth: [],
+    llmUsage: [],
+    wasm: [],
+    views: [],
+    tools: [],
+    lifecycleHooks: [],
+    sandbox: {
+      isolation: 'standard',
+      maxExecutionMs: 30000,
+      maxMemoryMB: 64,
+      allowedGlobals: [],
+      networkRules: [],
+    },
+    ...(parsed.manifest ?? {}),
+  };
+
+  // Infer requiredBindings from OAuth definitions when the LLM didn't generate them
+  if (manifest.oauth && manifest.oauth.length > 0 && (!manifest.requiredBindings || manifest.requiredBindings.length === 0)) {
+    const inferred: SkillRequiredBinding[] = [];
+    const existingScopes = new Set((manifest.requiredBindings ?? []).map((b) => b.scope));
+
+    for (const oauth of manifest.oauth) {
+      const clientIdScope = oauth.clientIdBinding || `${oauth.providerId}_client_id`;
+      const clientSecretScope = `${oauth.providerId}_client_secret`;
+
+      if (!existingScopes.has(clientIdScope)) {
+        inferred.push({
+          name: `${oauth.displayName || oauth.providerId} Client ID`,
+          scope: clientIdScope,
+          description: `OAuth Client ID for ${oauth.displayName || oauth.providerId}`,
+          required: true,
+        });
+        existingScopes.add(clientIdScope);
+      }
+      if (!existingScopes.has(clientSecretScope)) {
+        inferred.push({
+          name: `${oauth.displayName || oauth.providerId} Client Secret`,
+          scope: clientSecretScope,
+          description: `OAuth Client Secret for ${oauth.displayName || oauth.providerId}`,
+          required: true,
+        });
+        existingScopes.add(clientSecretScope);
+      }
+    }
+
+    manifest.requiredBindings = [...(manifest.requiredBindings ?? []), ...inferred];
+  }
+
+  return manifest;
+}
+
+async function createAndActivateSkill(
+  deps: SkillGenerationDeps,
+  parsed: ParsedSkillOutput,
+): Promise<SkillGenerationResult> {
+  validateGeneratedModule(parsed.moduleSource);
+
+  const manifest = buildManifestFromParsed(parsed);
+
+  const draft = await createDraft(
+    { packageRepo: deps.packageRepo, idGen: deps.idGen, tsGen: deps.tsGen },
+    {
+      name: parsed.name,
+      description: parsed.description,
+      moduleSource: parsed.moduleSource,
+      manifest,
+      authorship: { origin: 'agent' },
+      author: 'agent',
+    },
+  );
+
+  const pkg = await activateSkill(
+    {
+      packageRepo: deps.packageRepo,
+      skillRegistry: deps.skillRegistry,
+      toolRegistry: deps.toolRegistry,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+    },
+    draft.id,
+  );
+
+  return { status: 'success', skillId: pkg.id, skillName: pkg.name };
+}
+
+export async function generateSkill(
+  deps: SkillGenerationDeps,
+  description: string,
+  constraints: string[],
+): Promise<SkillGenerationResult> {
+  const toolSummaries = deps.toolRegistry.summaries().map((s) => ({
+    name: s.name,
+    description: s.description,
+  }));
+  const skillSummaries = deps.skillRegistry.summaries().map((s) => ({
+    name: s.name,
+    description: s.description,
+  }));
+
+  const systemPrompt = buildGenerationSystemPrompt(toolSummaries, skillSummaries);
+  const constraintText = constraints.length > 0
+    ? `\nConstraints:\n${constraints.map((c) => `- ${c}`).join('\n')}`
+    : '';
+  const userMessage = `Generate a skill for:\nDescription: ${description}${constraintText}`;
+
+  const messages: NormalizedMessage[] = [{ role: 'user', content: userMessage }];
+
+  // First attempt
+  const firstResponse = await deps.llmProvider.generateResponse(systemPrompt, messages, []);
+  if (!firstResponse.textContent) {
+    throw new Error('LLM returned empty response when generating skill');
+  }
+
+  let parsed: ParsedSkillOutput;
+  let validationErrors: string[];
+  let oauthEnrich: OAuthEnrichResult = { hasUnresolved: false, missingOAuthFields: {}, questions: [] };
+
+  try {
+    parsed = parseModuleFromLlm(firstResponse.textContent);
+    // Enrich OAuth entries from provider registry before validation
+    oauthEnrich = enrichParsedOAuth(parsed);
+    validationErrors = validateParsedOutput(parsed);
+  } catch (parseError) {
+    validationErrors = [(parseError as Error).message];
+    parsed = undefined as unknown as ParsedSkillOutput;
+  }
+
+  // Smart retry: only retry for non-OAuth errors; OAuth gaps become user clarification
+  if (validationErrors.length > 0) {
+    const { otherErrors } = classifyValidationErrors(validationErrors);
+
+    // If there are non-OAuth errors, retry the LLM for those
+    if (otherErrors.length > 0) {
+      const retryMessages: NormalizedMessage[] = [
+        { role: 'user', content: userMessage },
+        { role: 'assistant', content: firstResponse.textContent },
+        {
+          role: 'user',
+          content: `Your previous response had the following errors:\n${validationErrors.map((e) => `- ${e}`).join('\n')}\n\nPlease fix these issues and respond again using the exact delimited format (---SKILL_META---, ---SKILL_MODULE---, ---END_SKILL---) specified in the system prompt.`,
+        },
+      ];
+
+      const retryResponse = await deps.llmProvider.generateResponse(systemPrompt, retryMessages, []);
+      if (!retryResponse.textContent) {
+        throw new Error('LLM returned empty response on retry when generating skill');
+      }
+
+      parsed = parseModuleFromLlm(retryResponse.textContent);
+
+      // Enrich OAuth after retry too
+      oauthEnrich = enrichParsedOAuth(parsed);
+
+      const retryErrors = validateParsedOutput(parsed);
+      if (retryErrors.length > 0) {
+        const { otherErrors: retryOtherErrors } = classifyValidationErrors(retryErrors);
+
+        if (retryOtherErrors.length === 0 && oauthEnrich.hasUnresolved) {
+          // Only OAuth errors remain after retry — convert to user input request
+          return {
+            status: 'needs_user_input',
+            missingOAuthFields: oauthEnrich.missingOAuthFields,
+            questions: oauthEnrich.questions,
+            partialContext: parsed,
+          };
+        }
+
+        throw new Error(`Skill generation failed after retry. Errors: ${retryErrors.join('; ')}`);
+      }
+    } else if (oauthEnrich.hasUnresolved) {
+      // Only OAuth errors — convert to user input request without retrying
+      return {
+        status: 'needs_user_input',
+        missingOAuthFields: oauthEnrich.missingOAuthFields,
+        questions: oauthEnrich.questions,
+        partialContext: parsed,
+      };
+    } else {
+      // Validation errors that aren't classified as OAuth — this shouldn't normally happen
+      // but handle gracefully by throwing
+      throw new Error(`Skill generation failed. Errors: ${validationErrors.join('; ')}`);
+    }
+  } else if (oauthEnrich.hasUnresolved) {
+    // Validation passed but OAuth enrichment has unresolved fields (e.g., validation
+    // doesn't check all fields that enrichment tracks). Return needs_user_input.
+    return {
+      status: 'needs_user_input',
+      missingOAuthFields: oauthEnrich.missingOAuthFields,
+      questions: oauthEnrich.questions,
+      partialContext: parsed,
+    };
+  }
+
+  return createAndActivateSkill(deps, parsed);
+}
+
+export async function generateSkillWithContext(
+  deps: SkillGenerationDeps,
+  partialContext: ParsedSkillOutput,
+  userProvidedOAuth: Record<string, Partial<SkillOAuthDefinition>>,
+): Promise<SkillGenerationResult> {
+  // Merge user-provided OAuth data into partial context
+  if (partialContext.manifest && Array.isArray(partialContext.manifest.oauth)) {
+    for (let i = 0; i < partialContext.manifest.oauth.length; i++) {
+      const entry = partialContext.manifest.oauth[i] as Partial<SkillOAuthDefinition>;
+      const providerId = entry.providerId;
+      const userData = providerId ? userProvidedOAuth[providerId] : undefined;
+
+      if (userData) {
+        // Merge: user data fills in missing fields
+        const merged = { ...entry };
+        for (const [key, value] of Object.entries(userData)) {
+          if (value !== undefined && value !== null && value !== '') {
+            (merged as Record<string, unknown>)[key] = value;
+          }
+        }
+        partialContext.manifest.oauth[i] = merged as SkillOAuthDefinition;
+      }
+    }
+  }
+
+  // Re-enrich after merge (in case user provided partial data that hints at a known provider)
+  const enrichResult = enrichParsedOAuth(partialContext);
+  if (enrichResult.hasUnresolved) {
+    return {
+      status: 'needs_user_input',
+      missingOAuthFields: enrichResult.missingOAuthFields,
+      questions: enrichResult.questions,
+      partialContext,
+    };
+  }
+
+  const validationErrors = validateParsedOutput(partialContext);
+  if (validationErrors.length > 0) {
+    return { status: 'error', error: `Validation failed: ${validationErrors.join('; ')}` };
+  }
+
+  return createAndActivateSkill(deps, partialContext);
+}

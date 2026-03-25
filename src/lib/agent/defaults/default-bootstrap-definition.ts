@@ -11,6 +11,7 @@ import type {
   IsoDateString,
   UUIDv7,
 } from '@/types';
+import { CORE_TEMPLATE_VERSION } from './core-template-version';
 
 export function createDefaultBootstrapDocuments(
   idGen: () => UUIDv7,
@@ -92,7 +93,7 @@ export function createDefaultBootstrapDocuments(
     id: id(),
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4',
+    model: 'gpt-4o',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -101,6 +102,16 @@ export function createDefaultBootstrapDocuments(
       maxTokenBudget: 100000,
       preserveRecentTurns: 5,
     },
+    defaultModelPerProvider: {
+      openai: 'gpt-4o',
+      gemini: 'gemini-1.5-pro',
+      claude: 'claude-sonnet-4-20250514',
+    },
+    preferredLanguage: 'en',
+    memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
+    uiPreferences: { theme: 'system', compactMode: false },
+    syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
+    marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
     version: 1,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -109,8 +120,7 @@ export function createDefaultBootstrapDocuments(
   const bootDefinition: BootDefinition = {
     id: id(),
     documentType: 'boot_definition',
-    systemPromptPreamble:
-      'You are Loop, a persistent AI assistant. You have long-term memory and maintain continuity across conversations.',
+    systemPromptPreamble: '',
     mandatoryContextInjection: [],
     startupBehaviors: ['load_user_context', 'check_pending_tasks'],
     version: 1,
@@ -126,6 +136,7 @@ export function createDefaultBootstrapDocuments(
     defaultSkillInstallation: ['web_search', 'code_execution'],
     completed: false,
     completedAt: null,
+    coreTemplateVersion: CORE_TEMPLATE_VERSION,
     version: 1,
     createdAt: timestamp,
     updatedAt: timestamp,

@@ -30,6 +30,7 @@ export type {
   SystemNoteSeverity,
   SystemNoteBlock,
   VoiceTranscriptReferenceBlock,
+  SkillSetupReferenceBlock,
   ConversationMessageContentBlock,
   ContentBlockType,
   ToolCall,
@@ -46,36 +47,11 @@ export type {
   RunStatus,
   AgentRun,
   AgentRunStep,
+  CheckpointPhase,
+  RunCheckpoint,
+  RecoverabilityClassification,
   PlannerContextSlot,
   PlannerContext,
-  RespondDecision,
-  ToolDecision,
-  SkillDecision,
-  SelfModifyDocumentDecision,
-  MemoryWriteDecision,
-  ConversationCompactionDecision,
-  MarketplaceSearchDecision,
-  SkillInstallDecision,
-  SkillGenerateLocalDecision,
-  SkillUpdateLocalDecision,
-  RequestApprovalDecision,
-  FinalizeRunDecision,
-  AgentDecision,
-  AgentDecisionType,
-  RespondResult,
-  ToolExecutionResultEntry,
-  SkillExecutionResultEntry,
-  SelfModifyDocumentResult,
-  MemoryWriteResult,
-  ConversationCompactionResultEntry,
-  MarketplaceSearchResultEntry,
-  SkillInstallResult,
-  SkillGenerateLocalResult,
-  SkillUpdateLocalResult,
-  RequestApprovalResult,
-  FinalizeRunResult,
-  ExecutionResult,
-  ExecutionResultType,
 } from './runtime';
 
 // Events
@@ -102,8 +78,25 @@ export type {
   SkillInstallCompletedPayload,
   SkillGenerateStartedPayload,
   SkillGenerateCompletedPayload,
+  SkillSandboxStartedPayload,
+  SkillSandboxFailedPayload,
+  SkillLlmCalledPayload,
+  SkillOAuthInitiatedPayload,
+  SkillOAuthRefreshedPayload,
+  SkillOAuthRefreshFailedPayload,
+  SkillToolRegisteredPayload,
+  SkillSetupRequiredPayload,
+  SkillSetupOAuthProvider,
+  RunPausedPayload,
+  RunResumedPayload,
+  RunInterruptedPayload,
+  RunCancelledPayload,
+  RunCheckpointPayload,
+  ApprovalCreatedPayload,
   ApprovalRequestedPayload,
   ApprovalResolvedPayload,
+  DocumentChangedPayload,
+  DocumentRolledbackPayload,
   AssistantMessageStartedPayload,
   AssistantMessageDeltaPayload,
   AssistantMessageCompletedPayload,
@@ -134,8 +127,23 @@ export type {
   SkillInstallCompletedEvent,
   SkillGenerateStartedEvent,
   SkillGenerateCompletedEvent,
+  SkillSandboxStartedEvent,
+  SkillSandboxFailedEvent,
+  SkillLlmCalledEvent,
+  SkillOAuthInitiatedEvent,
+  SkillOAuthRefreshedEvent,
+  SkillOAuthRefreshFailedEvent,
+  SkillToolRegisteredEvent,
+  RunPausedEvent,
+  RunResumedEvent,
+  RunInterruptedEvent,
+  RunCancelledEvent,
+  RunCheckpointEvent,
+  ApprovalCreatedEvent,
   ApprovalRequestedEvent,
   ApprovalResolvedEvent,
+  DocumentChangedEvent,
+  DocumentRolledbackEvent,
   AssistantMessageStartedEvent,
   AssistantMessageDeltaEvent,
   AssistantMessageCompletedEvent,
@@ -156,25 +164,58 @@ export type {
   ToolExecutionResult,
 } from './tool';
 
+// Skill manifest
+export type {
+  BrowserPermissionKind,
+  SkillPermissionKind,
+  SkillPermission,
+  HttpMethod,
+  SkillNetworkRule,
+  OAuthGrantType,
+  SkillOAuthDefinition,
+  LlmUsageKind,
+  SkillLlmUsageDeclaration,
+  WasmSourceKind,
+  SkillWasmDefinition,
+  SkillViewKind,
+  SkillViewDeclaration,
+  SandboxIsolation,
+  SkillSandboxRequirements,
+  SkillLifecycleHook,
+  SkillToolDeclaration,
+  SkillRequiredBinding,
+  SkillManifest,
+} from './skill-manifest';
+
+// Skill module
+export type {
+  SkillLlmRequest,
+  SkillLlmResponse,
+  SkillHostLlm,
+  SkillHostVault,
+  SkillHostNetwork,
+  SkillHostStorage,
+  SkillHostEvents,
+  SkillHostTools,
+  SkillOAuthTokenResult,
+  OAuthAuthStatus,
+  SkillHostOAuth,
+  SkillWasmInstance,
+  SkillHostWasm,
+  SkillHostLog,
+  SkillHostCapabilities,
+  SkillModuleExports,
+  SkillModuleExecutionResult,
+} from './skill-module';
+
 // Skills
 export type {
   SkillSourceType,
   SkillLifecycleState,
-  RequiredBinding,
-  SkillPermission,
-  SkillManifest,
   TrustMetadata,
-  ToolCallStep,
-  LlmCallStep,
-  ConditionStep,
-  LoopStep,
-  InvokeSkillStep,
-  ReturnStep,
-  SkillStep,
-  SkillStepType,
   SkillAuthorshipMeta,
+  ForkOriginMetadata,
   SkillPackage,
-  SkillDraft,
   SkillExecutionDefinition,
   SkillValidationResult,
   SkillValidationIssue,
@@ -183,9 +224,9 @@ export type {
   SkillDistributionMeta,
   SkillExportPackage,
   SkillExecutionContext,
-  SkillStepResult,
   SkillExecutionResult,
 } from './skill';
+export { assertFullManifest } from './skill';
 
 // Memory
 export type {
@@ -203,8 +244,8 @@ export type {
 export type {
   CompatibilityStatus,
   SecurityStatus,
-  MarketplaceSkillRef,
-  MarketplacePublisher,
+  MarketplaceSearchSourceStatusKind,
+  MarketplaceSearchSourceStatus,
   MarketplaceSearchResult,
   MarketplaceCompatibilityReport,
   MarketplaceTrustReport,
@@ -212,7 +253,24 @@ export type {
   MarketplaceInstallApproval,
   InstalledSkillRecord,
   SkillUpdateRecord,
+  MarketplacePublicationPayload,
 } from './marketplace';
+
+// Marketplace Repository
+export type {
+  RepositorySourceKind,
+  RepositoryTrustMode,
+  MarketplaceRepositorySource,
+  OfficialMarketplaceRepositorySource,
+  CustomMarketplaceRepositorySource,
+  MarketplaceRepositoryRegistry,
+  MarketplaceRepositorySkillRef,
+  MarketplaceRepositoryIndex,
+  RepositoryTrustReport,
+  RepositorySkillEntry,
+  RepositorySkillArtifacts,
+  RepositoryMetadata,
+} from './marketplace-repository';
 
 // Voice
 export type {
@@ -225,6 +283,7 @@ export type {
 // Scheduler
 export type {
   ScheduleType,
+  MissedRunPolicy,
   ScheduleDefinition,
   ScheduledTask,
   ScheduledRunStatus,
@@ -238,20 +297,33 @@ export type {
   SyncDirection,
   SyncStatus,
   MergeStrategy,
+  SyncEntityType,
+  SecretSyncPolicy,
+  SyncChangeType,
   SyncOperation,
   DeviceRecord,
   StateSnapshot,
   EntityMergePolicy,
+  SyncChangeRecord,
+  SyncPreferences,
+  SyncPullRequest,
+  SyncPullResponse,
+  SyncPushRequest,
+  SyncPushResponse,
+  SyncRemoteRecord,
+  SyncConflict,
 } from './sync';
 
 // Providers
 export type {
+  NormalizedMessage,
+  ToolDefinition,
+  ToolCallRequest,
+  ToolCallResult,
+  LlmResponseChunk,
+  LlmResponse,
   LlmProviderCapabilities,
   LlmProvider,
-  LlmStructuredRequest,
-  LlmTextRequest,
-  LlmTextChunk,
-  LlmStructuredResponse,
   VoiceInputCapability,
   VoiceOutputCapability,
   RealtimeConfig,
@@ -267,14 +339,22 @@ export type {
   SecretRecord,
   CredentialBinding,
   BindingValidationResult,
+  OAuthTokenRecord,
 } from './vault';
 
 // Approvals
 export type {
   ApprovalResolver,
+  ApprovalStatus,
   ApprovalRequest,
   ApprovalDecisionRecord,
 } from './approvals';
+
+// Change Log
+export type { AgentChangeLog } from './change-log';
+
+// Document Patch
+export type { DocumentPatchRule, PatchValidationResult } from './document-patch';
 
 // Observability
 export type {

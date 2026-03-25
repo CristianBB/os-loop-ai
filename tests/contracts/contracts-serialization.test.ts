@@ -22,15 +22,12 @@ import type {
   ToolExecutionRequest,
   ToolExecutionResult,
   SkillPackage,
-  SkillDraft,
-  SkillExecutionDefinition,
   SkillValidationResult,
   MemoryEntry,
   MemorySourceRef,
   MemorySearchQuery,
   MemoryCandidateExtraction,
-  MarketplaceSkillRef,
-  MarketplacePublisher,
+  MarketplaceRepositorySkillRef,
   MarketplaceSearchResult,
   MarketplaceCompatibilityReport,
   MarketplaceTrustReport,
@@ -161,6 +158,12 @@ describe('Agent document serialization', () => {
       maxTokens: 4096,
       voiceSettings: null,
       compactionThresholds: { maxTurns: 40, maxTokenBudget: 8000, preserveRecentTurns: 10 },
+      defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
+      preferredLanguage: 'en',
+      memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
+      uiPreferences: { theme: 'system', compactMode: false },
+      syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
+      marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
       version: 1,
       createdAt: ts,
       updatedAt: ts,
@@ -191,6 +194,7 @@ describe('Agent document serialization', () => {
       defaultSkillInstallation: ['search'],
       completed: false,
       completedAt: null,
+      coreTemplateVersion: 1,
       version: 1,
       createdAt: ts,
       updatedAt: ts,
@@ -238,6 +242,64 @@ describe('Conversation contract serialization', () => {
     expect(result.contentBlocks).toHaveLength(3);
     expect(result.contentBlocks[0].type).toBe('text');
     expect(result.contentBlocks[1].type).toBe('tool_activity_reference');
+  });
+
+  it('ConversationMessage with skill_setup_reference block round-trips', () => {
+    const msg: ConversationMessage = {
+      id,
+      sessionId: id2,
+      role: 'assistant',
+      contentBlocks: [
+        { type: 'text', text: 'Skill created!' },
+        {
+          type: 'skill_setup_reference',
+          skillId: 'skill-1',
+          skillName: 'Gmail Manager',
+          requiredBindings: [
+            { name: 'Google Client ID', scope: 'google_client_id', description: 'OAuth client ID for Google', required: true },
+            { name: 'Google Client Secret', scope: 'google_client_secret', description: 'OAuth client secret for Google', required: true },
+          ],
+        },
+      ],
+      status: 'completed',
+      toolCalls: null,
+      toolResults: null,
+      createdAt: ts,
+      updatedAt: ts,
+      linkedRunId: null,
+    };
+    const result = roundTrip(msg);
+    expect(result.contentBlocks).toHaveLength(2);
+    const setupBlock = result.contentBlocks[1];
+    expect(setupBlock.type).toBe('skill_setup_reference');
+    if (setupBlock.type === 'skill_setup_reference') {
+      expect(setupBlock.skillId).toBe('skill-1');
+      expect(setupBlock.skillName).toBe('Gmail Manager');
+      expect(setupBlock.requiredBindings).toHaveLength(2);
+      expect(setupBlock.requiredBindings[0].scope).toBe('google_client_id');
+    }
+  });
+
+  it('ConversationMessage with interrupted status round-trips', () => {
+    const msg: ConversationMessage = {
+      id,
+      sessionId: id2,
+      role: 'assistant',
+      contentBlocks: [
+        { type: 'text', text: 'Partial response...' },
+        { type: 'system_note', note: 'This response was interrupted by a page reload.', severity: 'warning' },
+      ],
+      status: 'interrupted',
+      toolCalls: null,
+      toolResults: null,
+      createdAt: ts,
+      updatedAt: ts,
+      linkedRunId: null,
+    };
+    const result = roundTrip(msg);
+    expect(result.status).toBe('interrupted');
+    expect(result.contentBlocks).toHaveLength(2);
+    expect(result.contentBlocks[1].type).toBe('system_note');
   });
 
   it('ConversationCheckpointSummary round-trips', () => {
@@ -292,7 +354,7 @@ describe('Runtime contract serialization', () => {
       status: 'running',
       startedAt: ts,
       completedAt: null,
-      decisionsExecuted: 0,
+      toolCallsExecuted: 0,
       error: null,
     };
     expect(roundTrip(run).trigger).toBe('user_message');
@@ -303,14 +365,13 @@ describe('Runtime contract serialization', () => {
       systemPreamble: 'You are Loop.',
       policies: 'Be helpful.',
       userModel: 'User is a developer.',
-      toolSummaries: [{ id: 'search', name: 'Search', description: 'Web search' }],
-      skillSummaries: [],
+      currentDocuments: '',
       checkpointSummaries: [],
       retrievedMemories: [{ content: 'User likes TS', category: 'user', score: 0.9 }],
       recentRawTurns: [],
       activeObjective: 'Help with testing',
     };
-    expect(roundTrip(ctx).toolSummaries[0].name).toBe('Search');
+    expect(roundTrip(ctx).systemPreamble).toBe('You are Loop.');
   });
 });
 
@@ -354,18 +415,27 @@ describe('Skill contract serialization', () => {
       version: '1.0.0',
       sourceType: 'local',
       lifecycleState: 'installed',
-      marketplaceId: null,
+      sourceRepositoryUrl: null,
       author: 'user',
       authorship: { origin: 'user' },
       manifest: {
+        schemaVersion: '2.0',
         capabilities: ['summarize'],
         requiredBindings: [],
         permissions: [],
         inputSchema: {},
         outputSchema: {},
         compatibilityRequirements: [],
+        oauth: [],
+        llmUsage: [],
+        wasm: [],
+        views: [],
+        tools: [],
+        lifecycleHooks: [],
+        sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
       },
-      steps: [{ type: 'llm_call', prompt: 'Summarize: {{input}}', model: null, temperature: null }],
+      moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+      compiledModule: null,
       config: null,
       configSchema: null,
       runtimeDependencies: [],
@@ -373,37 +443,46 @@ describe('Skill contract serialization', () => {
       docs: null,
       trustMetadata: null,
       installedAt: ts,
+      forkedFrom: null,
       createdAt: ts,
       updatedAt: ts,
     };
-    expect(roundTrip(pkg).steps[0].type).toBe('llm_call');
+    expect(roundTrip(pkg).moduleSource).toContain('execute');
   });
 
-  it('SkillDraft round-trips', () => {
-    const draft: SkillDraft = {
+  it('SkillPackage draft round-trips', () => {
+    const draft: SkillPackage = {
       id,
       name: 'new-skill',
       description: 'A draft skill',
       version: '0.1.0',
       sourceType: 'local',
+      lifecycleState: 'draft',
+      sourceRepositoryUrl: null,
       author: 'user',
       authorship: { origin: 'user' },
-      steps: [{ type: 'return', value: 'done' }],
+      moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       manifest: { capabilities: ['test'] },
+      compiledModule: null,
+      config: null,
       configSchema: null,
       runtimeDependencies: [],
       requiredTools: [],
       docs: null,
+      trustMetadata: null,
+      installedAt: null,
+      forkedFrom: null,
       createdAt: ts,
       updatedAt: ts,
     };
-    expect(roundTrip(draft).steps[0].type).toBe('return');
+    expect(roundTrip(draft).moduleSource).toContain('execute');
   });
 
   it('SkillValidationResult round-trips', () => {
     const result: SkillValidationResult = {
       skillId: id,
       valid: false,
+      issues: [],
       errors: ['Missing input schema'],
       warnings: ['No permissions declared'],
     };
@@ -481,26 +560,63 @@ describe('Marketplace contract serialization', () => {
   it('MarketplaceSearchResult round-trips', () => {
     const result: MarketplaceSearchResult = {
       query: 'search tool',
-      results: [{ marketplaceId: 'mp-1', name: 'Web Search', description: 'Search', version: '1.0.0', author: 'dev' }],
+      results: [{
+        sourceRepositoryId: 'repo-official',
+        sourceRepositoryLabel: 'Official',
+        sourceRepositoryUrl: 'https://github.com/example/skills',
+        skillSlug: 'web-search',
+        folderPath: 'skills/web-search',
+        version: '1.0.0',
+        title: 'Web Search',
+        shortDescription: 'Search the web',
+        tags: ['search'],
+        publisher: { name: 'dev' },
+        trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 100, lastCommitAt: null },
+        compatibility: { status: 'compatible', warnings: [] },
+        manifestResolved: true,
+        moduleSourceResolved: false,
+      }],
       totalCount: 1,
       page: 1,
       pageSize: 20,
+      sourcesSummary: [
+        { sourceId: 'repo-official', sourceLabel: 'Official', status: 'success', resultCount: 1 },
+      ],
     };
-    expect(roundTrip(result).results[0].name).toBe('Web Search');
+    expect(roundTrip(result).results[0].title).toBe('Web Search');
+    expect(roundTrip(result).sourcesSummary[0].status).toBe('success');
   });
 
   it('MarketplaceInstallPlan round-trips', () => {
+    const skillRef: MarketplaceRepositorySkillRef = {
+      sourceRepositoryId: 'repo-official',
+      sourceRepositoryLabel: 'Official',
+      sourceRepositoryUrl: 'https://github.com/example/skills',
+      skillSlug: 'web-search',
+      folderPath: 'skills/web-search',
+      version: '1.0.0',
+      title: 'Search',
+      shortDescription: 'Search the web',
+      tags: ['search'],
+      publisher: { name: 'dev' },
+      trust: { isOfficial: true, securityStatus: 'audited', repositoryStars: 500, lastCommitAt: null },
+      compatibility: { status: 'compatible', warnings: [] },
+      manifestResolved: true,
+      moduleSourceResolved: false,
+    };
+
     const plan: MarketplaceInstallPlan = {
-      skillRef: { marketplaceId: 'mp-1', name: 'Search', description: 'Search', version: '1.0.0', author: 'dev' },
-      compatibilityReport: { skillId: 'mp-1', status: 'compatible', warnings: [], blockers: [] },
+      sourceRepositoryId: 'repo-official',
+      skillRef,
+      compatibilityReport: { skillId: 'web-search', status: 'compatible', warnings: [], blockers: [] },
       trustReport: {
-        skillId: 'mp-1',
+        skillId: 'web-search',
         verified: true,
-        installCount: 1,
-        rating: 4.4,
-        ratingCount: 1,
         lastAuditedAt: ts,
         securityStatus: 'audited',
+        repositoryStars: 500,
+        lastCommitAt: null,
+        isOfficial: true,
       },
       requiredBindings: ['api_key'],
       requiredPermissions: ['network:https://api.example.com/*'],
@@ -515,7 +631,7 @@ describe('Marketplace contract serialization', () => {
 
 describe('Voice contract serialization', () => {
   it('VoiceSession round-trips', () => {
-    const session: VoiceSession = { id, status: 'idle', startedAt: ts, endedAt: null, config: {} };
+    const session: VoiceSession = { id, conversationSessionId: id, status: 'idle', startedAt: ts, endedAt: null, error: null, config: {} };
     expect(roundTrip(session).status).toBe('idle');
   });
 
@@ -537,6 +653,8 @@ describe('Scheduler contract serialization', () => {
       enabled: true,
       lastRunId: null,
       nextRunAt: ts,
+      missedRunPolicy: 'skip',
+      retryPolicy: null,
       createdAt: ts,
       updatedAt: ts,
     };
@@ -601,7 +719,7 @@ describe('Vault contract serialization', () => {
 
 describe('Approval contract serialization', () => {
   it('ApprovalRequest round-trips', () => {
-    const req: ApprovalRequest = { id, runId: id2, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], requestedAt: ts };
+    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'pending', gatedAction: null, requestedAt: ts };
     expect(roundTrip(req).options).toEqual(['approve', 'deny']);
   });
 

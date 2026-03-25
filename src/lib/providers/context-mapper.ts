@@ -1,11 +1,6 @@
-import type { PlannerContext, ConversationMessage } from '@/types';
+import type { PlannerContext, ConversationMessage, NormalizedMessage } from '@/types';
 
-export interface NormalizedMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool_result';
-  content: string;
-  toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }>;
-  toolResults?: Array<{ callId: string; content: string }>;
-}
+export type { NormalizedMessage } from '@/types';
 
 export function plannerContextToMessages(
   context: PlannerContext,
@@ -33,26 +28,16 @@ function buildSystemContent(context: PlannerContext): string {
     sections.push(`## Policies\n${context.policies}`);
   }
 
+  if (context.currentDocuments) {
+    sections.push(context.currentDocuments);
+  }
+
   if (context.userModel) {
     sections.push(`## User Model\n${context.userModel}`);
   }
 
   if (context.activeObjective) {
     sections.push(`## Active Objective\n${context.activeObjective}`);
-  }
-
-  if (context.toolSummaries.length > 0) {
-    const toolLines = context.toolSummaries
-      .map((t) => `- ${t.name}: ${t.description}`)
-      .join('\n');
-    sections.push(`## Available Tools\n${toolLines}`);
-  }
-
-  if (context.skillSummaries.length > 0) {
-    const skillLines = context.skillSummaries
-      .map((s) => `- ${s.name}: ${s.description}`)
-      .join('\n');
-    sections.push(`## Available Skills\n${skillLines}`);
   }
 
   if (context.checkpointSummaries.length > 0) {
@@ -104,115 +89,3 @@ function mapTurn(turn: ConversationMessage): NormalizedMessage {
 
   return msg;
 }
-
-export const DECISION_ARRAY_SCHEMA: Record<string, unknown> = {
-  type: 'array',
-  items: {
-    anyOf: [
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'respond' },
-          content: { type: 'string' },
-        },
-        required: ['type', 'content'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'tool' },
-          toolId: { type: 'string' },
-          args: { type: 'object' },
-        },
-        required: ['type', 'toolId', 'args'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'skill' },
-          skillId: { type: 'string' },
-          args: { type: 'object' },
-        },
-        required: ['type', 'skillId', 'args'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'self_modify_document' },
-          documentType: { type: 'string' },
-          patch: { type: 'object' },
-        },
-        required: ['type', 'documentType', 'patch'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'memory_write' },
-          category: { type: 'string' },
-          content: { type: 'string' },
-          metadata: { type: 'object' },
-        },
-        required: ['type', 'category', 'content', 'metadata'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'conversation_compact' },
-        },
-        required: ['type'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'marketplace_search' },
-          query: { type: 'string' },
-          filters: {},
-        },
-        required: ['type', 'query'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'skill_install' },
-          marketplaceSkillId: { type: 'string' },
-        },
-        required: ['type', 'marketplaceSkillId'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'skill_generate_local' },
-          description: { type: 'string' },
-          constraints: { type: 'array', items: { type: 'string' } },
-        },
-        required: ['type', 'description', 'constraints'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'skill_update_local' },
-          skillId: { type: 'string' },
-          changes: { type: 'object' },
-        },
-        required: ['type', 'skillId', 'changes'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'request_approval' },
-          action: { type: 'string' },
-          reason: { type: 'string' },
-          options: { type: 'array', items: { type: 'string' } },
-        },
-        required: ['type', 'action', 'reason', 'options'],
-      },
-      {
-        type: 'object',
-        properties: {
-          type: { const: 'finalize_run' },
-        },
-        required: ['type'],
-      },
-    ],
-  },
-};

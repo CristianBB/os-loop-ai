@@ -1,15 +1,14 @@
 import type {
-  SkillDraft,
-  SkillStep,
+  SkillPackage,
   SkillManifest,
   SkillAuthorshipMeta,
   UUIDv7,
   IsoDateString,
 } from '@/types';
-import type { SkillDraftRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 
 export interface SkillAuthoringDeps {
-  draftRepo: SkillDraftRepository;
+  packageRepo: SkillPackageRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -17,7 +16,7 @@ export interface SkillAuthoringDeps {
 export interface CreateDraftInput {
   name: string;
   description: string;
-  steps: SkillStep[];
+  moduleSource: string;
   manifest?: Partial<SkillManifest>;
   authorship: SkillAuthorshipMeta;
   author: string;
@@ -26,7 +25,7 @@ export interface CreateDraftInput {
 export interface UpdateDraftInput {
   name?: string;
   description?: string;
-  steps?: SkillStep[];
+  moduleSource?: string;
   manifest?: Partial<SkillManifest>;
   configSchema?: Record<string, unknown> | null;
   runtimeDependencies?: string[];
@@ -39,27 +38,34 @@ const VALID_SEMVER = /^\d+\.\d+\.\d+$/;
 export async function createDraft(
   deps: SkillAuthoringDeps,
   input: CreateDraftInput,
-): Promise<SkillDraft> {
+): Promise<SkillPackage> {
   const now = deps.tsGen();
-  const draft: SkillDraft = {
+  const draft: SkillPackage = {
     id: deps.idGen(),
     name: input.name,
     description: input.description,
     version: '0.1.0',
     sourceType: input.authorship.origin === 'agent' ? 'generated' : 'local',
+    lifecycleState: 'draft',
+    sourceRepositoryUrl: null,
     author: input.author,
     authorship: input.authorship,
-    steps: input.steps,
+    moduleSource: input.moduleSource,
     manifest: input.manifest ?? {},
+    compiledModule: null,
+    config: null,
     configSchema: null,
     runtimeDependencies: [],
     requiredTools: [],
     docs: null,
+    trustMetadata: null,
+    installedAt: null,
+    forkedFrom: null,
     createdAt: now,
     updatedAt: now,
   };
 
-  await deps.draftRepo.put(draft);
+  await deps.packageRepo.put(draft);
   return draft;
 }
 
@@ -67,17 +73,17 @@ export async function updateDraft(
   deps: SkillAuthoringDeps,
   draftId: UUIDv7,
   changes: UpdateDraftInput,
-): Promise<SkillDraft> {
-  const existing = await deps.draftRepo.get(draftId);
+): Promise<SkillPackage> {
+  const existing = await deps.packageRepo.get(draftId);
   if (!existing) {
     throw new Error(`Draft not found: ${draftId}`);
   }
 
-  const updated: SkillDraft = {
+  const updated: SkillPackage = {
     ...existing,
     ...(changes.name !== undefined && { name: changes.name }),
     ...(changes.description !== undefined && { description: changes.description }),
-    ...(changes.steps !== undefined && { steps: changes.steps }),
+    ...(changes.moduleSource !== undefined && { moduleSource: changes.moduleSource }),
     ...(changes.manifest !== undefined && { manifest: changes.manifest }),
     ...(changes.configSchema !== undefined && { configSchema: changes.configSchema }),
     ...(changes.runtimeDependencies !== undefined && { runtimeDependencies: changes.runtimeDependencies }),
@@ -86,7 +92,7 @@ export async function updateDraft(
     updatedAt: deps.tsGen(),
   };
 
-  await deps.draftRepo.put(updated);
+  await deps.packageRepo.put(updated);
   return updated;
 }
 
@@ -94,23 +100,23 @@ export async function versionDraft(
   deps: SkillAuthoringDeps,
   draftId: UUIDv7,
   newVersion: string,
-): Promise<SkillDraft> {
+): Promise<SkillPackage> {
   if (!VALID_SEMVER.test(newVersion)) {
     throw new Error(`Invalid semver version: ${newVersion}`);
   }
 
-  const existing = await deps.draftRepo.get(draftId);
+  const existing = await deps.packageRepo.get(draftId);
   if (!existing) {
     throw new Error(`Draft not found: ${draftId}`);
   }
 
-  const updated: SkillDraft = {
+  const updated: SkillPackage = {
     ...existing,
     version: newVersion,
     updatedAt: deps.tsGen(),
   };
 
-  await deps.draftRepo.put(updated);
+  await deps.packageRepo.put(updated);
   return updated;
 }
 
@@ -118,19 +124,19 @@ export async function markAuthorship(
   deps: SkillAuthoringDeps,
   draftId: UUIDv7,
   authorship: SkillAuthorshipMeta,
-): Promise<SkillDraft> {
-  const existing = await deps.draftRepo.get(draftId);
+): Promise<SkillPackage> {
+  const existing = await deps.packageRepo.get(draftId);
   if (!existing) {
     throw new Error(`Draft not found: ${draftId}`);
   }
 
-  const updated: SkillDraft = {
+  const updated: SkillPackage = {
     ...existing,
     authorship,
     updatedAt: deps.tsGen(),
   };
 
-  await deps.draftRepo.put(updated);
+  await deps.packageRepo.put(updated);
   return updated;
 }
 
@@ -138,5 +144,5 @@ export async function deleteDraft(
   deps: SkillAuthoringDeps,
   draftId: UUIDv7,
 ): Promise<void> {
-  await deps.draftRepo.delete(draftId);
+  await deps.packageRepo.delete(draftId);
 }

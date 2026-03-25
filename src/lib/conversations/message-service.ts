@@ -139,3 +139,21 @@ export async function finalizeMessage(
   await repo.put(updated);
   return updated;
 }
+
+export async function appendContentBlock(
+  repo: ConversationMessageRepository,
+  messageId: UUIDv7,
+  block: ConversationMessageContentBlock,
+  tsGen: () => IsoDateString,
+): Promise<ConversationMessage> {
+  const msg = await repo.get(messageId);
+  if (!msg) throw new Error(`Message not found: ${messageId}`);
+
+  const updated: ConversationMessage = {
+    ...msg,
+    contentBlocks: [...msg.contentBlocks, block],
+    updatedAt: tsGen(),
+  };
+  await repo.put(updated);
+  return updated;
+}

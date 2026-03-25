@@ -43,7 +43,7 @@ interface RuntimeEvent {
 |---|---|---|
 | `run.created` | `{ sessionId: string, trigger: 'user_message' \| 'system' \| 'scheduler' \| 'approval_response' }` | Initialize run state. Show activity indicator. |
 | `run.status` | `{ status: string, message: string }` | Update run status display (e.g., "planning", "executing", "observing"). |
-| `run.completed` | `{ summary: string, decisionsExecuted: number, duration: number }` | Clear all active indicators. Show completion state. |
+| `run.completed` | `{ summary: string, toolCallsExecuted: number, duration: number }` | Clear all active indicators. Show completion state. |
 | `run.failed` | `{ error: string, recoverable: boolean, partialResults: boolean }` | Show error state. If `recoverable`, offer retry option. |
 
 ### Thinking

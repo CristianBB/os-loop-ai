@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { UUIDv7 } from '@/types';
-import type { MemoryWriteDecision } from '@/types/runtime';
 import {
   extractCandidate,
   extractCandidatesFromCheckpoint,
   shouldAcceptCandidate,
   type CandidateExtractionConfig,
   type AcceptancePolicy,
+  type MemoryWriteInput,
 } from '@/lib/memory/memory-candidate-service';
 
 const sessionId = '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7;
@@ -21,16 +21,15 @@ const config: CandidateExtractionConfig = {
   defaultImportance: 0.5,
 };
 
-const validDecision: MemoryWriteDecision = {
-  type: 'memory_write',
+const validInput: MemoryWriteInput = {
   category: 'semantic',
   content: 'User prefers TypeScript over JavaScript',
   metadata: { confidence: 0.95, importance: 0.8 },
 };
 
 describe('extractCandidate', () => {
-  it('returns a valid candidate from a well-formed decision', () => {
-    const result = extractCandidate(validDecision, sessionId, messageId, config);
+  it('returns a valid candidate from a well-formed input', () => {
+    const result = extractCandidate(validInput, sessionId, messageId, config);
     expect(result).not.toBeNull();
     expect(result!.category).toBe('semantic');
     expect(result!.content).toBe('User prefers TypeScript over JavaScript');
@@ -41,33 +40,33 @@ describe('extractCandidate', () => {
   });
 
   it('returns null when content is too short', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, content: 'short' };
+    const decision: MemoryWriteInput = { ...validInput, content: 'short' };
     expect(extractCandidate(decision, sessionId, messageId, config)).toBeNull();
   });
 
   it('returns null when content is too long', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, content: 'x'.repeat(2001) };
+    const decision: MemoryWriteInput = { ...validInput, content: 'x'.repeat(2001) };
     expect(extractCandidate(decision, sessionId, messageId, config)).toBeNull();
   });
 
   it('returns null when category is not in allowedCategories', () => {
     const restrictedConfig = { ...config, allowedCategories: ['episodic' as const] };
-    expect(extractCandidate(validDecision, sessionId, messageId, restrictedConfig)).toBeNull();
+    expect(extractCandidate(validInput, sessionId, messageId, restrictedConfig)).toBeNull();
   });
 
   it('uses default confidence when metadata lacks confidence', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, metadata: {} };
+    const decision: MemoryWriteInput = { ...validInput, metadata: {} };
     const result = extractCandidate(decision, sessionId, messageId, config);
     expect(result!.confidence).toBe(0.7);
   });
 
   it('uses metadata confidence when present', () => {
-    const result = extractCandidate(validDecision, sessionId, messageId, config);
+    const result = extractCandidate(validInput, sessionId, messageId, config);
     expect(result!.confidence).toBe(0.95);
   });
 
   it('uses default importance when metadata lacks importance', () => {
-    const decision: MemoryWriteDecision = { ...validDecision, metadata: { confidence: 0.9 } };
+    const decision: MemoryWriteInput = { ...validInput, metadata: { confidence: 0.9 } };
     const result = extractCandidate(decision, sessionId, messageId, config);
     expect(result!.importance).toBe(0.5);
   });

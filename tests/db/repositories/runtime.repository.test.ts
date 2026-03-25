@@ -29,7 +29,7 @@ describe('DexieAgentRunRepository', () => {
     status: 'running',
     startedAt: ts,
     completedAt: null,
-    decisionsExecuted: 0,
+    toolCallsExecuted: 0,
     error: null,
   };
 
@@ -73,8 +73,11 @@ describe('DexieAgentRunStepRepository', () => {
     id: makeId(1),
     runId: makeId(10),
     stepNumber: 1,
-    decision: { type: 'respond', content: 'Hello' },
-    result: { type: 'respond', messageId: makeId(20) },
+    toolCallId: 'call-001',
+    toolName: 'respond',
+    args: { content: 'Hello' },
+    result: JSON.stringify({ messageId: makeId(20) }),
+    isError: false,
     startedAt: ts,
     completedAt: ts2,
   };
@@ -83,7 +86,7 @@ describe('DexieAgentRunStepRepository', () => {
     await repo.put(step);
     const result = await repo.get(step.id);
     expect(result).toBeDefined();
-    expect(result!.decision.type).toBe('respond');
+    expect(result!.toolName).toBe('respond');
   });
 
   it('getByRunId returns steps for a run', async () => {

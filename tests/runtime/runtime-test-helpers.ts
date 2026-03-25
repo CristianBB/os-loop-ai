@@ -5,34 +5,12 @@ import type {
   AgentRunStep,
   RunStatus,
   RunTrigger,
-  AgentDecision,
-  ExecutionResult,
-  PlannerContext,
   ConversationMessage,
   ConversationCheckpointSummary,
   MemoryEntry,
   MemoryCategory,
   MemorySensitivity,
   RuntimeEventLogRecord,
-  RespondDecision,
-  ToolDecision,
-  SkillDecision,
-  MemoryWriteDecision,
-  ConversationCompactionDecision,
-  MarketplaceSearchDecision,
-  SkillGenerateLocalDecision,
-  SkillInstallDecision,
-  SkillUpdateLocalDecision,
-  SelfModifyDocumentDecision,
-  RequestApprovalDecision,
-  FinalizeRunDecision,
-  ToolExecutionResultEntry,
-  SkillExecutionResultEntry,
-  MarketplaceSearchResultEntry,
-  SkillInstallResult,
-  SkillGenerateLocalResult,
-  SkillUpdateLocalResult,
-  SelfModifyDocumentResult,
   PolicySet,
   AgentProfile,
   IdentityDefinition,
@@ -43,8 +21,19 @@ import type {
   BootstrapDefinition,
   LlmProvider,
   LlmProviderCapabilities,
-  LlmTextChunk,
+  LlmResponse,
+  LlmResponseChunk,
+  NormalizedMessage,
+  ToolDefinition,
+  ToolCallRequest,
   EmbeddingProvider,
+  ApprovalRequest,
+  ApprovalDecisionRecord,
+  ApprovalStatus,
+  AgentChangeLog,
+  AgentDocument,
+  AgentDocumentType,
+  ToolManifest,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
 import type {
@@ -54,7 +43,13 @@ import type {
   ConversationMessageRepository,
   CheckpointSummaryRepository,
   MemoryEntryRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
+  AgentChangeLogRepository,
+  AgentDocumentRepository,
 } from '@/lib/db/repositories/interfaces';
+import type { ToolRegistry, ToolRegistration } from '@/lib/tools/tool-registry';
+import type { ToolHandler } from '@/lib/tools/tool-handler';
 
 // Re-export from existing helpers
 export { makeId, ts, ts2 } from '../db/db-test-helpers';
@@ -155,6 +150,12 @@ export function makeAgentSettings(overrides: Partial<AgentSettings> = {}): Agent
     maxTokens: 4096,
     voiceSettings: null,
     compactionThresholds: { maxTurns: 40, maxTokenBudget: 100000, preserveRecentTurns: 10 },
+    defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
+    preferredLanguage: 'en',
+    memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
+    uiPreferences: { theme: 'system', compactMode: false },
+    syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
+    marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
     version: 1,
     createdAt: DEFAULT_TS,
     updatedAt: DEFAULT_TS,
@@ -187,6 +188,7 @@ export function makeBootstrapDefinition(
     defaultSkillInstallation: [],
     completed: true,
     completedAt: DEFAULT_TS,
+    coreTemplateVersion: 1,
     version: 1,
     createdAt: DEFAULT_TS,
     updatedAt: DEFAULT_TS,
@@ -210,74 +212,26 @@ export function makeAgentStateBundle(
   };
 }
 
-// ─── Decision Factories ───
+// ─── LlmResponse Factories ───
 
-export function makeRespondDecision(content = 'Hello!'): RespondDecision {
-  return { type: 'respond', content };
+export function makeTextResponse(text: string): LlmResponse {
+  return { textContent: text, toolCalls: [], stopReason: 'end_turn' };
 }
 
-export function makeToolDecision(
-  toolId = 'web_search',
-  args: Record<string, unknown> = { query: 'test' },
-): ToolDecision {
-  return { type: 'tool', toolId, args };
-}
-
-export function makeSkillDecision(
-  skillId = 'summarize',
-  args: Record<string, unknown> = { text: 'hello' },
-): SkillDecision {
-  return { type: 'skill', skillId, args };
-}
-
-export function makeMemoryWriteDecision(
-  category: MemoryCategory = 'episodic',
-  content = 'User prefers concise answers.',
-): MemoryWriteDecision {
-  return { type: 'memory_write', category, content, metadata: {} };
-}
-
-export function makeConversationCompactDecision(): ConversationCompactionDecision {
-  return { type: 'conversation_compact' };
-}
-
-export function makeMarketplaceSearchDecision(query = 'summarization'): MarketplaceSearchDecision {
-  return { type: 'marketplace_search', query, filters: null };
-}
-
-export function makeSkillInstallDecision(marketplaceSkillId = 'mp-skill-1'): SkillInstallDecision {
-  return { type: 'skill_install', marketplaceSkillId };
-}
-
-export function makeSkillGenerateLocalDecision(
-  description = 'Generate a summarization skill',
-): SkillGenerateLocalDecision {
-  return { type: 'skill_generate_local', description, constraints: [] };
-}
-
-export function makeSkillUpdateLocalDecision(
-  skillId = 'skill-1',
-): SkillUpdateLocalDecision {
-  return { type: 'skill_update_local', skillId, changes: { version: '1.1.0' } };
-}
-
-export function makeSelfModifyDocumentDecision(): SelfModifyDocumentDecision {
+export function makeToolCallRequest(
+  name: string,
+  args: Record<string, unknown> = {},
+  id?: string,
+): ToolCallRequest {
   return {
-    type: 'self_modify_document',
-    documentType: 'user_model',
-    patch: { preferences: { theme: 'dark' } },
+    id: id ?? `call_${name}_${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    args,
   };
 }
 
-export function makeRequestApprovalDecision(
-  action = 'modify user model',
-  reason = 'Requires user consent',
-): RequestApprovalDecision {
-  return { type: 'request_approval', action, reason, options: ['approve', 'deny'] };
-}
-
-export function makeFinalizeRunDecision(): FinalizeRunDecision {
-  return { type: 'finalize_run' };
+export function makeToolCallResponse(toolCalls: ToolCallRequest[]): LlmResponse {
+  return { textContent: null, toolCalls, stopReason: 'tool_use' };
 }
 
 // ─── Stub Repositories ───
@@ -418,6 +372,9 @@ export class StubConversationMessageRepository implements ConversationMessageRep
   async getCountBySessionId(sessionId: UUIDv7): Promise<number> {
     return (await this.getBySessionId(sessionId)).length;
   }
+  async getByStatus(status: import('@/types').MessageStatus): Promise<ConversationMessage[]> {
+    return [...this.store.values()].filter((m) => m.status === status);
+  }
 }
 
 export class StubCheckpointSummaryRepository implements CheckpointSummaryRepository {
@@ -499,38 +456,81 @@ export class StubMemoryEntryRepository implements MemoryEntryRepository {
   }
 }
 
+// ─── Runtime Capability Snapshot Factory ───
+
+import type { RuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
+
+export function makeRuntimeCapabilitySnapshot(
+  overrides: Partial<RuntimeCapabilitySnapshot> = {},
+): RuntimeCapabilitySnapshot {
+  return {
+    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-4o (128,000 context, streaming, function calling)' },
+    voice: { name: 'Voice', state: 'not_configured', detail: 'Voice features available with providers that support them.' },
+    memory: { name: 'Memory', state: 'active', detail: 'Persistent memory system ready, no entries yet' },
+    vault: { name: 'Vault', state: 'active', detail: 'Encrypted storage available, no secrets stored yet' },
+    scheduler: { name: 'Scheduler', state: 'active', detail: 'Background task scheduling available' },
+    marketplace: { name: 'Marketplace', state: 'active', detail: 'Skill discovery and installation available' },
+    sync: { name: 'Sync', state: 'not_configured', detail: 'Cross-device sync available but disabled. Enable in Settings.' },
+    tools: [{ name: 'local_datetime', description: 'Returns current date/time' }],
+    skills: [],
+    onboardingStage: 'onboarding_complete',
+    locale: 'en',
+    pendingApprovalCount: 0,
+    ...overrides,
+  };
+}
+
 // ─── Stub LLM Provider ───
 
 export class StubLlmProvider implements LlmProvider {
-  readonly id = 'stub';
-  readonly name = 'Stub Provider';
+  readonly id = 'stub-provider';
+  readonly name = 'Stub';
   readonly capabilities: LlmProviderCapabilities = {
     streaming: true,
     functionCalling: true,
     vision: false,
-    maxContextTokens: 128000,
+    maxContextTokens: 8192,
   };
 
+  private responses: LlmResponse[];
   private callIndex = 0;
-  private decisionBatches: AgentDecision[][];
-  public capturedContexts: PlannerContext[] = [];
+  capturedSystemPrompt: string | null = null;
+  capturedMessages: NormalizedMessage[][] = [];
+  capturedTools: ToolDefinition[][] = [];
 
-  constructor(decisionBatches: AgentDecision[][]) {
-    this.decisionBatches = decisionBatches;
+  constructor(responses: LlmResponse[]) {
+    this.responses = responses;
   }
 
-  async *generateStream(_context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: 'stub response', done: true };
+  async generateResponse(systemPrompt: string, messages: NormalizedMessage[], tools: ToolDefinition[]): Promise<LlmResponse> {
+    this.capturedSystemPrompt = systemPrompt;
+    this.capturedMessages.push([...messages]);
+    this.capturedTools.push([...tools]);
+    return this.responses[this.callIndex++] ?? { textContent: '', toolCalls: [], stopReason: 'end_turn' };
   }
 
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    this.capturedContexts.push(context);
-    const batch = this.decisionBatches[this.callIndex];
-    if (!batch) {
-      return [{ type: 'finalize_run' }];
+  async *generateResponseStream(systemPrompt: string, messages: NormalizedMessage[], tools: ToolDefinition[]): AsyncGenerator<LlmResponseChunk> {
+    this.capturedSystemPrompt = systemPrompt;
+    this.capturedMessages.push([...messages]);
+    this.capturedTools.push([...tools]);
+    const response = this.responses[this.callIndex++] ?? { textContent: '', toolCalls: [], stopReason: 'end_turn' };
+
+    if (response.textContent) {
+      // Emit text in chunks
+      const text = response.textContent;
+      const chunkSize = 8;
+      for (let i = 0; i < text.length; i += chunkSize) {
+        yield { type: 'text_delta', content: text.slice(i, i + chunkSize) };
+      }
     }
-    this.callIndex++;
-    return batch;
+
+    for (const tc of response.toolCalls) {
+      yield { type: 'tool_call_start', callId: tc.id, name: tc.name };
+      yield { type: 'tool_call_delta', callId: tc.id, argsFragment: JSON.stringify(tc.args) };
+      yield { type: 'tool_call_end', callId: tc.id };
+    }
+
+    yield { type: 'done', stopReason: response.stopReason };
   }
 }
 
@@ -549,74 +549,66 @@ export class StubEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
-// ─── Stub Decision Handler ───
+// ─── Stub Tool Registry ───
 
-export interface DecisionHandlerCalls {
-  tool: ToolDecision[];
-  skill: SkillDecision[];
-  marketplaceSearch: MarketplaceSearchDecision[];
-  skillInstall: SkillInstallDecision[];
-  skillGenerateLocal: SkillGenerateLocalDecision[];
-  skillUpdateLocal: SkillUpdateLocalDecision[];
-  selfModifyDocument: SelfModifyDocumentDecision[];
-}
+export function createStubToolRegistry(): ToolRegistry {
+  const registrations = new Map<string, ToolRegistration>();
+  const nameToId = new Map<string, string>();
 
-export interface DecisionHandler {
-  handleTool(d: ToolDecision): Promise<ToolExecutionResultEntry>;
-  handleSkill(d: SkillDecision): Promise<SkillExecutionResultEntry>;
-  handleMarketplaceSearch(d: MarketplaceSearchDecision): Promise<MarketplaceSearchResultEntry>;
-  handleSkillInstall(d: SkillInstallDecision): Promise<SkillInstallResult>;
-  handleSkillGenerateLocal(d: SkillGenerateLocalDecision): Promise<SkillGenerateLocalResult>;
-  handleSkillUpdateLocal(d: SkillUpdateLocalDecision): Promise<SkillUpdateLocalResult>;
-  handleSelfModifyDocument(d: SelfModifyDocumentDecision): Promise<SelfModifyDocumentResult>;
-}
-
-export function createStubDecisionHandler(): {
-  handler: DecisionHandler;
-  calls: DecisionHandlerCalls;
-} {
-  const calls: DecisionHandlerCalls = {
-    tool: [],
-    skill: [],
-    marketplaceSearch: [],
-    skillInstall: [],
-    skillGenerateLocal: [],
-    skillUpdateLocal: [],
-    selfModifyDocument: [],
-  };
-
-  const handler: DecisionHandler = {
-    async handleTool(d) {
-      calls.tool.push(d);
-      return { type: 'tool', toolId: d.toolId, result: { ok: true }, error: null, duration: 50 };
+  return {
+    register(handler: ToolHandler): void {
+      const { manifest } = handler;
+      const reg: ToolRegistration = { handler, manifest };
+      registrations.set(manifest.id, reg);
+      nameToId.set(manifest.name, manifest.id);
     },
-    async handleSkill(d) {
-      calls.skill.push(d);
-      return { type: 'skill', skillId: d.skillId, result: { ok: true }, error: null, duration: 100 };
+    resolve(toolId: string): ToolRegistration | undefined {
+      return registrations.get(toolId);
     },
-    async handleMarketplaceSearch(d) {
-      calls.marketplaceSearch.push(d);
-      return { type: 'marketplace_search', resultCount: 1, results: [{ id: 'r1', name: 'Result', description: 'A result' }] };
+    resolveByName(name: string): ToolRegistration | undefined {
+      const id = nameToId.get(name);
+      if (!id) return undefined;
+      return registrations.get(id);
     },
-    async handleSkillInstall(d) {
-      calls.skillInstall.push(d);
-      return { type: 'skill_install', skillId: '01942e8f-8e3a-7000-8000-000000000090' as UUIDv7, version: '1.0.0' };
+    list(): ToolRegistration[] {
+      return [...registrations.values()];
     },
-    async handleSkillGenerateLocal(d) {
-      calls.skillGenerateLocal.push(d);
-      return { type: 'skill_generate_local', skillId: '01942e8f-8e3a-7000-8000-000000000091' as UUIDv7, skillName: 'generated-skill' };
-    },
-    async handleSkillUpdateLocal(d) {
-      calls.skillUpdateLocal.push(d);
-      return { type: 'skill_update_local', skillId: d.skillId, newVersion: '1.1.0' };
-    },
-    async handleSelfModifyDocument(d) {
-      calls.selfModifyDocument.push(d);
-      return { type: 'self_modify_document', documentType: d.documentType, newVersion: 2 };
+    summaries(): Array<{ id: string; name: string; description: string }> {
+      return [...registrations.values()].map(({ manifest }) => ({
+        id: manifest.id,
+        name: manifest.name,
+        description: manifest.description,
+      }));
     },
   };
+}
 
-  return { handler, calls };
+// ─── Stub Tool Handler Factory ───
+
+export function makeStubToolHandler(
+  name: string,
+  result: unknown = { ok: true },
+  overrides: Partial<ToolManifest> = {},
+): ToolHandler {
+  const manifest: ToolManifest = {
+    id: `01942e8f-8e3a-7000-8000-${name.padStart(12, '0')}` as UUIDv7,
+    name,
+    description: `${name} tool`,
+    version: '1.0.0',
+    inputSchema: { type: 'object', properties: {} },
+    outputSchema: { type: 'object', properties: {} },
+    permissions: [],
+    requiredBindings: [],
+    networkRequirements: [],
+    ...overrides,
+  };
+
+  return {
+    manifest,
+    async execute() {
+      return result;
+    },
+  };
 }
 
 // ─── ID Generator for sequential IDs ───
@@ -628,4 +620,111 @@ export function makeSequentialIdGen(): () => UUIDv7 {
 
 export function makeTimestampGen(base = DEFAULT_TS): () => IsoDateString {
   return () => base;
+}
+
+// ─── Stub Approval & ChangeLog Repositories ───
+
+export class StubApprovalRequestRepository implements ApprovalRequestRepository {
+  private store = new Map<string, ApprovalRequest>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: ApprovalRequest) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: ApprovalRequest[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByRunId(runId: UUIDv7) { return [...this.store.values()].filter(r => r.runId === runId); }
+  async getByStatus(status: ApprovalStatus) { return [...this.store.values()].filter(r => r.status === status); }
+  async getPending() { return this.getByStatus('pending'); }
+}
+
+export class StubApprovalDecisionRepository implements ApprovalDecisionRepository {
+  private store = new Map<string, ApprovalDecisionRecord>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: ApprovalDecisionRecord) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: ApprovalDecisionRecord[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByRequestId(requestId: UUIDv7) { return [...this.store.values()].filter(d => d.requestId === requestId); }
+}
+
+export class StubAgentChangeLogRepository implements AgentChangeLogRepository {
+  private store = new Map<string, AgentChangeLog>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: AgentChangeLog) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: AgentChangeLog[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByDocumentId(documentId: UUIDv7) { return [...this.store.values()].filter(c => c.documentId === documentId); }
+  async getByRunId(runId: UUIDv7) { return [...this.store.values()].filter(c => c.runId === runId); }
+  async getByDocumentType(type: AgentDocumentType) { return [...this.store.values()].filter(c => c.documentType === type); }
+  async getLatestByDocumentId(documentId: UUIDv7) {
+    const entries = [...this.store.values()].filter(c => c.documentId === documentId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return entries.length > 0 ? entries[entries.length - 1] : undefined;
+  }
+}
+
+export class StubAgentDocumentRepository implements AgentDocumentRepository {
+  private store = new Map<string, AgentDocument>();
+
+  async get(id: string) { return this.store.get(id); }
+  async getAll() { return [...this.store.values()]; }
+  async put(entity: AgentDocument) { this.store.set(entity.id, entity); return entity.id; }
+  async bulkPut(entities: AgentDocument[]) { return Promise.all(entities.map(e => this.put(e))); }
+  async delete(id: string) { this.store.delete(id); }
+  async count() { return this.store.size; }
+  async clear() { this.store.clear(); }
+  async getByDocumentType(type: AgentDocumentType) { return [...this.store.values()].filter(d => d.documentType === type); }
+}
+
+// ─── Factory Functions ───
+
+export function makeApprovalRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000080' as UUIDv7,
+    runId: '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7,
+    sessionId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7,
+    action: 'self_modify_document: user_model',
+    reason: 'Self-modification requires user approval',
+    options: ['approve', 'deny'],
+    status: 'pending',
+    gatedAction: { type: 'self_modify_document', documentType: 'user_model', patch: { preferences: { theme: 'dark' } } },
+    requestedAt: DEFAULT_TS,
+    ...overrides,
+  };
+}
+
+export function makeApprovalDecisionRecord(overrides: Partial<ApprovalDecisionRecord> = {}): ApprovalDecisionRecord {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000081' as UUIDv7,
+    requestId: '01942e8f-8e3a-7000-8000-000000000080' as UUIDv7,
+    decision: 'approved',
+    resolvedBy: 'user',
+    resolvedAt: DEFAULT_TS,
+    ...overrides,
+  };
+}
+
+export function makeAgentChangeLog(overrides: Partial<AgentChangeLog> = {}): AgentChangeLog {
+  return {
+    id: '01942e8f-8e3a-7000-8000-000000000082' as UUIDv7,
+    runId: '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7,
+    documentType: 'user_model',
+    documentId: '01942e8f-8e3a-7000-8000-000000000013' as UUIDv7,
+    initiatedBy: 'agent',
+    previousSnapshot: { preferences: { language: 'en' } },
+    newSnapshot: { preferences: { language: 'en', theme: 'dark' } },
+    patch: { preferences: { theme: 'dark' } },
+    previousVersion: 1,
+    newVersion: 2,
+    createdAt: DEFAULT_TS,
+    ...overrides,
+  };
 }

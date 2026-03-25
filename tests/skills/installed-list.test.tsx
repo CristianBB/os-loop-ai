@@ -44,9 +44,9 @@ describe('InstalledList', () => {
   it('shows trust metadata when available', async () => {
     const trust: TrustMetadata = {
       verified: true,
-      installCount: 500,
-      rating: 4.2,
-      ratingCount: 10,
+      repositoryStars: 500,
+      lastCommitAt: '2025-06-01T00:00:00.000Z' as IsoDateString,
+      isOfficial: false,
       lastAuditedAt: '2025-06-01T00:00:00.000Z' as IsoDateString,
       securityStatus: 'audited',
     };

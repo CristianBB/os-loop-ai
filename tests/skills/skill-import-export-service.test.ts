@@ -4,10 +4,11 @@ import {
   importSkill,
   serializeExportPackage,
   deserializeExportPackage,
+  validateExportPackageStructure,
 } from '@/lib/skills/skill-import-export-service';
 import type { SkillImportExportDeps } from '@/lib/skills/skill-import-export-service';
-import type { SkillDraft, SkillPackage, UUIDv7, IsoDateString, SkillExportPackage } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackage, UUIDv7, IsoDateString, SkillExportPackage } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import { makeSkillPackage, makeSkillDraft, makeSkillId, makeSkillManifest, resetSkillIdCounter, skillTs } from './skill-test-helpers';
 
 function createInMemoryRepo<T extends { id: string }>() {
@@ -23,33 +24,23 @@ function createInMemoryRepo<T extends { id: string }>() {
   };
 }
 
-function createDraftRepo(): SkillDraftRepository {
-  return {
-    ...createInMemoryRepo<SkillDraft>(),
-    async getBySourceType() { return []; },
-    async getByAuthorshipOrigin() { return []; },
-  };
-}
-
 function createPackageRepo(): SkillPackageRepository {
   return {
     ...createInMemoryRepo<SkillPackage>(),
     async getByLifecycleState() { return []; },
     async getBySourceType() { return []; },
+    async getByAuthorshipOrigin() { return []; },
   };
 }
 
 describe('SkillImportExportService', () => {
   let deps: SkillImportExportDeps;
-  let draftRepo: SkillDraftRepository;
   let packageRepo: SkillPackageRepository;
 
   beforeEach(() => {
     resetSkillIdCounter();
-    draftRepo = createDraftRepo();
     packageRepo = createPackageRepo();
     deps = {
-      draftRepo,
       packageRepo,
       idGen: () => makeSkillId(),
       tsGen: () => '2025-06-01T12:00:00.000Z' as IsoDateString,
@@ -61,9 +52,9 @@ describe('SkillImportExportService', () => {
       const pkg = makeSkillPackage({ sourceType: 'local' });
       await packageRepo.put(pkg);
       const exported = await exportSkill(deps, pkg.id);
-      expect(exported.formatVersion).toBe('1.0');
+      expect(exported.formatVersion).toBe('2.0');
       expect(exported.name).toBe(pkg.name);
-      expect(exported.steps).toEqual(pkg.steps);
+      expect(exported.moduleSource).toBe(pkg.moduleSource);
     });
 
     it('strips config from export', async () => {
@@ -75,7 +66,7 @@ describe('SkillImportExportService', () => {
 
     it('strips trustMetadata from export', async () => {
       const pkg = makeSkillPackage({
-        trustMetadata: { verified: true, installCount: 100, rating: 4.5, ratingCount: 10, lastAuditedAt: null, securityStatus: 'audited' },
+        trustMetadata: { verified: true, repositoryStars: 100, lastCommitAt: null, isOfficial: false, lastAuditedAt: null, securityStatus: 'audited' },
       });
       await packageRepo.put(pkg);
       const exported = await exportSkill(deps, pkg.id);
@@ -108,7 +99,7 @@ describe('SkillImportExportService', () => {
       const exported = await exportSkill(deps, pkg.id);
       const draft = await importSkill(deps, exported);
       expect(draft.name).toBe(exported.name);
-      expect(draft.steps).toEqual(exported.steps);
+      expect(draft.moduleSource).toBe(exported.moduleSource);
     });
 
     it('assigns new ID', async () => {
@@ -140,7 +131,7 @@ describe('SkillImportExportService', () => {
       await packageRepo.put(pkg);
       const exported = await exportSkill(deps, pkg.id);
       const draft = await importSkill(deps, exported);
-      const stored = await draftRepo.get(draft.id);
+      const stored = await packageRepo.get(draft.id);
       expect(stored).toBeDefined();
     });
 
@@ -158,7 +149,7 @@ describe('SkillImportExportService', () => {
       const json = serializeExportPackage(exported);
       const deserialized = deserializeExportPackage(json);
       expect(deserialized.name).toBe(exported.name);
-      expect(deserialized.formatVersion).toBe('1.0');
+      expect(deserialized.formatVersion).toBe('2.0');
     });
 
     it('deserialize rejects invalid JSON', () => {
@@ -166,7 +157,64 @@ describe('SkillImportExportService', () => {
     });
 
     it('deserialize rejects missing formatVersion', () => {
-      expect(() => deserializeExportPackage(JSON.stringify({ name: 'test' }))).toThrow(/format/i);
+      expect(() => deserializeExportPackage(JSON.stringify({ name: 'test' }))).toThrow(/not a valid skill export package/i);
+    });
+
+    it('deserialize rejects package with missing required fields', () => {
+      const incomplete = JSON.stringify({ formatVersion: '2.0' });
+      expect(() => deserializeExportPackage(incomplete)).toThrow(/incomplete skill package/i);
+    });
+
+    it('deserialize shows structured error for invalid JSON', () => {
+      expect(() => deserializeExportPackage('{{bad')).toThrow(/invalid json syntax/i);
+    });
+  });
+
+  describe('validateExportPackageStructure', () => {
+    it('returns empty array for valid package', async () => {
+      const pkg = makeSkillPackage();
+      await packageRepo.put(pkg);
+      const exported = await exportSkill(deps, pkg.id);
+      expect(validateExportPackageStructure(exported)).toEqual([]);
+    });
+
+    it('returns errors for missing top-level fields', () => {
+      const errors = validateExportPackageStructure({ formatVersion: '2.0' });
+      expect(errors).toContain("missing required field 'name'");
+      expect(errors).toContain("missing required field 'description'");
+      expect(errors).toContain("missing required field 'manifest'");
+      expect(errors).toContain("missing required field 'moduleSource'");
+    });
+
+    it('returns error for empty name', () => {
+      const errors = validateExportPackageStructure({ formatVersion: '2.0', name: '  ' });
+      expect(errors).toContain("'name' must not be empty");
+    });
+
+    it('returns errors for missing manifest fields', () => {
+      const errors = validateExportPackageStructure({
+        formatVersion: '2.0',
+        name: 'test',
+        description: 'test',
+        version: '1.0.0',
+        author: 'me',
+        manifest: {},
+        moduleSource: 'code',
+        distributionMeta: {},
+      });
+      expect(errors).toContain("missing manifest field 'schemaVersion'");
+      expect(errors).toContain("missing manifest field 'capabilities'");
+      expect(errors).toContain("missing manifest field 'sandbox'");
+    });
+
+    it('returns error for non-object input', () => {
+      const errors = validateExportPackageStructure('string');
+      expect(errors).toContain('Package must be a JSON object');
+    });
+
+    it('returns error for null input', () => {
+      const errors = validateExportPackageStructure(null);
+      expect(errors).toContain('Package must be a JSON object');
     });
   });
 });

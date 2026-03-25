@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { RuntimeActivityCard } from '@/components/chat/runtime-activity-card';
 import { makeRuntimeEvent } from './chat-test-helpers';
@@ -37,8 +37,9 @@ describe('RuntimeActivityCard', () => {
     expect(screen.getByText('summarization')).toBeInTheDocument();
   });
 
-  it('approval waiting renders action and options', () => {
+  it('approval waiting renders action and option badges when no handlers provided', () => {
     const event = makeRuntimeEvent('approval.requested', {
+      requestId: '01942e8f-8e3a-7000-8000-000000000099',
       action: 'modify user model',
       reason: 'Policy requires approval',
       options: ['approve', 'deny'],
@@ -49,12 +50,31 @@ describe('RuntimeActivityCard', () => {
     expect(screen.getByText('deny')).toBeInTheDocument();
   });
 
-  it('assistant streaming renders accumulated text', () => {
+  it('approval waiting renders functional buttons when handlers are provided', () => {
+    const onApprove = vi.fn();
+    const onDeny = vi.fn();
+    const event = makeRuntimeEvent('approval.requested', {
+      requestId: '01942e8f-8e3a-7000-8000-000000000099',
+      action: 'modify user model',
+      reason: 'Policy requires approval',
+      options: ['approve', 'deny'],
+    });
+    render(<RuntimeActivityCard event={event} onApprove={onApprove} onDeny={onDeny} />);
+    expect(screen.getByText('modify user model')).toBeInTheDocument();
+
+    screen.getByRole('button', { name: 'Approve' }).click();
+    expect(onApprove).toHaveBeenCalledWith('01942e8f-8e3a-7000-8000-000000000099');
+
+    screen.getByRole('button', { name: 'Deny' }).click();
+    expect(onDeny).toHaveBeenCalledWith('01942e8f-8e3a-7000-8000-000000000099');
+  });
+
+  it('assistant message delta renders nothing (content shown in chat view)', () => {
     const event = makeRuntimeEvent('assistant.message.delta', {
       messageId: '01942e8f-8e3a-7000-8000-000000000001',
       content: 'Hello world',
     });
-    render(<RuntimeActivityCard event={event} />);
-    expect(screen.getByText('Hello world')).toBeInTheDocument();
+    const { container } = render(<RuntimeActivityCard event={event} />);
+    expect(container.textContent).toBe('');
   });
 });

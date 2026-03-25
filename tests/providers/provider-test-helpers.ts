@@ -13,17 +13,7 @@ export function makePlannerContext(
     systemPreamble: 'You are a helpful assistant.',
     policies: 'Be concise.',
     userModel: 'The user is a developer.',
-    toolSummaries: [
-      { id: 'tool-1', name: 'web_search', description: 'Search the web' },
-    ],
-    skillSummaries: [
-      {
-        id: 'skill-1',
-        name: 'summarize',
-        description: 'Summarize text',
-        capabilities: ['text'],
-      },
-    ],
+    currentDocuments: '',
     checkpointSummaries: [],
     retrievedMemories: [],
     recentRawTurns: [

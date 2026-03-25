@@ -7,12 +7,14 @@ import type { RuntimeEventType } from '@/types';
  * static lists that must be updated when contracts change.
  */
 
-// All RuntimeEventType values (must match the 29 members of the union)
+// All RuntimeEventType values (must match the 42 members of the union)
 const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'run.created',
   'run.status',
   'run.completed',
   'run.failed',
+  'run.paused',
+  'run.resumed',
   'thinking.started',
   'thinking.updated',
   'thinking.completed',
@@ -30,8 +32,19 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'skill.install.completed',
   'skill.generate.started',
   'skill.generate.completed',
+  'skill.sandbox.started',
+  'skill.sandbox.failed',
+  'skill.llm.called',
+  'skill.oauth.initiated',
+  'skill.oauth.refreshed',
+  'skill.oauth.refresh_failed',
+  'skill.tool.registered',
+  'skill.setup.required',
+  'approval.created',
   'approval.requested',
   'approval.resolved',
+  'document.changed',
+  'document.rolledback',
   'assistant.message.started',
   'assistant.message.delta',
   'assistant.message.completed',
@@ -40,8 +53,8 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'voice.state.changed',
 ];
 
-// All AgentDecision type values
-const ALL_DECISION_TYPES = [
+// All tool capability type values (runtime actions the agent can invoke)
+const ALL_TOOL_CAPABILITIES = [
   'respond',
   'tool',
   'skill',
@@ -56,16 +69,6 @@ const ALL_DECISION_TYPES = [
   'finalize_run',
 ] as const;
 
-// All SkillStep type values
-const ALL_SKILL_STEP_TYPES = [
-  'tool_call',
-  'llm_call',
-  'condition',
-  'loop',
-  'invoke_skill',
-  'return',
-] as const;
-
 // All ContentBlock type values
 const ALL_CONTENT_BLOCK_TYPES = [
   'text',
@@ -74,6 +77,7 @@ const ALL_CONTENT_BLOCK_TYPES = [
   'marketplace_activity_reference',
   'system_note',
   'voice_transcript_reference',
+  'skill_setup_reference',
 ] as const;
 
 // All contract source files
@@ -97,8 +101,8 @@ const CONTRACT_FILES = [
 ] as const;
 
 describe('Contract completeness', () => {
-  it('has exactly 29 runtime event types', () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(29);
+  it('has exactly 42 runtime event types', () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(42);
   });
 
   it('has no duplicate event types', () => {
@@ -106,26 +110,17 @@ describe('Contract completeness', () => {
     expect(unique.size).toBe(ALL_EVENT_TYPES.length);
   });
 
-  it('has exactly 12 decision types', () => {
-    expect(ALL_DECISION_TYPES).toHaveLength(12);
+  it('has exactly 12 tool capabilities', () => {
+    expect(ALL_TOOL_CAPABILITIES).toHaveLength(12);
   });
 
-  it('has no duplicate decision types', () => {
-    const unique = new Set(ALL_DECISION_TYPES);
-    expect(unique.size).toBe(ALL_DECISION_TYPES.length);
+  it('has no duplicate tool capabilities', () => {
+    const unique = new Set(ALL_TOOL_CAPABILITIES);
+    expect(unique.size).toBe(ALL_TOOL_CAPABILITIES.length);
   });
 
-  it('has exactly 6 skill step types', () => {
-    expect(ALL_SKILL_STEP_TYPES).toHaveLength(6);
-  });
-
-  it('has no duplicate skill step types', () => {
-    const unique = new Set(ALL_SKILL_STEP_TYPES);
-    expect(unique.size).toBe(ALL_SKILL_STEP_TYPES.length);
-  });
-
-  it('has exactly 6 content block types', () => {
-    expect(ALL_CONTENT_BLOCK_TYPES).toHaveLength(6);
+  it('has exactly 7 content block types', () => {
+    expect(ALL_CONTENT_BLOCK_TYPES).toHaveLength(7);
   });
 
   it('has no duplicate content block types', () => {
@@ -146,21 +141,21 @@ describe('Contract completeness', () => {
 describe('Event type naming conventions', () => {
   it('all event types use dot-separated namespacing', () => {
     for (const type of ALL_EVENT_TYPES) {
-      expect(type).toMatch(/^[a-z]+(\.[a-z]+)+$/);
+      expect(type).toMatch(/^[a-z]+(\.[a-z][a-z_]*)+$/);
     }
   });
 
   it('event types are grouped by namespace', () => {
     const namespaces = ALL_EVENT_TYPES.map((t) => t.split('.')[0]);
     const uniqueNamespaces = new Set(namespaces);
-    // Expected namespaces: run, thinking, tool, skill, marketplace, approval, assistant, memory, conversation, voice
+    // Expected namespaces: run, thinking, tool, skill, marketplace, approval, assistant, memory, conversation, voice, document
     expect(uniqueNamespaces.size).toBeGreaterThanOrEqual(8);
   });
 });
 
-describe('Decision type naming conventions', () => {
-  it('all decision types use snake_case', () => {
-    for (const type of ALL_DECISION_TYPES) {
+describe('Tool capability naming conventions', () => {
+  it('all tool capabilities use snake_case', () => {
+    for (const type of ALL_TOOL_CAPABILITIES) {
       expect(type).toMatch(/^[a-z]+(_[a-z]+)*$/);
     }
   });

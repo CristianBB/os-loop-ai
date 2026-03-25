@@ -3,25 +3,32 @@ import type {
   IsoDateString,
   AgentDocument,
   AgentDocumentType,
+  AgentChangeLog,
+  ApprovalStatus,
   ConversationSession,
   ConversationStatus,
   ConversationMessage,
   ConversationCheckpointSummary,
+  MessageStatus,
   MemoryEntry,
   MemoryCategory,
   AgentRun,
   RunStatus,
   AgentRunStep,
+  RunCheckpoint,
+  CheckpointPhase,
   RuntimeEventLogRecord,
   SkillPackage,
   SkillSourceType,
   SkillLifecycleState,
-  SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
-  MarketplaceSkillRef,
+  MarketplaceRepositorySource,
+  MarketplaceRepositorySkillRef,
+  RepositorySourceKind,
   SecretRecord,
   CredentialBinding,
+  OAuthTokenRecord,
   ApprovalRequest,
   ApprovalDecisionRecord,
   ScheduledTask,
@@ -29,7 +36,10 @@ import type {
   ScheduledRunStatus,
   SyncOperation,
   SyncStatus,
+  SyncChangeRecord,
   DeviceRecord,
+  VoiceSession,
+  VoiceSessionState,
 } from '@/types';
 
 export interface Repository<T, K = string> {
@@ -55,6 +65,7 @@ export interface ConversationMessageRepository extends Repository<ConversationMe
   getBySessionId(sessionId: UUIDv7): Promise<ConversationMessage[]>;
   getLatestBySessionId(sessionId: UUIDv7, limit: number): Promise<ConversationMessage[]>;
   getCountBySessionId(sessionId: UUIDv7): Promise<number>;
+  getByStatus(status: MessageStatus): Promise<ConversationMessage[]>;
 }
 
 export interface CheckpointSummaryRepository extends Repository<ConversationCheckpointSummary> {
@@ -78,6 +89,14 @@ export interface AgentRunStepRepository extends Repository<AgentRunStep> {
   getByRunId(runId: UUIDv7): Promise<AgentRunStep[]>;
 }
 
+export interface RunCheckpointRepository extends Repository<RunCheckpoint> {
+  getByRunId(runId: UUIDv7): Promise<RunCheckpoint[]>;
+  getLatestByRunId(runId: UUIDv7): Promise<RunCheckpoint | undefined>;
+  getBySessionId(sessionId: UUIDv7): Promise<RunCheckpoint[]>;
+  getByPhase(phase: CheckpointPhase): Promise<RunCheckpoint[]>;
+  deleteByRunId(runId: UUIDv7): Promise<void>;
+}
+
 export interface RuntimeEventLogRepository extends Repository<RuntimeEventLogRecord> {
   getByRunId(runId: UUIDv7): Promise<RuntimeEventLogRecord[]>;
   getByType(type: string): Promise<RuntimeEventLogRecord[]>;
@@ -87,15 +106,18 @@ export interface RuntimeEventLogRepository extends Repository<RuntimeEventLogRec
 export interface SkillPackageRepository extends Repository<SkillPackage> {
   getByLifecycleState(state: SkillLifecycleState): Promise<SkillPackage[]>;
   getBySourceType(type: SkillSourceType): Promise<SkillPackage[]>;
-}
-
-export interface SkillDraftRepository extends Repository<SkillDraft> {
-  getBySourceType(type: SkillSourceType): Promise<SkillDraft[]>;
-  getByAuthorshipOrigin(origin: 'user' | 'agent'): Promise<SkillDraft[]>;
+  getByAuthorshipOrigin(origin: 'user' | 'agent'): Promise<SkillPackage[]>;
 }
 
 export interface InstalledSkillRepository extends Repository<InstalledSkillRecord> {
-  getByMarketplaceId(id: string): Promise<InstalledSkillRecord | undefined>;
+  getBySkillSlug(slug: string, sourceRepositoryId: string): Promise<InstalledSkillRecord | undefined>;
+  getBySourceRepositoryId(id: string): Promise<InstalledSkillRecord[]>;
+}
+
+export interface RepositorySourceRepository extends Repository<MarketplaceRepositorySource, string> {
+  getByUrl(url: string): Promise<MarketplaceRepositorySource | undefined>;
+  getEnabled(): Promise<MarketplaceRepositorySource[]>;
+  getByKind(kind: RepositorySourceKind): Promise<MarketplaceRepositorySource[]>;
 }
 
 export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecord> {
@@ -103,7 +125,7 @@ export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecor
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceSkillRef> {}
+export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceRepositorySkillRef> {}
 
 export interface SecretRecordRepository extends Repository<SecretRecord> {
   getByName(name: string): Promise<SecretRecord | undefined>;
@@ -115,8 +137,16 @@ export interface CredentialBindingRepository extends Repository<CredentialBindin
   getActive(): Promise<CredentialBinding[]>;
 }
 
+export interface OAuthTokenRepository extends Repository<OAuthTokenRecord> {
+  getBySkillAndProvider(skillId: UUIDv7, providerId: string): Promise<OAuthTokenRecord | undefined>;
+  getBySkillId(skillId: UUIDv7): Promise<OAuthTokenRecord[]>;
+  deleteBySkillId(skillId: UUIDv7): Promise<void>;
+}
+
 export interface ApprovalRequestRepository extends Repository<ApprovalRequest> {
   getByRunId(runId: UUIDv7): Promise<ApprovalRequest[]>;
+  getByStatus(status: ApprovalStatus): Promise<ApprovalRequest[]>;
+  getPending(): Promise<ApprovalRequest[]>;
 }
 
 export interface ApprovalDecisionRepository extends Repository<ApprovalDecisionRecord> {
@@ -139,3 +169,22 @@ export interface SyncOperationRepository extends Repository<SyncOperation> {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface DeviceRecordRepository extends Repository<DeviceRecord> {}
+
+export interface SyncChangeRecordRepository extends Repository<SyncChangeRecord> {
+  getUnsynced(): Promise<SyncChangeRecord[]>;
+  getByEntityId(entityId: UUIDv7): Promise<SyncChangeRecord[]>;
+  markSynced(ids: UUIDv7[]): Promise<void>;
+  getSinceVersion(version: number): Promise<SyncChangeRecord[]>;
+}
+
+export interface VoiceSessionRepository extends Repository<VoiceSession> {
+  getByConversationSessionId(sessionId: UUIDv7): Promise<VoiceSession[]>;
+  getByStatus(status: VoiceSessionState): Promise<VoiceSession[]>;
+}
+
+export interface AgentChangeLogRepository extends Repository<AgentChangeLog> {
+  getByDocumentId(documentId: UUIDv7): Promise<AgentChangeLog[]>;
+  getByRunId(runId: UUIDv7): Promise<AgentChangeLog[]>;
+  getByDocumentType(type: AgentDocumentType): Promise<AgentChangeLog[]>;
+  getLatestByDocumentId(documentId: UUIDv7): Promise<AgentChangeLog | undefined>;
+}

@@ -10,18 +10,19 @@ export type {
   AgentRunStepRepository,
   RuntimeEventLogRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   SecretRecordRepository,
   CredentialBindingRepository,
+  OAuthTokenRepository,
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
   ScheduledTaskRepository,
   ScheduledRunRepository,
   SyncOperationRepository,
   DeviceRecordRepository,
+  SyncChangeRecordRepository,
 } from './interfaces';
 
 // Base
@@ -40,13 +41,14 @@ export {
   DexieAgentRunStepRepository,
   DexieRuntimeEventLogRepository,
 } from './runtime.repository';
-export { DexieSkillPackageRepository, DexieSkillDraftRepository } from './skill.repository';
+export { DexieSkillPackageRepository } from './skill.repository';
 export {
   DexieInstalledSkillRepository,
   DexieMarketplaceCachedMetaRepository,
   DexieSkillUpdateRecordRepository,
 } from './marketplace.repository';
 export { DexieSecretRecordRepository, DexieCredentialBindingRepository } from './vault.repository';
+export { DexieOAuthTokenRepository } from './oauth-token.repository';
 export {
   DexieApprovalRequestRepository,
   DexieApprovalDecisionRepository,
@@ -55,4 +57,8 @@ export {
   DexieScheduledTaskRepository,
   DexieScheduledRunRepository,
 } from './scheduler.repository';
-export { DexieSyncOperationRepository, DexieDeviceRecordRepository } from './sync.repository';
+export {
+  DexieSyncOperationRepository,
+  DexieDeviceRecordRepository,
+  DexieSyncChangeRecordRepository,
+} from './sync.repository';

@@ -31,7 +31,7 @@ export async function completeRunWithStep(
     await db.agentRuns.where('id').equals(runId).modify({
       status: 'completed',
       completedAt,
-      decisionsExecuted: step.stepNumber,
+      toolCallsExecuted: step.stepNumber,
     });
   });
 }

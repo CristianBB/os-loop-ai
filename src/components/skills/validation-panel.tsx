@@ -11,14 +11,14 @@ const SECTION_LABELS: Record<string, string> = {
 };
 
 export function ValidationPanel() {
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
   const validationResult = useSkillStore((s) => s.validationResult);
   const storeApi = useSkillStoreApi();
 
-  if (!activeDraftId) return null;
+  if (!activeSkillId) return null;
 
   function handleValidate() {
-    storeApi.getState().validateDraft(activeDraftId!);
+    storeApi.getState().validateDraft(activeSkillId!);
   }
 
   function handleClear() {

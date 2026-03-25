@@ -12,8 +12,7 @@ import {
   makeSkillDraft,
   makeSkillPackage,
   makeSkillManifest,
-  makeMarketplaceSkillRef,
-  makeMarketplaceSkillDetails,
+  makeRepositorySkillRef,
   makeSkillExportPackage,
 } from './skill-store-test-helpers';
 
@@ -25,7 +24,6 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 }
 
 async function seedStore() {
-  await store.getState().loadDrafts();
   await store.getState().loadPackages();
   await store.getState().loadInstalledRecords();
 }
@@ -37,8 +35,8 @@ beforeEach(() => {
 
 describe('SkillsLayout integration', () => {
   it('renders local drafts and generated drafts in My Skills view', async () => {
-    await deps.draftRepo.put(makeSkillDraft({ name: 'local-draft', authorship: { origin: 'user' } }));
-    await deps.draftRepo.put(
+    await deps.packageRepo.put(makeSkillDraft({ name: 'local-draft', authorship: { origin: 'user' } }));
+    await deps.packageRepo.put(
       makeSkillDraft({
         name: 'agent-generated',
         authorship: { origin: 'agent' },
@@ -94,7 +92,7 @@ describe('SkillsLayout integration', () => {
       description: 'manifest edit test',
       manifest: makeSkillManifest({ capabilities: ['search'] }),
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -106,7 +104,7 @@ describe('SkillsLayout integration', () => {
     await userEvent.tab();
 
     await waitFor(() => {
-      const updated = store.getState().drafts.find((d) => d.id === draft.id);
+      const updated = store.getState().packages.find((d: import('@/types').SkillPackage) => d.id === draft.id);
       expect(updated?.manifest.capabilities).toEqual(['search', 'summarize']);
     });
   });
@@ -116,9 +114,9 @@ describe('SkillsLayout integration', () => {
       name: 'invalid-draft',
       description: '',
       manifest: { capabilities: [] },
-      steps: [{ type: 'tool_call', toolId: '', args: {} }],
+      moduleSource: '',
     });
-    await deps.draftRepo.put(invalid);
+    await deps.packageRepo.put(invalid);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -131,7 +129,7 @@ describe('SkillsLayout integration', () => {
       expect(screen.getAllByText(/validation failed/i).length).toBeGreaterThan(0);
     });
     expect(screen.getAllByText(/manifest/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/steps/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/module/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/validation failed/i).length).toBeGreaterThan(0);
   });
 
@@ -139,9 +137,9 @@ describe('SkillsLayout integration', () => {
     const draft = makeSkillDraft({
       name: 'exec-draft',
       manifest: makeSkillManifest(),
-      steps: [{ type: 'return', value: 'done' }],
+      moduleSource: 'exports.execute = async function(ctx) { return "done"; };',
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -153,8 +151,8 @@ describe('SkillsLayout integration', () => {
     await waitFor(() => {
       expect(screen.getByText(/completed/i)).toBeInTheDocument();
     });
-    expect(screen.getByRole('columnheader', { name: /type/i })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /duration/i })).toBeInTheDocument();
+    expect(screen.getByText(/llm calls/i)).toBeInTheDocument();
+    expect(screen.getByText(/tool calls/i)).toBeInTheDocument();
   });
 
   it('activate flow updates UI state to ready package', async () => {
@@ -163,7 +161,7 @@ describe('SkillsLayout integration', () => {
       description: 'ready flow',
       manifest: makeSkillManifest(),
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -178,43 +176,25 @@ describe('SkillsLayout integration', () => {
     });
   });
 
-  it('marketplace detail + install flow updates installed list', async () => {
-    const ref = makeMarketplaceSkillRef({ marketplaceId: 'mp-layout-001', name: 'marketplace-detail' });
-    deps = createTestSkillStoreDeps({
-      remoteAdapterConfig: {
-        searchResults: {
-          query: 'market',
-          results: [ref],
-          totalCount: 1,
-          page: 1,
-          pageSize: 20,
-        },
-        skillDetails: makeMarketplaceSkillDetails({ ref, latestVersion: '1.0.0' }),
-        skillPackage: makeSkillExportPackage({ name: ref.name, version: '1.0.0' }),
+  it('marketplace search results render with repository skill refs', async () => {
+    const ref = makeRepositorySkillRef({ skillSlug: 'marketplace-detail', title: 'marketplace-detail', sourceRepositoryId: 'src-layout-001' });
+    store.setState({
+      marketplaceSearchResults: {
+        query: 'market',
+        results: [ref],
+        totalCount: 1,
+        page: 1,
+        pageSize: 20,
+        sourcesSummary: [{ sourceId: 'src-layout-001', sourceLabel: 'Official', status: 'success' as const, resultCount: 1 }],
       },
     });
-    store = createSkillStore(deps);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: /^marketplace$/i }));
-    await user.type(screen.getByPlaceholderText(/search skills/i), 'market');
-    await user.click(screen.getByRole('button', { name: /^search$/i }));
 
-    await waitFor(() => {
-      expect(screen.getAllByText('marketplace-detail').length).toBeGreaterThan(0);
-    });
-
-    await user.click(screen.getByText('marketplace-detail'));
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /^install$/i }).length).toBeGreaterThan(0);
-    });
-
-    await user.click(screen.getByRole('button', { name: /^install$/i }));
-
-    await user.click(screen.getAllByRole('button', { name: /^installed$/i })[0]);
     await waitFor(() => {
       expect(screen.getAllByText('marketplace-detail').length).toBeGreaterThan(0);
     });
@@ -287,9 +267,9 @@ describe('SkillsLayout integration', () => {
       version: '1.0.0',
       trustMetadata: {
         verified: true,
-        installCount: 100,
-        rating: 4.2,
-        ratingCount: 12,
+        repositoryStars: 100,
+        lastCommitAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
+        isOfficial: false,
         lastAuditedAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,
         securityStatus: 'audited',
       },
@@ -297,7 +277,9 @@ describe('SkillsLayout integration', () => {
     await deps.packageRepo.put(pkg);
     await deps.installedSkillRepo.put({
       skillId: pkg.id,
-      marketplaceId: 'mp-state-1',
+      sourceRepositoryId: 'src-state-1',
+      sourceRepositoryUrl: 'https://repo.example.com',
+      skillSlug: 'stateful-market-skill',
       installedVersion: '1.0.0',
       latestVersion: '1.1.0',
       installedAt: '2025-06-01T00:00:00.000Z' as import('@/types').IsoDateString,

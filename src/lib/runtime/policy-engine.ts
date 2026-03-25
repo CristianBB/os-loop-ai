@@ -1,4 +1,4 @@
-import type { PolicySet, AgentDecision } from '@/types';
+import type { PolicySet } from '@/types';
 
 export interface PolicyCheckResult {
   allowed: boolean;
@@ -6,37 +6,91 @@ export interface PolicyCheckResult {
   reason: string;
 }
 
-export interface PolicyRule {
-  evaluate(policySet: PolicySet | null, decision: AgentDecision): PolicyCheckResult | null;
+export interface ToolCallForPolicy {
+  name: string;
+  args: Record<string, unknown>;
 }
 
-const selfModifyRule: PolicyRule = {
-  evaluate(_policySet, decision) {
-    if (decision.type === 'self_modify_document') {
+export interface PolicyRule {
+  evaluate(policySet: PolicySet | null, toolCall: ToolCallForPolicy): PolicyCheckResult | null;
+}
+
+const blockedDocumentRule: PolicyRule = {
+  evaluate(_policySet, toolCall) {
+    if (
+      toolCall.name === 'self_modify_document' &&
+      ((toolCall.args as Record<string, unknown>).documentType === 'boot_definition' ||
+        (toolCall.args as Record<string, unknown>).documentType === 'bootstrap_definition')
+    ) {
       return {
-        allowed: true,
-        requiresApproval: true,
-        reason: 'Self-modification requires user approval',
+        allowed: false,
+        requiresApproval: false,
+        reason: `Modification of ${(toolCall.args as Record<string, unknown>).documentType} is blocked — system document`,
       };
     }
     return null;
   },
 };
 
-const userMemoryRule: PolicyRule = {
-  evaluate(_policySet, decision) {
-    if (decision.type === 'memory_write' && decision.category === 'user') {
+const skillInstallRule: PolicyRule = {
+  evaluate(policySet, toolCall) {
+    if (toolCall.name === 'skill_install' && policySet?.toolApprovalRequirements?.skill_install) {
       return {
         allowed: true,
         requiresApproval: true,
-        reason: 'User memory writes require approval',
+        reason: 'Skill installation requires approval per policy',
       };
     }
     return null;
   },
 };
 
-const BUILT_IN_RULES: PolicyRule[] = [selfModifyRule, userMemoryRule];
+const sensitiveToolRule: PolicyRule = {
+  evaluate(policySet, toolCall) {
+    if (policySet?.toolApprovalRequirements?.[toolCall.name]) {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: `Tool ${toolCall.name} requires approval per policy`,
+      };
+    }
+    return null;
+  },
+};
+
+const skillUninstallRule: PolicyRule = {
+  evaluate(_policySet, toolCall) {
+    if (toolCall.name === 'skill_uninstall') {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: 'Skill uninstallation requires approval',
+      };
+    }
+    return null;
+  },
+};
+
+const sensitiveBindingRule: PolicyRule = {
+  evaluate(policySet, toolCall) {
+    if (policySet?.dataSensitivityClassifications?.[toolCall.name] === 'sensitive') {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: `Tool ${toolCall.name} uses sensitive credential binding`,
+      };
+    }
+    return null;
+  },
+};
+
+const BUILT_IN_RULES: PolicyRule[] = [
+  blockedDocumentRule,
+  skillInstallRule,
+  skillUninstallRule,
+  sensitiveToolRule,
+  sensitiveBindingRule,
+];
 
 const DEFAULT_ALLOW: PolicyCheckResult = {
   allowed: true,
@@ -46,13 +100,13 @@ const DEFAULT_ALLOW: PolicyCheckResult = {
 
 export function evaluatePolicy(
   policySet: PolicySet | null,
-  decision: AgentDecision,
+  toolCall: ToolCallForPolicy,
   customRules?: PolicyRule[],
 ): PolicyCheckResult {
   const allRules = [...(customRules ?? []), ...BUILT_IN_RULES];
 
   for (const rule of allRules) {
-    const result = rule.evaluate(policySet, decision);
+    const result = rule.evaluate(policySet, toolCall);
     if (result !== null) {
       return result;
     }

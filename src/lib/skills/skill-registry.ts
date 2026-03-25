@@ -36,7 +36,7 @@ export function createSkillRegistry(): SkillRegistry {
     byId.set(pkg.id, registration);
     nameToId.set(pkg.name, pkg.id);
 
-    for (const cap of pkg.manifest.capabilities) {
+    for (const cap of pkg.manifest.capabilities ?? []) {
       let ids = capabilityIndex.get(cap);
       if (!ids) {
         ids = new Set();
@@ -53,7 +53,7 @@ export function createSkillRegistry(): SkillRegistry {
     byId.delete(skillId);
     nameToId.delete(reg.package.name);
 
-    for (const cap of reg.package.manifest.capabilities) {
+    for (const cap of reg.package.manifest.capabilities ?? []) {
       const ids = capabilityIndex.get(cap);
       if (ids) {
         ids.delete(skillId);
@@ -94,7 +94,7 @@ export function createSkillRegistry(): SkillRegistry {
       id: pkg.id,
       name: pkg.name,
       description: pkg.description,
-      capabilities: pkg.manifest.capabilities,
+      capabilities: pkg.manifest.capabilities ?? [],
     }));
   }
 

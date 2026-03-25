@@ -1,4 +1,4 @@
-import type { UUIDv7, IsoDateString, AgentDecision, LlmTextChunk, PlannerContext } from '@/types';
+import type { UUIDv7, IsoDateString } from '@/types';
 import type {
   AgentDocumentRepository,
   AgentRunRepository,
@@ -8,10 +8,16 @@ import type {
   CheckpointSummaryRepository,
   MemoryEntryRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  RepositorySourceRepository,
+  SecretRecordRepository,
+  CredentialBindingRepository,
+  OAuthTokenRepository,
+  ApprovalRequestRepository,
+  ApprovalDecisionRepository,
+  RunCheckpointRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -21,20 +27,63 @@ import { createToolRegistry } from '@/lib/tools/tool-registry';
 import {
   createLocalDatetimeHandler,
   createLocalStorageInspectorHandler,
+  createSelfModifyDocumentHandler,
+  createMemoryWriteHandler,
+  createSkillExecuteHandler,
+  createMarketplaceSearchHandler,
+  createSkillInstallHandler,
+  createSkillGenerateLocalHandler,
+  createSkillUpdateLocalHandler,
+  createRequestApprovalHandler,
+  createConversationCompactHandler,
+  createSkillListInstalledHandler,
+  createAgentReadDocumentHandler,
+  createMemorySearchHandler,
+  createMarketplaceGetDetailsHandler,
+  createSkillUninstallHandler,
 } from '@/lib/tools';
-import { executeRun } from '@/lib/runtime/agent-runtime-engine';
-import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
-import { createMarketplaceDecisionHandler } from '@/lib/marketplace/marketplace-decision-handler';
-import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
-import type { DecisionHandler } from '@/lib/runtime/agent-runtime-engine';
+import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
+import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
+import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
+import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
+import type { EmbeddingProvider, MemoryCategory, ConversationMessage, ConversationCheckpointSummary } from '@/types';
+import type { VectorSearchClient } from '@/lib/memory/memory-search-service';
+import { searchMemories } from '@/lib/memory/memory-search-service';
+import { cosineSimilarity } from '@/lib/memory/vector-math';
+import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
+import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/runtime/runtime-capability-snapshot';
+import { applySelfModification } from '@/lib/runtime/self-modification-service';
+import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
+import { executeSkillModule } from '@/lib/skills/skill-module-executor';
+import { generateSkill, generateSkillWithContext } from '@/lib/skills/skill-generation-service';
+import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
+import {
+  createInMemorySkillStorage,
+  createPersistentOAuthTokenStore,
+  createBrowserOAuthFlowInitiator,
+  createInMemoryWasmCache,
+} from '@/lib/skills/runtime-adapters';
+import { resolveBinding } from '@/lib/vault/vault-management-service';
+import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
+import { runCompaction } from '@/lib/conversations/compaction-service';
+import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
   userMessage: string;
+  abortSignal?: AbortSignal;
+}
+
+export interface ChatRuntimeResumeInput {
+  sessionId: UUIDv7;
+  interruptedRunId: UUIDv7;
+  checkpointId: UUIDv7;
+  abortSignal?: AbortSignal;
 }
 
 export interface ChatRuntimeRunner {
   run(input: ChatRuntimeRunInput): Promise<void>;
+  resumeFromCheckpoint(input: ChatRuntimeResumeInput): Promise<void>;
 }
 
 export interface ChatRuntimeRunnerDeps {
@@ -48,16 +97,41 @@ export interface ChatRuntimeRunnerDeps {
   checkpointRepo: CheckpointSummaryRepository;
   memoryRepo: MemoryEntryRepository;
   packageRepo: SkillPackageRepository;
-  draftRepo: SkillDraftRepository;
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
+  repositorySourceRepo?: RepositorySourceRepository;
+  repositoryAdapter?: MarketplaceRepositoryAdapter;
+  embeddingProvider: EmbeddingProvider;
+  approvalRequestRepo?: ApprovalRequestRepository;
+  approvalDecisionRepo?: ApprovalDecisionRepository;
+  changeLogRepo: AgentChangeLogRepository;
+  secretRepo: SecretRecordRepository;
+  bindingRepo: CredentialBindingRepository;
+  oauthTokenRepo: OAuthTokenRepository;
+  vectorSearchClient?: VectorSearchClient;
+  runCheckpointRepo?: RunCheckpointRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
 
+function createNoopRepositorySourceRepo(): RepositorySourceRepository {
+  return {
+    async get() { return undefined; },
+    async getAll() { return []; },
+    async put() { return ''; },
+    async bulkPut() { return []; },
+    async delete() {},
+    async count() { return 0; },
+    async clear() {},
+    async getByUrl() { return undefined; },
+    async getEnabled() { return []; },
+    async getByKind() { return []; },
+  };
+}
+
 export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntimeRunner {
-  const embeddingProvider = new BrowserTransformersEmbeddingProvider();
+  const { embeddingProvider } = deps;
 
   return {
     async run(input: ChatRuntimeRunInput): Promise<void> {
@@ -72,21 +146,20 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       }
 
       const agentState = await loadAgentStateBundle(deps.agentDocumentRepo);
-      const llmProvider = new LocalFallbackProvider();
+      const llmProvider = await resolveLlmProvider(agentState.settings, deps.secretRepo);
       const toolRegistry = createToolRegistry();
       const skillRegistry = createSkillRegistry();
 
-      registerDefaultTools(toolRegistry, deps);
       await registerInstalledSkills(skillRegistry, deps.packageRepo);
 
-      const marketplaceDecisionHandler = createMarketplaceDecisionHandler({
+      const marketplaceHandler = createMarketplaceHandler({
         marketplaceServiceDeps: {
-          remoteAdapter: createNoopMarketplaceAdapter(),
+          repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
+          repositorySourceRepo: deps.repositorySourceRepo ?? createNoopRepositorySourceRepo(),
           installedSkillRepo: deps.installedSkillRepo,
           updateRecordRepo: deps.updateRecordRepo,
           cachedMetaRepo: deps.cachedMetaRepo,
           packageRepo: deps.packageRepo,
-          draftRepo: deps.draftRepo,
           skillRegistry,
           toolRegistry,
           idGen: deps.idGen,
@@ -94,90 +167,363 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       });
 
-      const decisionHandler: DecisionHandler = {
-        async handleTool(decision) {
-          const registration = toolRegistry.resolve(decision.toolId);
-          const started = performance.now();
-          if (!registration) {
-            return {
-              type: 'tool',
-              toolId: decision.toolId,
-              result: null,
-              error: `Tool not found: ${decision.toolId}`,
-              duration: 0,
-            };
-          }
-          const result = await registration.handler.execute(decision.args, {
-            runId: deps.idGen(),
-            executionId: deps.idGen(),
-            policySet: agentState.policySet,
+      // Register built-in tools
+      registerDefaultTools(toolRegistry, deps);
+
+      // Register runtime tool handlers
+      toolRegistry.register(createSelfModifyDocumentHandler({
+        applyPatch: async (documentType, patch) => {
+          const result = await applySelfModification(
+            {
+              agentDocumentRepo: deps.agentDocumentRepo,
+              changeLogRepo: deps.changeLogRepo,
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+            },
+            { documentType: documentType as import('@/types').AgentDocumentType, patch },
+            deps.idGen(),
+          );
+          return { newVersion: result.newVersion ?? 1 };
+        },
+      }));
+
+      toolRegistry.register(createMemoryWriteHandler({
+        agentId: deps.agentId,
+        sessionId: input.sessionId,
+        embeddingProvider,
+        memoryRepo: deps.memoryRepo,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
+      }));
+
+      const skillStorageFns = createInMemorySkillStorage();
+      const skillWasmCache = createInMemoryWasmCache();
+
+      toolRegistry.register(createSkillExecuteHandler({
+        execute: async (skillId, args) => {
+          const skill = skillRegistry.resolve(skillId);
+          if (!skill) throw new Error(`Skill not found: ${skillId}`);
+
+          const skillResolveBindingFn = async (bindingName: string) =>
+            resolveBinding(
+              'skill', skillId, bindingName,
+              deps.bindingRepo, deps.secretRepo,
+              { targetType: 'skill', targetId: skillId },
+              deps.tsGen,
+            );
+
+          const skillOAuthTokenStore = createPersistentOAuthTokenStore(
+            deps.oauthTokenRepo, skillId as UUIDv7, deps.tsGen,
+          );
+
+          const skillOAuthFlowInitiator = createBrowserOAuthFlowInitiator({
+            resolveBindingFn: skillResolveBindingFn,
+            fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
           });
 
-          return {
-            type: 'tool' as const,
-            toolId: decision.toolId,
-            result,
-            error: null,
-            duration: performance.now() - started,
-          };
-        },
-
-        async handleSkill(decision) {
-          const skill = skillRegistry.resolve(decision.skillId);
-          if (!skill) {
-            return {
-              type: 'skill' as const,
-              skillId: decision.skillId,
-              result: null,
-              error: `Skill not found: ${decision.skillId}`,
-              duration: 0,
-            };
-          }
-
-          return {
-            type: 'skill' as const,
-            skillId: decision.skillId,
-            result: {
-              skillName: skill.package.name,
-              args: decision.args,
+          const execResult = await executeSkillModule(
+            {
+              toolRegistry,
+              eventBus: deps.eventBus,
+              llmProvider,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+              resolveBindingFn: skillResolveBindingFn,
+              storageFns: skillStorageFns,
+              oauthTokenStore: skillOAuthTokenStore,
+              oauthFlowInitiator: skillOAuthFlowInitiator,
+              wasmModuleCache: skillWasmCache,
+              wasmFetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
+              fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
             },
-            error: null,
-            duration: 0,
-          };
-        },
-
-        async handleMarketplaceSearch(decision) {
-          return marketplaceDecisionHandler.handleMarketplaceSearch(decision);
-        },
-
-        async handleSkillInstall(decision) {
-          return marketplaceDecisionHandler.handleSkillInstall(decision);
-        },
-
-        async handleSkillGenerateLocal() {
+            {
+              skillId: skillId as UUIDv7,
+              executionId: deps.idGen(),
+              runId: deps.idGen(),
+              args,
+              timeout: 30_000,
+            },
+            {
+              manifest: skill.package.manifest,
+              moduleSource: skill.package.moduleSource,
+              compiledModule: skill.package.compiledModule,
+              skillName: skill.package.name,
+            },
+          );
           return {
-            type: 'skill_generate_local',
-            skillId: deps.idGen(),
-            skillName: 'Generated skill',
+            result: execResult.result,
+            error: execResult.error ?? null,
+            duration: execResult.totalDuration,
           };
         },
+      }));
 
-        async handleSkillUpdateLocal(decision) {
+      toolRegistry.register(createMarketplaceSearchHandler({
+        search: async (query, filters) => {
+          const result = await marketplaceHandler.handleMarketplaceSearch(query, filters);
+          return { resultCount: result.resultCount, results: result.results, sourcesSummary: result.sourcesSummary };
+        },
+      }));
+
+      toolRegistry.register(createSkillInstallHandler({
+        install: async (sourceRepositoryId, skillSlug) => {
+          const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
+          return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+        },
+      }));
+
+      async function emitSetupRequiredIfNeeded(skillId: UUIDv7, skillName: string): Promise<Array<{ name: string; scope: string; description: string; required: boolean }>> {
+        const pkg = await deps.packageRepo.get(skillId);
+        const bindings = pkg?.manifest?.requiredBindings;
+        if (bindings && bindings.length > 0) {
+          const mapped = bindings.map((b) => ({
+            name: b.name,
+            scope: b.scope,
+            description: b.description,
+            required: b.required,
+          }));
+          const oauthProviders = (pkg?.manifest?.oauth ?? []).map((o) => ({
+            providerId: o.providerId,
+            displayName: o.displayName,
+            grantType: o.grantType,
+            authorizationUrl: o.authorizationUrl,
+            tokenUrl: o.tokenUrl,
+            scopes: o.scopes,
+            pkceRequired: o.pkceRequired,
+            clientIdBinding: o.clientIdBinding,
+            clientSecretBinding: o.clientSecretBinding,
+            redirectPath: o.redirectPath,
+          }));
+          deps.eventBus.emit({
+            eventId: deps.idGen(),
+            runId: deps.idGen(),
+            timestamp: deps.tsGen(),
+            type: 'skill.setup.required',
+            payload: {
+              skillId,
+              skillName,
+              requiredBindings: mapped,
+              oauthProviders: oauthProviders.length > 0 ? oauthProviders : undefined,
+            },
+          });
+          return mapped;
+        }
+        return [];
+      }
+
+      const skillGenDeps = {
+        llmProvider,
+        packageRepo: deps.packageRepo,
+        skillRegistry,
+        toolRegistry,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
+      };
+
+      toolRegistry.register(createSkillGenerateLocalHandler({
+        generate: async (description, constraints) => {
+          deps.eventBus.emit({
+            eventId: deps.idGen(),
+            runId: deps.idGen(),
+            timestamp: deps.tsGen(),
+            type: 'skill.generate.started',
+            payload: { description, fallbackAfterSearch: false },
+          });
+          const result = await generateSkill(skillGenDeps, description, constraints);
+          if (result.status === 'success') {
+            deps.eventBus.emit({
+              eventId: deps.idGen(),
+              runId: deps.idGen(),
+              timestamp: deps.tsGen(),
+              type: 'skill.generate.completed',
+              payload: { skillId: result.skillId, skillName: result.skillName },
+            });
+            const requiredBindings = await emitSetupRequiredIfNeeded(result.skillId as UUIDv7, result.skillName);
+            return { ...result, requiredBindings };
+          }
+          return result;
+        },
+        generateWithContext: async (partialContext, userProvidedOAuth) => {
+          const result = await generateSkillWithContext(skillGenDeps, partialContext, userProvidedOAuth);
+          if (result.status === 'success') {
+            deps.eventBus.emit({
+              eventId: deps.idGen(),
+              runId: deps.idGen(),
+              timestamp: deps.tsGen(),
+              type: 'skill.generate.completed',
+              payload: { skillId: result.skillId, skillName: result.skillName },
+            });
+            const requiredBindings = await emitSetupRequiredIfNeeded(result.skillId as UUIDv7, result.skillName);
+            return { ...result, requiredBindings };
+          }
+          return result;
+        },
+      }));
+
+      toolRegistry.register(createSkillUpdateLocalHandler({
+        update: async (skillId, changes) => {
+          return updateSkillWithLlm(
+            {
+              llmProvider,
+              packageRepo: deps.packageRepo,
+              skillRegistry,
+              toolRegistry,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+            },
+            skillId,
+            changes,
+          );
+        },
+      }));
+
+      toolRegistry.register(createRequestApprovalHandler({
+        createRequest: async (action, reason, options) => {
+          if (!deps.approvalRequestRepo || !deps.approvalDecisionRepo) {
+            throw new Error('Approval repositories not configured');
+          }
+          const request = await createApprovalRequest(
+            {
+              approvalRequestRepo: deps.approvalRequestRepo,
+              approvalDecisionRepo: deps.approvalDecisionRepo,
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+            },
+            deps.idGen(),
+            input.sessionId,
+            action,
+            reason,
+            options,
+            null,
+          );
+          return { requestId: request.id, status: request.status };
+        },
+      }));
+
+      toolRegistry.register(createConversationCompactHandler({
+        compact: async () => {
+          const config: CompactionConfig = {
+            maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
+            preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,
+          };
+          const result = await runCompaction(
+            deps.messageRepo,
+            deps.checkpointRepo,
+            input.sessionId,
+            config,
+            createDefaultSummarizer(),
+            deps.idGen,
+            deps.tsGen,
+          );
           return {
-            type: 'skill_update_local',
-            skillId: decision.skillId,
-            newVersion: '1.0.1',
+            checkpointId: result.checkpointId ?? deps.idGen(),
+            messagesCompacted: result.messagesProcessed,
           };
         },
+      }));
 
-        async handleSelfModifyDocument(decision) {
-          return {
-            type: 'self_modify_document',
-            documentType: decision.documentType,
-            newVersion: 1,
+      // New capability tools
+      toolRegistry.register(createSkillListInstalledHandler({
+        listInstalled: async () => skillRegistry.summaries(),
+      }));
+
+      toolRegistry.register(createAgentReadDocumentHandler({
+        readDocument: async (documentType) => {
+          const bundle = await loadAgentStateBundle(deps.agentDocumentRepo);
+          const docMap: Record<string, Record<string, unknown> | null> = {
+            agent_profile: bundle.profile as Record<string, unknown> | null,
+            identity_definition: bundle.identity as Record<string, unknown> | null,
+            soul_definition: bundle.soul as Record<string, unknown> | null,
+            user_model: bundle.userModel as Record<string, unknown> | null,
+            policy_set: bundle.policySet as Record<string, unknown> | null,
+            agent_settings: bundle.settings as Record<string, unknown> | null,
           };
+          return docMap[documentType] ?? null;
+        },
+      }));
+
+      const inlineVectorClient: VectorSearchClient = {
+        async search(query, candidates, limit) {
+          const scored = candidates.map((c) => ({
+            id: c.id,
+            score: cosineSimilarity(query, c.vector),
+          }));
+          scored.sort((a, b) => b.score - a.score);
+          return scored.slice(0, limit);
         },
       };
+      const vectorClient = deps.vectorSearchClient ?? inlineVectorClient;
+
+      toolRegistry.register(createMemorySearchHandler({
+        search: async (query, options) => {
+          const searchResult = await searchMemories(
+            {
+              text: query,
+              embedding: null,
+              limit: options.limit ?? 10,
+              categories: (options.categories as MemoryCategory[] | undefined) ?? null,
+              tags: options.tags ?? null,
+              minConfidence: null,
+              minImportance: null,
+            },
+            embeddingProvider,
+            deps.memoryRepo,
+            vectorClient,
+          );
+          return {
+            results: searchResult.entries.map((e) => ({
+              id: e.id,
+              category: e.category,
+              content: e.content,
+              confidence: e.confidence,
+              importance: e.importance,
+              tags: e.tags,
+              createdAt: e.createdAt,
+            })),
+            scores: searchResult.scores,
+          };
+        },
+      }));
+
+      toolRegistry.register(createMarketplaceGetDetailsHandler({
+        getDetails: async (sourceRepositoryId, skillSlug) => {
+          return await marketplaceHandler.handleGetDetails(sourceRepositoryId, skillSlug);
+        },
+      }));
+
+      toolRegistry.register(createSkillUninstallHandler({
+        uninstall: async (skillId) => {
+          const pkg = await deps.packageRepo.get(skillId);
+          if (!pkg) throw new Error(`Skill not found: ${skillId}`);
+          const disabled: typeof pkg = {
+            ...pkg,
+            lifecycleState: 'disabled',
+            updatedAt: deps.tsGen(),
+          };
+          await deps.packageRepo.put(disabled);
+          skillRegistry.unregister(skillId);
+          return { skillId: pkg.id, name: pkg.name, status: 'disabled' };
+        },
+      }));
+
+      const toolSummaries = toolRegistry.summaries();
+      const skillSummaries = skillRegistry.summaries();
+      const memoryCount = await deps.memoryRepo.count();
+      const isProviderConfigured = llmProvider.id !== 'local-fallback';
+      const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
+        llmProvider,
+        settings: agentState.settings,
+        toolSummaries,
+        skillSummaries,
+        memoryCount,
+        hasApiKey: isProviderConfigured,
+        vaultHasSecrets: isProviderConfigured,
+        onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
+        locale: agentState.settings?.preferredLanguage ?? 'en',
+        pendingApprovalCount: 0,
+      });
 
       await executeRun(
         {
@@ -189,40 +535,19 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           llmProvider,
           embeddingProvider,
           eventBus: deps.eventBus,
-          decisionHandler,
+          toolRegistry,
           agentState,
           agentId: deps.agentId,
-          toolSummaries: toolRegistry.summaries(),
-          skillSummaries: skillRegistry.summaries(),
+          runtimeCapabilities,
+          approvalRequestRepo: deps.approvalRequestRepo,
+          approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
             maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
             preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,
           },
-          summarizer: async (messages) => {
-            const summary = messages
-              .map((message) =>
-                message.contentBlocks
-                  .filter((block) => block.type === 'text')
-                  .map((block) => block.text)
-                  .join(' ')
-                  .trim(),
-              )
-              .filter(Boolean)
-              .join(' ')
-              .slice(0, 600);
-
-            return {
-              turnRangeStart: 0,
-              turnRangeEnd: Math.max(messages.length - 1, 0),
-              summary: summary || 'Conversation summary',
-              goals: [],
-              unresolvedItems: [],
-              learnedPreferences: [],
-              referencedTools: [],
-              referencedSkills: [],
-              extractedMemoryCandidates: [],
-            };
-          },
+          summarizer: createDefaultSummarizer(),
+          checkpointWriter: deps.runCheckpointRepo,
+          abortSignal: input.abortSignal,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -232,6 +557,250 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         details.messages,
         details.checkpoints,
         [],
+      );
+    },
+
+    async resumeFromCheckpoint(input: ChatRuntimeResumeInput): Promise<void> {
+      if (!deps.runCheckpointRepo) {
+        throw new Error('Run checkpoint repository not configured');
+      }
+
+      const checkpoint = await deps.runCheckpointRepo.get(input.checkpointId);
+      if (!checkpoint) {
+        throw new Error(`Checkpoint not found: ${input.checkpointId}`);
+      }
+
+      const details = await getSessionWithDetails(
+        deps.sessionRepo,
+        deps.messageRepo,
+        deps.checkpointRepo,
+        input.sessionId,
+      );
+      if (!details) {
+        throw new Error(`Session not found: ${input.sessionId}`);
+      }
+
+      const agentState = await loadAgentStateBundle(deps.agentDocumentRepo);
+      const llmProvider = await resolveLlmProvider(agentState.settings, deps.secretRepo);
+      const toolRegistry = createToolRegistry();
+      const skillRegistry = createSkillRegistry();
+
+      await registerInstalledSkills(skillRegistry, deps.packageRepo);
+
+      // Register all tools (same as run)
+      registerDefaultTools(toolRegistry, deps);
+
+      toolRegistry.register(createSelfModifyDocumentHandler({
+        applyPatch: async (documentType, patch) => {
+          const result = await applySelfModification(
+            { agentDocumentRepo: deps.agentDocumentRepo, changeLogRepo: deps.changeLogRepo, eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen },
+            { documentType: documentType as import('@/types').AgentDocumentType, patch },
+            deps.idGen(),
+          );
+          return { newVersion: result.newVersion ?? 1 };
+        },
+      }));
+
+      toolRegistry.register(createMemoryWriteHandler({
+        agentId: deps.agentId,
+        sessionId: input.sessionId,
+        embeddingProvider,
+        memoryRepo: deps.memoryRepo,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
+      }));
+
+      const skillStorageFns = createInMemorySkillStorage();
+
+      const marketplaceHandler = createMarketplaceHandler({
+        marketplaceServiceDeps: {
+          repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
+          repositorySourceRepo: deps.repositorySourceRepo ?? createNoopRepositorySourceRepo(),
+          installedSkillRepo: deps.installedSkillRepo,
+          updateRecordRepo: deps.updateRecordRepo,
+          cachedMetaRepo: deps.cachedMetaRepo,
+          packageRepo: deps.packageRepo,
+          skillRegistry,
+          toolRegistry,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        },
+      });
+
+      toolRegistry.register(createSkillExecuteHandler({
+        execute: async (skillId, args) => {
+          const skill = skillRegistry.resolve(skillId);
+          if (!skill) throw new Error(`Skill not found: ${skillId}`);
+          const skillResolveBindingFn = async (bindingName: string) =>
+            resolveBinding('skill', skillId, bindingName, deps.bindingRepo, deps.secretRepo, { targetType: 'skill', targetId: skillId }, deps.tsGen);
+          const skillOAuthTokenStore = createPersistentOAuthTokenStore(deps.oauthTokenRepo, skillId as UUIDv7, deps.tsGen);
+          const skillOAuthFlowInitiator = createBrowserOAuthFlowInitiator({ resolveBindingFn: skillResolveBindingFn, fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a) });
+          const skillWasmCache = createInMemoryWasmCache();
+          const execResult = await executeSkillModule(
+            { toolRegistry, eventBus: deps.eventBus, llmProvider, idGen: deps.idGen, tsGen: deps.tsGen, resolveBindingFn: skillResolveBindingFn, storageFns: skillStorageFns, oauthTokenStore: skillOAuthTokenStore, oauthFlowInitiator: skillOAuthFlowInitiator, wasmModuleCache: skillWasmCache, wasmFetchFn: (...a: Parameters<typeof fetch>) => fetch(...a), fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a) },
+            { skillId: skillId as UUIDv7, executionId: deps.idGen(), runId: deps.idGen(), args, timeout: 30_000 },
+            { manifest: skill.package.manifest, moduleSource: skill.package.moduleSource, compiledModule: skill.package.compiledModule, skillName: skill.package.name },
+          );
+          return { result: execResult.result, error: execResult.error ?? null, duration: execResult.totalDuration };
+        },
+      }));
+
+      toolRegistry.register(createMarketplaceSearchHandler({
+        search: async (query, filters) => {
+          const result = await marketplaceHandler.handleMarketplaceSearch(query, filters);
+          return { resultCount: result.resultCount, results: result.results, sourcesSummary: result.sourcesSummary };
+        },
+      }));
+
+      toolRegistry.register(createSkillInstallHandler({
+        install: async (sourceRepositoryId, skillSlug) => {
+          const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
+          return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+        },
+      }));
+
+      toolRegistry.register(createSkillListInstalledHandler({ listInstalled: async () => skillRegistry.summaries() }));
+
+      toolRegistry.register(createAgentReadDocumentHandler({
+        readDocument: async (documentType) => {
+          const bundle = await loadAgentStateBundle(deps.agentDocumentRepo);
+          const docMap: Record<string, Record<string, unknown> | null> = {
+            agent_profile: bundle.profile as Record<string, unknown> | null,
+            identity_definition: bundle.identity as Record<string, unknown> | null,
+            soul_definition: bundle.soul as Record<string, unknown> | null,
+            user_model: bundle.userModel as Record<string, unknown> | null,
+            policy_set: bundle.policySet as Record<string, unknown> | null,
+            agent_settings: bundle.settings as Record<string, unknown> | null,
+          };
+          return docMap[documentType] ?? null;
+        },
+      }));
+
+      const inlineVectorClient: VectorSearchClient = {
+        async search(query, candidates, limit) {
+          const scored = candidates.map((c) => ({ id: c.id, score: cosineSimilarity(query, c.vector) }));
+          scored.sort((a, b) => b.score - a.score);
+          return scored.slice(0, limit);
+        },
+      };
+      const vectorClient = deps.vectorSearchClient ?? inlineVectorClient;
+
+      toolRegistry.register(createMemorySearchHandler({
+        search: async (query, options) => {
+          const searchResult = await searchMemories(
+            { text: query, embedding: null, limit: options.limit ?? 10, categories: (options.categories as MemoryCategory[] | undefined) ?? null, tags: options.tags ?? null, minConfidence: null, minImportance: null },
+            embeddingProvider, deps.memoryRepo, vectorClient,
+          );
+          return { results: searchResult.entries.map((e) => ({ id: e.id, category: e.category, content: e.content, confidence: e.confidence, importance: e.importance, tags: e.tags, createdAt: e.createdAt })), scores: searchResult.scores };
+        },
+      }));
+
+      toolRegistry.register(createMarketplaceGetDetailsHandler({
+        getDetails: async (sourceRepositoryId, skillSlug) => await marketplaceHandler.handleGetDetails(sourceRepositoryId, skillSlug),
+      }));
+
+      toolRegistry.register(createSkillUninstallHandler({
+        uninstall: async (skillId) => {
+          const pkg = await deps.packageRepo.get(skillId);
+          if (!pkg) throw new Error(`Skill not found: ${skillId}`);
+          const disabled: typeof pkg = { ...pkg, lifecycleState: 'disabled', updatedAt: deps.tsGen() };
+          await deps.packageRepo.put(disabled);
+          skillRegistry.unregister(skillId);
+          return { skillId: pkg.id, name: pkg.name, status: 'disabled' };
+        },
+      }));
+
+      toolRegistry.register(createRequestApprovalHandler({
+        createRequest: async (action, reason, options) => {
+          if (!deps.approvalRequestRepo || !deps.approvalDecisionRepo) throw new Error('Approval repositories not configured');
+          const request = await createApprovalRequest(
+            { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen },
+            deps.idGen(), input.sessionId, action, reason, options, null,
+          );
+          return { requestId: request.id, status: request.status };
+        },
+      }));
+
+      toolRegistry.register(createConversationCompactHandler({
+        compact: async () => {
+          const config: CompactionConfig = {
+            maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
+            preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,
+          };
+          const result = await runCompaction(deps.messageRepo, deps.checkpointRepo, input.sessionId, config, createDefaultSummarizer(), deps.idGen, deps.tsGen);
+          return { checkpointId: result.checkpointId ?? deps.idGen(), messagesCompacted: result.messagesProcessed };
+        },
+      }));
+
+      const skillGenDeps = { llmProvider, packageRepo: deps.packageRepo, skillRegistry, toolRegistry, idGen: deps.idGen, tsGen: deps.tsGen };
+
+      toolRegistry.register(createSkillGenerateLocalHandler({
+        generate: async (description, constraints) => {
+          deps.eventBus.emit({ eventId: deps.idGen(), runId: deps.idGen(), timestamp: deps.tsGen(), type: 'skill.generate.started', payload: { description, fallbackAfterSearch: false } });
+          const result = await generateSkill(skillGenDeps, description, constraints);
+          if (result.status === 'success') {
+            deps.eventBus.emit({ eventId: deps.idGen(), runId: deps.idGen(), timestamp: deps.tsGen(), type: 'skill.generate.completed', payload: { skillId: result.skillId, skillName: result.skillName } });
+          }
+          return result;
+        },
+        generateWithContext: async (partialContext, userProvidedOAuth) => {
+          const result = await generateSkillWithContext(skillGenDeps, partialContext, userProvidedOAuth);
+          if (result.status === 'success') {
+            deps.eventBus.emit({ eventId: deps.idGen(), runId: deps.idGen(), timestamp: deps.tsGen(), type: 'skill.generate.completed', payload: { skillId: result.skillId, skillName: result.skillName } });
+          }
+          return result;
+        },
+      }));
+
+      toolRegistry.register(createSkillUpdateLocalHandler({
+        update: async (skillId, changes) => updateSkillWithLlm(
+          { llmProvider, packageRepo: deps.packageRepo, skillRegistry, toolRegistry, idGen: deps.idGen, tsGen: deps.tsGen },
+          skillId, changes,
+        ),
+      }));
+
+      const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
+        llmProvider,
+        settings: agentState.settings,
+        toolSummaries: toolRegistry.summaries(),
+        skillSummaries: skillRegistry.summaries(),
+        memoryCount: await deps.memoryRepo.count(),
+        hasApiKey: llmProvider.id !== 'local-fallback',
+        vaultHasSecrets: llmProvider.id !== 'local-fallback',
+        onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
+        locale: agentState.settings?.preferredLanguage ?? 'en',
+        pendingApprovalCount: 0,
+      });
+
+      await executeRunFromCheckpoint(
+        {
+          runRepo: deps.runRepo,
+          runStepRepo: deps.runStepRepo,
+          messageRepo: deps.messageRepo,
+          checkpointRepo: deps.checkpointRepo,
+          memoryRepo: deps.memoryRepo,
+          llmProvider,
+          embeddingProvider,
+          eventBus: deps.eventBus,
+          toolRegistry,
+          agentState,
+          agentId: deps.agentId,
+          runtimeCapabilities,
+          approvalRequestRepo: deps.approvalRequestRepo,
+          approvalDecisionRepo: deps.approvalDecisionRepo,
+          compactionConfig: {
+            maxMessages: agentState.settings?.compactionThresholds.maxTurns ?? 40,
+            preserveRecentCount: agentState.settings?.compactionThresholds.preserveRecentTurns ?? 12,
+          },
+          summarizer: createDefaultSummarizer(),
+          checkpointWriter: deps.runCheckpointRepo,
+          abortSignal: input.abortSignal,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        },
+        input.sessionId,
+        checkpoint,
+        input.interruptedRunId,
       );
     },
   };
@@ -274,6 +843,34 @@ function registerDefaultTools(
   );
 }
 
+function createDefaultSummarizer(): Summarizer {
+  return async (messages: ConversationMessage[]) => {
+    const summary = messages
+      .map((message) =>
+        message.contentBlocks
+          .filter((block) => block.type === 'text')
+          .map((block) => (block as { text: string }).text)
+          .join(' ')
+          .trim(),
+      )
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 600);
+
+    return {
+      turnRangeStart: 0,
+      turnRangeEnd: Math.max(messages.length - 1, 0),
+      summary: summary || 'Conversation summary',
+      goals: [],
+      unresolvedItems: [],
+      learnedPreferences: [],
+      referencedTools: [],
+      referencedSkills: [],
+      extractedMemoryCandidates: [],
+    };
+  };
+}
+
 async function registerInstalledSkills(
   skillRegistry: ReturnType<typeof createSkillRegistry>,
   packageRepo: SkillPackageRepository,
@@ -285,46 +882,5 @@ async function registerInstalledSkills(
     } catch {
       continue;
     }
-  }
-}
-
-class LocalFallbackProvider {
-  readonly id = 'local-fallback';
-  readonly name = 'Local fallback';
-  readonly capabilities = {
-    streaming: true,
-    functionCalling: false,
-    vision: false,
-    maxContextTokens: 8192,
-  };
-
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
-    yield { content: this.buildResponse(context), done: true };
-  }
-
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    return [
-      {
-        type: 'respond',
-        content: this.buildResponse(context),
-      },
-      {
-        type: 'finalize_run',
-      },
-    ];
-  }
-
-  private buildResponse(context: PlannerContext): string {
-    const lastUserMessage =
-      [...context.recentRawTurns]
-        .reverse()
-        .find((turn) => turn.role === 'user')
-        ?.contentBlocks.find((block) => block.type === 'text' && block.text.trim())?.text ?? '';
-
-    if (!lastUserMessage) {
-      return 'Ready when you are.';
-    }
-
-    return `I received: ${lastUserMessage}`;
   }
 }

@@ -2,6 +2,8 @@ import type { IsoDateString, UUIDv7, Timestamped } from './common';
 
 export type ScheduleType = 'interval' | 'cron' | 'once';
 
+export type MissedRunPolicy = 'catch_up' | 'replay' | 'skip';
+
 export interface ScheduleDefinition {
   type: ScheduleType;
   intervalMs: number | null;
@@ -17,6 +19,8 @@ export interface ScheduledTask extends Timestamped {
   enabled: boolean;
   lastRunId: UUIDv7 | null;
   nextRunAt: IsoDateString | null;
+  missedRunPolicy: MissedRunPolicy;
+  retryPolicy: RetryPolicy | null;
 }
 
 export type ScheduledRunStatus = 'pending' | 'running' | 'completed' | 'failed';

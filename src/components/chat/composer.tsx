@@ -12,17 +12,18 @@ export function Composer({ className }: { className?: string }) {
   const runStatus = useChatStore((s) => s.runStatus);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
 
-  const isDisabled = runStatus === 'running' || !activeSessionId;
+  const isInputDisabled = !activeSessionId;
+  const isSendDisabled = runStatus === 'running' || !activeSessionId;
 
   const handleSubmit = useCallback(
     (e?: FormEvent) => {
       e?.preventDefault();
       const trimmed = text.trim();
-      if (!trimmed || isDisabled) return;
+      if (!trimmed || isSendDisabled) return;
       sendMessage(trimmed);
       setText('');
     },
-    [text, isDisabled, sendMessage],
+    [text, isSendDisabled, sendMessage],
   );
 
   const handleKeyDown = useCallback(
@@ -49,13 +50,13 @@ export function Composer({ className }: { className?: string }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={handleKeyDown}
-        disabled={isDisabled}
+        disabled={isInputDisabled}
       />
       <Button
         type="submit"
         size="icon"
         aria-label="Send message"
-        disabled={isDisabled || !text.trim()}
+        disabled={isSendDisabled || !text.trim()}
       >
         <SendIcon className="h-4 w-4" />
       </Button>

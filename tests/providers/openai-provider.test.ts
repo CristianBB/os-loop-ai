@@ -5,7 +5,6 @@ import { OpenAiProvider } from '@/lib/providers/openai/openai-provider';
 import { ProviderError } from '@/lib/providers/provider-error';
 import type { ProviderConfig } from '@/lib/providers/provider-config';
 import {
-  makePlannerContext,
   makeFakeGetApiKey,
   FAKE_API_KEY,
   sseEvent,
@@ -45,8 +44,8 @@ describe('OpenAiProvider', () => {
     expect(provider.capabilities.functionCalling).toBe(true);
     expect(provider.capabilities.vision).toBe(true);
     expect(provider.capabilities.maxContextTokens).toBe(128000);
-    expect(typeof provider.generateStream).toBe('function');
-    expect(typeof provider.generateDecisions).toBe('function');
+    expect(typeof provider.generateResponse).toBe('function');
+    expect(typeof provider.generateResponseStream).toBe('function');
   });
 
   it('capabilities include voiceInput, voiceOutput, and realtimeConversation', () => {
@@ -58,7 +57,7 @@ describe('OpenAiProvider', () => {
     expect(provider.capabilities.realtimeConversation).toBeDefined();
   });
 
-  it('generateStream yields LlmTextChunk objects from SSE response', async () => {
+  it('generateResponseStream yields LlmResponseChunk from SSE response', async () => {
     server.use(
       http.post(`${BASE_URL}/chat/completions`, () => {
         const body =
@@ -74,34 +73,32 @@ describe('OpenAiProvider', () => {
     );
 
     const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
-    const chunks: Array<{ content: string; done: boolean }> = [];
-    for await (const chunk of provider.generateStream(makePlannerContext())) {
+    const chunks: Array<{ type: string }> = [];
+    for await (const chunk of provider.generateResponseStream('system prompt', [{ role: 'user', content: 'hi' }], [])) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThanOrEqual(2);
-    expect(chunks.some((c) => c.content === 'Hello')).toBe(true);
-    expect(chunks[chunks.length - 1].done).toBe(true);
+    const textChunks = chunks.filter((c) => c.type === 'text_delta');
+    expect(textChunks.length).toBeGreaterThanOrEqual(1);
+    const doneChunks = chunks.filter((c) => c.type === 'done');
+    expect(doneChunks).toHaveLength(1);
   });
 
-  it('generateDecisions returns AgentDecision array', async () => {
-    const decisions = [
-      { type: 'respond', content: 'Here is the function.' },
-      { type: 'finalize_run' },
-    ];
+  it('generateResponse returns LlmResponse with text', async () => {
     server.use(
       http.post(`${BASE_URL}/chat/completions`, () => {
         return HttpResponse.json({
-          choices: [{ message: { content: JSON.stringify(decisions) }, finish_reason: 'stop' }],
+          choices: [{ message: { content: 'Hello from GPT!', tool_calls: undefined }, finish_reason: 'stop' }],
         });
       }),
     );
 
     const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
-    const result = await provider.generateDecisions(makePlannerContext());
-    expect(result).toHaveLength(2);
-    expect(result[0].type).toBe('respond');
-    expect(result[1].type).toBe('finalize_run');
+    const result = await provider.generateResponse('system prompt', [{ role: 'user', content: 'hi' }], []);
+    expect(result.textContent).toBe('Hello from GPT!');
+    expect(result.toolCalls).toEqual([]);
+    expect(result.stopReason).toBe('end_turn');
   });
 
   it('sends Authorization Bearer header', async () => {
@@ -110,13 +107,13 @@ describe('OpenAiProvider', () => {
       http.post(`${BASE_URL}/chat/completions`, ({ request }) => {
         capturedAuth = request.headers.get('authorization') ?? '';
         return HttpResponse.json({
-          choices: [{ message: { content: '[]' }, finish_reason: 'stop' }],
+          choices: [{ message: { content: '' }, finish_reason: 'stop' }],
         });
       }),
     );
 
     const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateDecisions(makePlannerContext());
+    await provider.generateResponse('system', [], []);
     expect(capturedAuth).toBe(`Bearer ${FAKE_API_KEY}`);
   });
 
@@ -132,7 +129,7 @@ describe('OpenAiProvider', () => {
 
     const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateDecisions(makePlannerContext());
+      await provider.generateResponse('system', [], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -153,7 +150,7 @@ describe('OpenAiProvider', () => {
 
     const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateDecisions(makePlannerContext());
+      await provider.generateResponse('system', [], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);

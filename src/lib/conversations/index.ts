@@ -13,6 +13,7 @@ export {
   startStreaming,
   appendChunk,
   finalizeMessage,
+  appendContentBlock,
 } from './message-service';
 
 export {
@@ -27,3 +28,8 @@ export {
   type CompactionConfig,
   type Summarizer,
 } from './compaction-service';
+
+export {
+  recoverOrphanedState,
+  type RecoverySummary,
+} from './recovery-service';

@@ -1,0 +1,54 @@
+import type { ToolManifest, UUIDv7 } from '@/types';
+import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
+
+export interface SkillListInstalledDeps {
+  listInstalled: () => Promise<
+    Array<{ id: string; name: string; description: string; capabilities: string[] }>
+  >;
+}
+
+export const SKILL_LIST_INSTALLED_MANIFEST: ToolManifest = {
+  id: '01942e8f-0000-7000-8000-000000000210' as UUIDv7,
+  name: 'skill_list_installed',
+  description:
+    'List all currently installed and active skills with their IDs, names, descriptions, and capabilities. Use this to discover what skills are available before searching the marketplace.',
+  version: '1.0.0',
+  inputSchema: {
+    type: 'object',
+    properties: {},
+    required: [],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      skills: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            description: { type: 'string' },
+            capabilities: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['id', 'name', 'description', 'capabilities'],
+        },
+      },
+    },
+    required: ['skills'],
+  },
+  permissions: [],
+  requiredBindings: [],
+  networkRequirements: [],
+};
+
+export function createSkillListInstalledHandler(deps: SkillListInstalledDeps): ToolHandler {
+  return {
+    manifest: SKILL_LIST_INSTALLED_MANIFEST,
+    async execute(_args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
+      const skills = await deps.listInstalled();
+      return { skills };
+    },
+  };
+}

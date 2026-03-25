@@ -18,11 +18,22 @@ export async function addSecret(
   tsGen: () => IsoDateString,
 ): Promise<SecretRecord> {
   const key = getDerivedKey();
+
+  // Auto-deduplicate: if a secret with this name exists, suffix with -2, -3, etc.
+  let uniqueName = name;
+  if (await secretRepo.getByName(uniqueName)) {
+    let suffix = 2;
+    while (await secretRepo.getByName(`${name}-${suffix}`)) {
+      suffix++;
+    }
+    uniqueName = `${name}-${suffix}`;
+  }
+
   const { ciphertext, iv } = await encrypt(key, plaintext);
   const now = tsGen();
   const record: SecretRecord = {
     id: idGen(),
-    name,
+    name: uniqueName,
     encryptedValue: ciphertext,
     iv,
     createdAt: now,

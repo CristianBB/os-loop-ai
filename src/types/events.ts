@@ -8,6 +8,11 @@ export type RuntimeEventType =
   | 'run.status'
   | 'run.completed'
   | 'run.failed'
+  | 'run.paused'
+  | 'run.resumed'
+  | 'run.interrupted'
+  | 'run.cancelled'
+  | 'run.checkpoint'
   | 'thinking.started'
   | 'thinking.updated'
   | 'thinking.completed'
@@ -25,6 +30,15 @@ export type RuntimeEventType =
   | 'skill.install.completed'
   | 'skill.generate.started'
   | 'skill.generate.completed'
+  | 'skill.sandbox.started'
+  | 'skill.sandbox.failed'
+  | 'skill.llm.called'
+  | 'skill.oauth.initiated'
+  | 'skill.oauth.refreshed'
+  | 'skill.oauth.refresh_failed'
+  | 'skill.tool.registered'
+  | 'skill.setup.required'
+  | 'approval.created'
   | 'approval.requested'
   | 'approval.resolved'
   | 'assistant.message.started'
@@ -32,13 +46,16 @@ export type RuntimeEventType =
   | 'assistant.message.completed'
   | 'memory.persisted'
   | 'conversation.compacted'
+  | 'document.changed'
+  | 'document.rolledback'
   | 'voice.state.changed';
 
 // --- Payload interfaces for each event type ---
 
 export interface RunCreatedPayload {
   sessionId: string;
-  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response';
+  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery';
+  predecessorRunId?: string;
 }
 
 export interface RunStatusPayload {
@@ -48,7 +65,7 @@ export interface RunStatusPayload {
 
 export interface RunCompletedPayload {
   summary: string;
-  decisionsExecuted: number;
+  toolCallsExecuted: number;
   duration: number;
 }
 
@@ -121,22 +138,28 @@ export interface MarketplaceSearchStartedPayload {
 
 export interface MarketplaceSearchCompletedPayload {
   resultCount: number;
-  results: Array<{ id: string; name: string; description: string }>;
+  results: Array<{ sourceRepositoryId: string; skillSlug: string; title: string; shortDescription: string; sourceRepositoryUrl: string }>;
+  sourcesSummary: Array<{ sourceId: string; sourceLabel: string; status: string; resultCount: number; errorMessage?: string }>;
 }
 
 export interface SkillInstallStartedPayload {
   skillId: string;
   skillName: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
 }
 
 export interface SkillInstallCompletedPayload {
   skillId: string;
   skillName: string;
   version: string;
+  sourceRepositoryId: string;
+  sourceRepositoryUrl: string;
 }
 
 export interface SkillGenerateStartedPayload {
   description: string;
+  fallbackAfterSearch: boolean;
 }
 
 export interface SkillGenerateCompletedPayload {
@@ -144,7 +167,71 @@ export interface SkillGenerateCompletedPayload {
   skillName: string;
 }
 
+export interface SkillSandboxStartedPayload {
+  skillId: string;
+  skillName: string;
+  isolation: string;
+}
+
+export interface SkillSandboxFailedPayload {
+  skillId: string;
+  error: string;
+}
+
+export interface SkillLlmCalledPayload {
+  skillId: string;
+  purposeId: string;
+  tokensUsed: { prompt: number; completion: number };
+}
+
+export interface SkillOAuthInitiatedPayload {
+  skillId: string;
+  providerId: string;
+}
+
+export interface SkillOAuthRefreshedPayload {
+  skillId: string;
+  providerId: string;
+}
+
+export interface SkillOAuthRefreshFailedPayload {
+  skillId: string;
+  providerId: string;
+  error: string;
+}
+
+export interface SkillToolRegisteredPayload {
+  skillId: string;
+  toolName: string;
+}
+
+export interface SkillSetupOAuthProvider {
+  providerId: string;
+  displayName: string;
+  grantType: 'authorization_code' | 'client_credentials';
+  authorizationUrl: string;
+  tokenUrl: string;
+  scopes: string[];
+  pkceRequired: boolean;
+  clientIdBinding: string;
+  clientSecretBinding?: string;
+  redirectPath: string;
+}
+
+export interface SkillSetupRequiredPayload {
+  skillId: string;
+  skillName: string;
+  requiredBindings: Array<{
+    name: string;
+    scope: string;
+    description: string;
+    required: boolean;
+  }>;
+  oauthProviders?: SkillSetupOAuthProvider[];
+}
+
 export interface ApprovalRequestedPayload {
+  requestId: string;
   action: string;
   reason: string;
   options: string[];
@@ -181,8 +268,57 @@ export interface ConversationCompactedPayload {
 }
 
 export interface VoiceStateChangedPayload {
+  voiceSessionId: string;
   state: VoiceSessionState;
   metadata: Record<string, unknown> | null;
+}
+
+export interface RunInterruptedPayload {
+  runId: string;
+  reason: string;
+  checkpointId: string | null;
+}
+
+export interface RunCancelledPayload {
+  runId: string;
+  reason: string;
+}
+
+export interface RunCheckpointPayload {
+  runId: string;
+  checkpointId: string;
+  phase: string;
+  iteration: number;
+}
+
+export interface RunPausedPayload {
+  runId: string;
+  reason: string;
+}
+
+export interface RunResumedPayload {
+  runId: string;
+  approvalRequestId: string;
+}
+
+export interface ApprovalCreatedPayload {
+  requestId: string;
+  runId: string;
+  action: string;
+  reason: string;
+}
+
+export interface DocumentChangedPayload {
+  changeLogId: string;
+  documentType: string;
+  documentId: string;
+  initiatedBy: 'agent' | 'user';
+}
+
+export interface DocumentRolledbackPayload {
+  changeLogId: string;
+  documentType: string;
+  documentId: string;
 }
 
 // --- Mapped type: event type string -> payload ---
@@ -192,6 +328,11 @@ export interface RuntimeEventPayloadMap {
   'run.status': RunStatusPayload;
   'run.completed': RunCompletedPayload;
   'run.failed': RunFailedPayload;
+  'run.paused': RunPausedPayload;
+  'run.resumed': RunResumedPayload;
+  'run.interrupted': RunInterruptedPayload;
+  'run.cancelled': RunCancelledPayload;
+  'run.checkpoint': RunCheckpointPayload;
   'thinking.started': ThinkingStartedPayload;
   'thinking.updated': ThinkingUpdatedPayload;
   'thinking.completed': ThinkingCompletedPayload;
@@ -209,6 +350,15 @@ export interface RuntimeEventPayloadMap {
   'skill.install.completed': SkillInstallCompletedPayload;
   'skill.generate.started': SkillGenerateStartedPayload;
   'skill.generate.completed': SkillGenerateCompletedPayload;
+  'skill.sandbox.started': SkillSandboxStartedPayload;
+  'skill.sandbox.failed': SkillSandboxFailedPayload;
+  'skill.llm.called': SkillLlmCalledPayload;
+  'skill.oauth.initiated': SkillOAuthInitiatedPayload;
+  'skill.oauth.refreshed': SkillOAuthRefreshedPayload;
+  'skill.oauth.refresh_failed': SkillOAuthRefreshFailedPayload;
+  'skill.tool.registered': SkillToolRegisteredPayload;
+  'skill.setup.required': SkillSetupRequiredPayload;
+  'approval.created': ApprovalCreatedPayload;
   'approval.requested': ApprovalRequestedPayload;
   'approval.resolved': ApprovalResolvedPayload;
   'assistant.message.started': AssistantMessageStartedPayload;
@@ -216,6 +366,8 @@ export interface RuntimeEventPayloadMap {
   'assistant.message.completed': AssistantMessageCompletedPayload;
   'memory.persisted': MemoryPersistedPayload;
   'conversation.compacted': ConversationCompactedPayload;
+  'document.changed': DocumentChangedPayload;
+  'document.rolledback': DocumentRolledbackPayload;
   'voice.state.changed': VoiceStateChangedPayload;
 }
 
@@ -241,6 +393,11 @@ export type RunCreatedEvent = RuntimeEventOf<'run.created'>;
 export type RunStatusEvent = RuntimeEventOf<'run.status'>;
 export type RunCompletedEvent = RuntimeEventOf<'run.completed'>;
 export type RunFailedEvent = RuntimeEventOf<'run.failed'>;
+export type RunPausedEvent = RuntimeEventOf<'run.paused'>;
+export type RunResumedEvent = RuntimeEventOf<'run.resumed'>;
+export type RunInterruptedEvent = RuntimeEventOf<'run.interrupted'>;
+export type RunCancelledEvent = RuntimeEventOf<'run.cancelled'>;
+export type RunCheckpointEvent = RuntimeEventOf<'run.checkpoint'>;
 export type ThinkingStartedEvent = RuntimeEventOf<'thinking.started'>;
 export type ThinkingUpdatedEvent = RuntimeEventOf<'thinking.updated'>;
 export type ThinkingCompletedEvent = RuntimeEventOf<'thinking.completed'>;
@@ -258,6 +415,15 @@ export type SkillInstallStartedEvent = RuntimeEventOf<'skill.install.started'>;
 export type SkillInstallCompletedEvent = RuntimeEventOf<'skill.install.completed'>;
 export type SkillGenerateStartedEvent = RuntimeEventOf<'skill.generate.started'>;
 export type SkillGenerateCompletedEvent = RuntimeEventOf<'skill.generate.completed'>;
+export type SkillSandboxStartedEvent = RuntimeEventOf<'skill.sandbox.started'>;
+export type SkillSandboxFailedEvent = RuntimeEventOf<'skill.sandbox.failed'>;
+export type SkillLlmCalledEvent = RuntimeEventOf<'skill.llm.called'>;
+export type SkillOAuthInitiatedEvent = RuntimeEventOf<'skill.oauth.initiated'>;
+export type SkillOAuthRefreshedEvent = RuntimeEventOf<'skill.oauth.refreshed'>;
+export type SkillOAuthRefreshFailedEvent = RuntimeEventOf<'skill.oauth.refresh_failed'>;
+export type SkillToolRegisteredEvent = RuntimeEventOf<'skill.tool.registered'>;
+export type SkillSetupRequiredEvent = RuntimeEventOf<'skill.setup.required'>;
+export type ApprovalCreatedEvent = RuntimeEventOf<'approval.created'>;
 export type ApprovalRequestedEvent = RuntimeEventOf<'approval.requested'>;
 export type ApprovalResolvedEvent = RuntimeEventOf<'approval.resolved'>;
 export type AssistantMessageStartedEvent = RuntimeEventOf<'assistant.message.started'>;
@@ -265,4 +431,6 @@ export type AssistantMessageDeltaEvent = RuntimeEventOf<'assistant.message.delta
 export type AssistantMessageCompletedEvent = RuntimeEventOf<'assistant.message.completed'>;
 export type MemoryPersistedEvent = RuntimeEventOf<'memory.persisted'>;
 export type ConversationCompactedEvent = RuntimeEventOf<'conversation.compacted'>;
+export type DocumentChangedEvent = RuntimeEventOf<'document.changed'>;
+export type DocumentRolledbackEvent = RuntimeEventOf<'document.rolledback'>;
 export type VoiceStateChangedEvent = RuntimeEventOf<'voice.state.changed'>;

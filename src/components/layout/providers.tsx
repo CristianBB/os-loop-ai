@@ -15,7 +15,6 @@ import {
   DexieRuntimeEventLogRepository,
 } from '@/lib/db/repositories/runtime.repository';
 import {
-  DexieSkillDraftRepository,
   DexieSkillPackageRepository,
 } from '@/lib/db/repositories/skill.repository';
 import {
@@ -26,13 +25,55 @@ import {
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import { createNoopMarketplaceAdapter } from '@/lib/marketplace/noop-marketplace-adapter';
+import { createOfficialGitHubMarketplaceAdapter } from '@/lib/marketplace/github/official-github-marketplace-adapter';
+import {
+  DexieRepositorySourceRepository,
+} from '@/lib/db/repositories/marketplace.repository';
+import {
+  DexieSecretRecordRepository,
+  DexieCredentialBindingRepository,
+} from '@/lib/db/repositories/vault.repository';
+import { DexieOAuthTokenRepository } from '@/lib/db/repositories/oauth-token.repository';
+import {
+  DexieApprovalRequestRepository,
+  DexieApprovalDecisionRepository,
+} from '@/lib/db/repositories/approval.repository';
+import { DexieAgentChangeLogRepository } from '@/lib/db/repositories/change-log.repository';
+import { DexieRunCheckpointRepository } from '@/lib/db/repositories/run-checkpoint.repository';
+import { createRunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
+import { RunRuntimeManagerContext } from '@/stores/run-runtime-manager-context';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
+import { createSettingsStore } from '@/stores/settings-store';
+import { SettingsStoreContext } from '@/stores/settings-store-context';
+import { createApprovalStore } from '@/stores/approval-store';
+import { ApprovalStoreContext } from '@/stores/approval-store-context';
+import { createMemoryStore } from '@/stores/memory-store';
+import { MemoryStoreContext } from '@/stores/memory-store-context';
+import { createVaultStore } from '@/stores/vault-store';
+import { VaultStoreContext } from '@/stores/vault-store-context';
+import { createAgentDocumentStore } from '@/stores/agent-document-store';
+import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
+import { useRunReattachment } from '@/hooks/use-run-reattachment';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
+import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
+import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
+import { BrowserTransformersEmbeddingProvider } from '@/lib/memory/browser-transformers-embedding-provider';
+import {
+  DexieScheduledTaskRepository,
+  DexieScheduledRunRepository,
+} from '@/lib/db/repositories/scheduler.repository';
+import { createSchedulerStore } from '@/stores/scheduler-store';
+import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
+import { createSchedulerRuntimeRunner } from '@/lib/scheduler/scheduler-runtime-runner';
+import { createObservabilityStore } from '@/stores/observability-store';
+import { ObservabilityStoreContext } from '@/stores/observability-store-context';
+import { createOnboardingStore } from '@/stores/onboarding-store';
+import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
+import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -47,11 +88,12 @@ const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
 
 function RuntimeEventConnector() {
   useRuntimeEvents();
+  useRunReattachment();
   return null;
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const { chatStore, skillStore, eventBus } = useMemo(() => {
+  const stores = useMemo(() => {
     const db = getDatabase();
 
     const sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
@@ -63,11 +105,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runStepRepo = new DexieAgentRunStepRepository(db.agentRunSteps);
     const eventLogRepo = new DexieRuntimeEventLogRepository(db.runtimeEventLogs);
 
-    const draftRepo = new DexieSkillDraftRepository(db.skillDrafts);
     const packageRepo = new DexieSkillPackageRepository(db.skillPackages);
     const installedSkillRepo = new DexieInstalledSkillRepository(db.installedSkillRecords);
     const updateRecordRepo = new DexieSkillUpdateRecordRepository(db.skillUpdateRecords);
     const cachedMetaRepo = new DexieMarketplaceCachedMetaRepository(db.marketplaceCachedMeta);
+
+    const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
+    const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
+    const oauthTokenRepo = new DexieOAuthTokenRepository(db.oauthTokens);
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const approvalDecisionRepo = new DexieApprovalDecisionRepository(db.approvalDecisions);
+    const changeLogRepo = new DexieAgentChangeLogRepository(db.agentChangeLogs);
 
     const bus = createRuntimeEventBus({
       idGen: generateId,
@@ -75,9 +123,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventLogRepo,
     });
 
+    const embeddingProvider = new BrowserTransformersEmbeddingProvider();
     const skillRegistry = createSkillRegistry();
     const toolRegistry = createToolRegistry();
-    const marketplaceAdapter = createNoopMarketplaceAdapter();
+    const repositoryAdapter = createOfficialGitHubMarketplaceAdapter();
+    const repositorySourceRepo = new DexieRepositorySourceRepository(db.repositorySources);
+    const runCheckpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -89,10 +141,28 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo,
       memoryRepo,
       packageRepo,
-      draftRepo,
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
+      repositorySourceRepo,
+      repositoryAdapter,
+      embeddingProvider,
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      changeLogRepo,
+      secretRepo,
+      bindingRepo,
+      oauthTokenRepo,
+      runCheckpointRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const runRuntimeManager = createRunRuntimeManager({
+      runtimeRunner,
+      eventBus: bus,
+      runRepo,
+      checkpointRepo: runCheckpointRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -103,43 +173,223 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo,
       eventBus: bus,
       runtimeRunner,
+      runRuntimeManager,
       agentId: DEFAULT_AGENT_ID,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
 
     const skill = createSkillStore({
-      draftRepo,
       packageRepo,
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
-      marketplaceRemoteAdapter: marketplaceAdapter,
+      repositorySourceRepo,
+      repositoryAdapter,
       skillRegistry,
       toolRegistry,
+      eventBus: bus,
+      llmProviderResolver: async () => {
+        const agentState = await loadAgentStateBundle(agentDocumentRepo);
+        return resolveLlmProvider(agentState.settings, secretRepo);
+      },
+      secretRepo,
+      bindingRepo,
+      oauthTokenRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const settings = createSettingsStore({
+      agentDocumentRepo,
+      secretRepo,
+      bindingRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const approval = createApprovalStore({
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      runRepo,
       eventBus: bus,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
 
-    return { chatStore: chat, skillStore: skill, eventBus: bus };
+    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
+    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
+
+    const schedulerRunner = createSchedulerRuntimeRunner({
+      agentId: DEFAULT_AGENT_ID,
+      eventBus: bus,
+      agentDocumentRepo,
+      runRepo,
+      runStepRepo,
+      sessionRepo,
+      messageRepo,
+      checkpointRepo,
+      memoryRepo,
+      packageRepo,
+      installedSkillRepo,
+      updateRecordRepo,
+      cachedMetaRepo,
+      repositorySourceRepo,
+      repositoryAdapter,
+      scheduledRunRepo,
+      embeddingProvider,
+      approvalRequestRepo,
+      approvalDecisionRepo,
+      changeLogRepo,
+      secretRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const scheduler = createSchedulerStore({
+      taskRepo: scheduledTaskRepo,
+      runRepo: scheduledRunRepo,
+      executeScheduledRun: schedulerRunner,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const observability = createObservabilityStore({
+      runRepo,
+      runStepRepo,
+      eventLogRepo,
+    });
+
+    const onboarding = createOnboardingStore({
+      agentDocumentRepo,
+      secretRepo,
+      bindingRepo,
+      sessionRepo,
+      messageRepo,
+      db,
+      embeddingProvider,
+      agentId: DEFAULT_AGENT_ID,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const memory = createMemoryStore({ memoryRepo });
+
+    const agentDocument = createAgentDocumentStore({ agentDocumentRepo });
+
+    const vault = createVaultStore({
+      secretRepo,
+      bindingRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    return {
+      chatStore: chat,
+      skillStore: skill,
+      settingsStore: settings,
+      approvalStore: approval,
+      schedulerStore: scheduler,
+      observabilityStore: observability,
+      onboardingStore: onboarding,
+      memoryStore: memory,
+      agentDocumentStore: agentDocument,
+      vaultStore: vault,
+      eventBus: bus,
+      runRuntimeManager,
+      messageRepo,
+      runRepo,
+      runCheckpointRepo,
+      approvalRequestRepo,
+    };
   }, []);
 
+  const {
+    chatStore, skillStore, settingsStore, approvalStore,
+    schedulerStore, observabilityStore, onboardingStore,
+    memoryStore, agentDocumentStore, vaultStore, eventBus,
+    runRuntimeManager, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo,
+  } = stores;
+
   useEffect(() => {
-    chatStore.getState().loadSessions();
-    skillStore.getState().loadDrafts();
-    skillStore.getState().loadPackages();
-    skillStore.getState().loadInstalledRecords();
-  }, [chatStore, skillStore]);
+    let loaded = false;
+    const runLoaders = () => {
+      if (loaded) return;
+      loaded = true;
+      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo).then((recoverySummary) => {
+        // Map enriched details to InterruptedRunInfo for the store
+        if (recoverySummary.interruptedRuns.length > 0) {
+          const mappedRuns = recoverySummary.interruptedRuns.map((detail) => ({
+            runId: detail.runId,
+            sessionId: detail.sessionId,
+            classification: detail.classification,
+            lastUserMessagePreview: detail.lastUserMessagePreview,
+            interruptedAt: detail.interruptedAt,
+            toolCallsExecuted: detail.toolCallsExecuted,
+          }));
+          chatStore.getState().setAllInterruptedRuns(mappedRuns);
+          // Do NOT eagerly set interruptedRunInfo here — switchChat reads
+          // from interruptedRunsBySession when the user navigates to a session,
+          // ensuring the banner only appears for the correct active session.
+        }
+        chatStore.getState().loadSessions();
+        skillStore.getState().loadPackages();
+        skillStore.getState().loadInstalledRecords();
+        skillStore.getState().loadRepositorySources();
+        settingsStore.getState().loadSettings();
+        approvalStore.getState().loadPendingApprovals();
+        schedulerStore.getState().loadTasks();
+        schedulerStore.getState().startReconciler();
+        memoryStore.getState().loadEntries();
+        vaultStore.getState().loadSecrets();
+        vaultStore.getState().loadBindings();
+        agentDocumentStore.getState().loadAll();
+      });
+    };
+
+    if (onboardingStore.getState().stage === 'onboarding_complete') {
+      runLoaders();
+    }
+
+    const unsub = onboardingStore.subscribe((state) => {
+      if (state.stage === 'onboarding_complete') {
+        runLoaders();
+        unsub();
+      }
+    });
+
+    return () => {
+      unsub();
+      schedulerStore.getState().stopReconciler();
+    };
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo]);
 
   return (
-    <ChatStoreContext.Provider value={chatStore}>
-      <SkillStoreContext.Provider value={skillStore}>
-        <EventBusContext.Provider value={eventBus}>
-          <RuntimeEventConnector />
-          {children}
-        </EventBusContext.Provider>
-      </SkillStoreContext.Provider>
-    </ChatStoreContext.Provider>
+    <OnboardingStoreContext.Provider value={onboardingStore}>
+      <ChatStoreContext.Provider value={chatStore}>
+        <SkillStoreContext.Provider value={skillStore}>
+          <SettingsStoreContext.Provider value={settingsStore}>
+            <ApprovalStoreContext.Provider value={approvalStore}>
+              <SchedulerStoreContext.Provider value={schedulerStore}>
+                <ObservabilityStoreContext.Provider value={observabilityStore}>
+                  <MemoryStoreContext.Provider value={memoryStore}>
+                    <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
+                      <VaultStoreContext.Provider value={vaultStore}>
+                        <EventBusContext.Provider value={eventBus}>
+                          <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
+                            <RuntimeEventConnector />
+                            {children}
+                          </RunRuntimeManagerContext.Provider>
+                        </EventBusContext.Provider>
+                      </VaultStoreContext.Provider>
+                    </AgentDocumentStoreContext.Provider>
+                  </MemoryStoreContext.Provider>
+                </ObservabilityStoreContext.Provider>
+              </SchedulerStoreContext.Provider>
+            </ApprovalStoreContext.Provider>
+          </SettingsStoreContext.Provider>
+        </SkillStoreContext.Provider>
+      </ChatStoreContext.Provider>
+    </OnboardingStoreContext.Provider>
   );
 }

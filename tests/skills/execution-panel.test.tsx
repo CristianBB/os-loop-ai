@@ -24,9 +24,9 @@ beforeEach(() => {
 describe('ExecutionPanel', () => {
   it('shows Test Run button', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /test run/i })).toBeInTheDocument();
@@ -34,19 +34,19 @@ describe('ExecutionPanel', () => {
 
   it('shows args input', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     expect(screen.getByLabelText(/arguments/i)).toBeInTheDocument();
   });
 
   it('after execution shows overall status', async () => {
-    const draft = makeSkillDraft({ steps: [{ type: 'return', value: 'hello' }] });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();
@@ -57,18 +57,18 @@ describe('ExecutionPanel', () => {
     });
   });
 
-  it('shows per-step results', async () => {
-    const draft = makeSkillDraft({ steps: [{ type: 'return', value: 'hello' }] });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+  it('shows execution results', async () => {
+    const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /test run/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/return/i)).toBeInTheDocument();
+      expect(screen.getByText(/completed/i)).toBeInTheDocument();
     });
   });
 });

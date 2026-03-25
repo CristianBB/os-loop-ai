@@ -24,9 +24,9 @@ beforeEach(() => {
 describe('ValidationPanel', () => {
   it('shows Validate button', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ValidationPanel />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /validate/i })).toBeInTheDocument();
@@ -34,9 +34,9 @@ describe('ValidationPanel', () => {
 
   it('after validation with errors shows error list', async () => {
     const draft = makeSkillDraft({ name: '', description: '' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ValidationPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();
@@ -51,9 +51,9 @@ describe('ValidationPanel', () => {
       description: 'valid desc',
       manifest: makeSkillManifest(),
     });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ValidationPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();

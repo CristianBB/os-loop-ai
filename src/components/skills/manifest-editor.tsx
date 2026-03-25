@@ -60,7 +60,7 @@ export function ManifestEditor({
 
   function addPermission() {
     const perms = [...(manifest.permissions ?? [])];
-    perms.push({ type: 'network', scope: '', description: '' });
+    perms.push({ kind: 'network', scope: '', description: '' });
     onChange({ ...manifest, permissions: perms });
   }
 
@@ -103,14 +103,17 @@ export function ManifestEditor({
         {(manifest.permissions ?? []).map((perm, i) => (
           <div key={i} className="mt-1 flex items-center gap-2 text-xs">
             <select
-              value={perm.type}
-              onChange={(e) => updatePermission(i, 'type', e.target.value as SkillPermission['type'])}
+              value={perm.kind}
+              onChange={(e) => updatePermission(i, 'kind', e.target.value as SkillPermission['kind'])}
               className="rounded border border-input bg-background px-2 py-1"
             >
               <option value="network">network</option>
               <option value="storage">storage</option>
               <option value="vault">vault</option>
               <option value="conversation">conversation</option>
+              <option value="llm">llm</option>
+              <option value="browser">browser</option>
+              <option value="wasm">wasm</option>
             </select>
             <input
               value={perm.scope}

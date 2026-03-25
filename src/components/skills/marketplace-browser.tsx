@@ -3,17 +3,23 @@
 import { useState } from 'react';
 import { useSkillStore, useSkillStoreApi } from '@/stores/skill-store-context';
 import { MarketplaceSkillCard } from './marketplace-skill-card';
+import { RepositorySourcesPanel } from './repository-sources-panel';
 import { EmptyState } from '@/components/primitives/empty-state';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/ui/cn';
+import type { MarketplaceRepositorySkillRef } from '@/types/marketplace-repository';
 
 export function MarketplaceBrowser({ className }: { className?: string }) {
   const searchResults = useSkillStore((s) => s.marketplaceSearchResults);
   const searchLoading = useSkillStore((s) => s.marketplaceSearchLoading);
-  const selectedMarketplaceSkillId = useSkillStore((s) => s.selectedMarketplaceSkillId);
+  const selectedRef = useSkillStore((s) => s.selectedMarketplaceSkillRef);
   const storeApi = useSkillStoreApi();
 
+  const repositorySources = useSkillStore((s) => s.repositorySources);
+  const enabledCount = repositorySources.filter((s) => s.enabled).length;
+
   const [query, setQuery] = useState('');
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -21,14 +27,25 @@ export function MarketplaceBrowser({ className }: { className?: string }) {
     await storeApi.getState().searchMarketplace(query.trim());
   }
 
-  async function handleSelect(marketplaceId: string) {
-    storeApi.getState().selectMarketplaceSkill(marketplaceId);
-    await storeApi.getState().loadMarketplaceSkillDetails(marketplaceId);
+  async function handleSelect(skill: MarketplaceRepositorySkillRef) {
+    storeApi.getState().selectMarketplaceSkill(skill);
+    await storeApi.getState().loadMarketplaceSkillDetails(skill.sourceRepositoryId, skill.skillSlug);
   }
 
   return (
     <div className={cn('flex flex-col gap-3', className)}>
       <h2 className="text-sm font-semibold">Marketplace</h2>
+
+      <div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSourcesExpanded((prev) => !prev)}
+        >
+          Sources ({enabledCount})
+        </Button>
+        {sourcesExpanded && <RepositorySourcesPanel className="mt-2" />}
+      </div>
 
       <form onSubmit={handleSearch} className="flex gap-2">
         <input
@@ -54,14 +71,20 @@ export function MarketplaceBrowser({ className }: { className?: string }) {
         <div className="flex flex-col gap-2">
           {searchResults.results.map((skill) => (
             <MarketplaceSkillCard
-              key={skill.marketplaceId}
+              key={`${skill.sourceRepositoryId}::${skill.skillSlug}`}
               skill={skill}
-              selected={selectedMarketplaceSkillId === skill.marketplaceId}
-              onSelect={() => handleSelect(skill.marketplaceId)}
+              selected={selectedRef?.sourceRepositoryId === skill.sourceRepositoryId && selectedRef?.skillSlug === skill.skillSlug}
+              onSelect={() => handleSelect(skill)}
             />
           ))}
           <p className="text-xs text-muted-foreground">
             {searchResults.totalCount} result{searchResults.totalCount !== 1 ? 's' : ''}
+            {searchResults.sourcesSummary.length > 0 && (
+              <> from {searchResults.sourcesSummary.filter((s) => s.status === 'success').length} source{searchResults.sourcesSummary.filter((s) => s.status === 'success').length !== 1 ? 's' : ''}</>
+            )}
+            {searchResults.sourcesSummary.some((s) => s.status === 'error') && (
+              <>, {searchResults.sourcesSummary.filter((s) => s.status === 'error').length} unavailable</>
+            )}
           </p>
         </div>
       )}

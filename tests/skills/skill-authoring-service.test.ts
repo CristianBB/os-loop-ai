@@ -7,20 +7,21 @@ import {
   deleteDraft,
 } from '@/lib/skills/skill-authoring-service';
 import type { SkillAuthoringDeps } from '@/lib/skills/skill-authoring-service';
-import type { SkillDraft, UUIDv7, IsoDateString } from '@/types';
-import type { SkillDraftRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackage, UUIDv7, IsoDateString } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import { makeCreateDraftInput, makeSkillDraft, resetSkillIdCounter, makeSkillId, skillTs } from './skill-test-helpers';
 
-function createInMemoryDraftRepo(): SkillDraftRepository {
-  const store = new Map<string, SkillDraft>();
+function createInMemoryDraftRepo(): SkillPackageRepository {
+  const store = new Map<string, SkillPackage>();
   return {
     async get(id: string) { return store.get(id); },
     async getAll() { return [...store.values()]; },
-    async put(entity: SkillDraft) { store.set(entity.id, entity); return entity.id; },
-    async bulkPut(entities: SkillDraft[]) { entities.forEach((e) => store.set(e.id, e)); return entities.map((e) => e.id); },
+    async put(entity: SkillPackage) { store.set(entity.id, entity); return entity.id; },
+    async bulkPut(entities: SkillPackage[]) { entities.forEach((e) => store.set(e.id, e)); return entities.map((e) => e.id); },
     async delete(id: string) { store.delete(id); },
     async count() { return store.size; },
     async clear() { store.clear(); },
+    async getByLifecycleState() { return []; },
     async getBySourceType() { return []; },
     async getByAuthorshipOrigin() { return []; },
   };
@@ -28,7 +29,7 @@ function createInMemoryDraftRepo(): SkillDraftRepository {
 
 describe('SkillAuthoringService', () => {
   let deps: SkillAuthoringDeps;
-  let repo: SkillDraftRepository;
+  let repo: SkillPackageRepository;
   let callCount: number;
 
   beforeEach(() => {
@@ -36,7 +37,7 @@ describe('SkillAuthoringService', () => {
     callCount = 0;
     repo = createInMemoryDraftRepo();
     deps = {
-      draftRepo: repo,
+      packageRepo: repo,
       idGen: () => makeSkillId(),
       tsGen: () => {
         callCount++;
@@ -103,11 +104,11 @@ describe('SkillAuthoringService', () => {
       expect(updated.description).toBe('new desc');
     });
 
-    it('updates steps', async () => {
+    it('updates moduleSource', async () => {
       const draft = await createDraft(deps, makeCreateDraftInput());
-      const newSteps = [{ type: 'return' as const, value: 'updated' }];
-      const updated = await updateDraft(deps, draft.id, { steps: newSteps });
-      expect(updated.steps[0]).toEqual({ type: 'return', value: 'updated' });
+      const newModuleSource = 'export async function execute(args, host) { return "updated"; }';
+      const updated = await updateDraft(deps, draft.id, { moduleSource: newModuleSource });
+      expect(updated.moduleSource).toContain('updated');
     });
 
     it('bumps updatedAt', async () => {
@@ -127,7 +128,7 @@ describe('SkillAuthoringService', () => {
       const draft = await createDraft(deps, makeCreateDraftInput());
       const updated = await updateDraft(deps, draft.id, { name: 'changed' });
       expect(updated.description).toBe(draft.description);
-      expect(updated.steps).toEqual(draft.steps);
+      expect(updated.moduleSource).toEqual(draft.moduleSource);
     });
   });
 

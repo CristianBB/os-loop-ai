@@ -4,6 +4,7 @@ import type {
   ConversationStatus,
   ConversationMessage,
   ConversationCheckpointSummary,
+  MessageStatus,
 } from '@/types';
 import { DexieRepository } from './base.repository';
 import type {
@@ -53,6 +54,10 @@ export class DexieConversationMessageRepository
 
   async getCountBySessionId(sessionId: UUIDv7): Promise<number> {
     return this.table.where('sessionId').equals(sessionId).count();
+  }
+
+  async getByStatus(status: MessageStatus): Promise<ConversationMessage[]> {
+    return this.table.where('status').equals(status).toArray();
   }
 }
 

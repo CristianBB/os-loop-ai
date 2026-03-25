@@ -7,9 +7,6 @@ export type { SkillAuthoringDeps, CreateDraftInput, UpdateDraftInput } from './s
 export { createSkillRegistry } from './skill-registry';
 export type { SkillRegistry, SkillRegistration } from './skill-registry';
 
-export { executeSkill, evaluateExpression } from './skill-execution-service';
-export type { SkillExecutionDeps } from './skill-execution-service';
-
 export { activateSkill, disableSkill, enableSkill } from './skill-lifecycle-service';
 export type { SkillLifecycleDeps } from './skill-lifecycle-service';
 
@@ -18,3 +15,24 @@ export type { SkillImportExportDeps } from './skill-import-export-service';
 
 export { checkSkillCompatibility } from './skill-compatibility-service';
 export type { SkillCompatibilityDeps } from './skill-compatibility-service';
+
+export { generateSkill, generateSkillWithContext, parseModuleFromLlm, validateGeneratedModule, buildGenerationSystemPrompt } from './skill-generation-service';
+export type { SkillGenerationDeps, SkillGenerationResult, SkillGenerationStatus, ParsedSkillOutput } from './skill-generation-service';
+
+export { resolveOAuthProvider, enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-resolution-service';
+export type { WellKnownOAuthProvider, OAuthEnrichmentResult } from './oauth-provider-resolution-service';
+
+export { updateSkillWithLlm } from './skill-update-service';
+export type { SkillUpdateDeps, SkillUpdateResult } from './skill-update-service';
+
+export { executeSkillModule } from './skill-module-executor';
+export type { SkillModuleExecutorDeps, SkillModulePackage } from './skill-module-executor';
+
+export {
+  createInMemorySkillStorage,
+  createInMemoryOAuthTokenStore,
+  createPendingOAuthFlowInitiator,
+  createBrowserOAuthFlowInitiator,
+  createInMemoryWasmCache,
+} from './runtime-adapters';
+export type { SkillStorageFns, BrowserOAuthFlowDeps } from './runtime-adapters';

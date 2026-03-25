@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createChatStore } from '@/stores/chat-store';
-import type { ChatStoreDeps } from '@/stores/chat-store';
+import type { ChatStoreDeps, InterruptedRunInfo } from '@/stores/chat-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { UUIDv7 } from '@/types';
+import type { UUIDv7, IsoDateString } from '@/types';
 import {
   makeSession,
   makeMessage,
@@ -115,6 +115,7 @@ describe('ChatStore', () => {
       ...deps,
       runtimeRunner: {
         run,
+        async resumeFromCheckpoint() {},
       },
     });
     const sessionId = await store.getState().createChat();
@@ -127,6 +128,29 @@ describe('ChatStore', () => {
       sessionId,
       userMessage: 'Hello runtime',
     });
+  });
+
+  it('sendMessage clears activeEvents and pendingAssistantText from previous run', async () => {
+    const store = createChatStore(deps);
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+
+    // Simulate stale state from a prior run
+    store.getState().appendDelta('partial response');
+    store.getState().pushEvent({
+      eventId: '01942e8f-8e3a-7000-8000-000000000900' as UUIDv7,
+      runId: '01942e8f-8e3a-7000-8000-000000000901' as UUIDv7,
+      timestamp: '2025-01-15T10:30:00.000Z' as IsoDateString,
+      type: 'run.created',
+      payload: { sessionId, trigger: 'user_message' },
+    });
+    expect(store.getState().activeEvents).toHaveLength(1);
+    expect(store.getState().pendingAssistantText).toBe('partial response');
+
+    await store.getState().sendMessage('New question');
+
+    expect(store.getState().activeEvents).toEqual([]);
+    expect(store.getState().pendingAssistantText).toBe('');
   });
 
   it('appendDelta accumulates pending assistant text', () => {
@@ -150,5 +174,110 @@ describe('ChatStore', () => {
     expect(state.runError).toBe('Network error');
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0].role).toBe('user');
+  });
+
+  // ─── Hardening: interrupted run deduplication ───
+
+  it('setAllInterruptedRuns keeps only the most recent run per session', () => {
+    const store = createChatStore(deps);
+    const sessionA = '01942e8f-8e3a-7000-8000-000000000100' as UUIDv7;
+
+    const olderRun: InterruptedRunInfo = {
+      runId: '01942e8f-8e3a-7000-8000-000000000201' as UUIDv7,
+      sessionId: sessionA,
+      classification: { kind: 'retryable', lastUserMessageText: 'Old', lastUserMessageId: '01942e8f-8e3a-7000-8000-000000000301' as UUIDv7 },
+      lastUserMessagePreview: 'Old message',
+      interruptedAt: '2025-01-15T10:00:00.000Z' as IsoDateString,
+      toolCallsExecuted: 1,
+    };
+
+    const newerRun: InterruptedRunInfo = {
+      runId: '01942e8f-8e3a-7000-8000-000000000202' as UUIDv7,
+      sessionId: sessionA,
+      classification: { kind: 'resumable', checkpointId: '01942e8f-8e3a-7000-8000-000000000400' as UUIDv7, checkpointPhase: 'pre_llm_call', iteration: 3 },
+      lastUserMessagePreview: 'New message',
+      interruptedAt: '2025-01-15T11:00:00.000Z' as IsoDateString,
+      toolCallsExecuted: 5,
+    };
+
+    // Pass older first, then newer — the newer one should win
+    store.getState().setAllInterruptedRuns([olderRun, newerRun]);
+    expect(store.getState().interruptedRunsBySession[sessionA].runId).toBe(newerRun.runId);
+
+    // Also test reverse order — the newer one should still win
+    store.getState().setAllInterruptedRuns([newerRun, olderRun]);
+    expect(store.getState().interruptedRunsBySession[sessionA].runId).toBe(newerRun.runId);
+  });
+
+  it('switchChat loads interrupted run info from session map', async () => {
+    const store = createChatStore(deps);
+    const session = makeSession();
+    await deps.sessionRepo.put(session);
+
+    const interruptedRun: InterruptedRunInfo = {
+      runId: '01942e8f-8e3a-7000-8000-000000000201' as UUIDv7,
+      sessionId: session.id,
+      classification: { kind: 'resumable', checkpointId: '01942e8f-8e3a-7000-8000-000000000400' as UUIDv7, checkpointPhase: 'pre_llm_call', iteration: 2 },
+      lastUserMessagePreview: 'Hello',
+      interruptedAt: '2025-01-15T10:00:00.000Z' as IsoDateString,
+      toolCallsExecuted: 3,
+    };
+
+    store.getState().setAllInterruptedRuns([interruptedRun]);
+
+    // Initially no active interrupted run
+    expect(store.getState().interruptedRunInfo).toBeNull();
+
+    // Switching to the session loads the interrupted run
+    await store.getState().switchChat(session.id);
+    expect(store.getState().interruptedRunInfo).toEqual(interruptedRun);
+  });
+
+  it('switchChat does not show interrupted run for a different session', async () => {
+    const store = createChatStore(deps);
+    const session = makeSession();
+    await deps.sessionRepo.put(session);
+
+    const otherSession = '01942e8f-8e3a-7000-8000-000000000999' as UUIDv7;
+    const interruptedRun: InterruptedRunInfo = {
+      runId: '01942e8f-8e3a-7000-8000-000000000201' as UUIDv7,
+      sessionId: otherSession,
+      classification: { kind: 'retryable', lastUserMessageText: 'Hello', lastUserMessageId: '01942e8f-8e3a-7000-8000-000000000301' as UUIDv7 },
+      lastUserMessagePreview: 'Hello',
+      interruptedAt: '2025-01-15T10:00:00.000Z' as IsoDateString,
+      toolCallsExecuted: 0,
+    };
+
+    store.getState().setAllInterruptedRuns([interruptedRun]);
+    await store.getState().switchChat(session.id);
+
+    // Should NOT show the interrupted run for a different session
+    expect(store.getState().interruptedRunInfo).toBeNull();
+  });
+
+  it('dismissInterruptedRun removes entry from session map and resets state', () => {
+    const store = createChatStore(deps);
+    const sessionA = '01942e8f-8e3a-7000-8000-000000000100' as UUIDv7;
+
+    const run: InterruptedRunInfo = {
+      runId: '01942e8f-8e3a-7000-8000-000000000201' as UUIDv7,
+      sessionId: sessionA,
+      classification: { kind: 'unrecoverable', reason: 'No data' },
+      lastUserMessagePreview: null,
+      interruptedAt: '2025-01-15T10:00:00.000Z' as IsoDateString,
+      toolCallsExecuted: 0,
+    };
+
+    store.getState().setAllInterruptedRuns([run]);
+    store.getState().setInterruptedRunInfo(run);
+
+    expect(store.getState().interruptedRunInfo).not.toBeNull();
+    expect(store.getState().interruptedRunsBySession[sessionA]).toBeDefined();
+
+    store.getState().dismissInterruptedRun();
+
+    expect(store.getState().interruptedRunInfo).toBeNull();
+    expect(store.getState().interruptedRunsBySession[sessionA]).toBeUndefined();
+    expect(store.getState().runStatus).toBe('idle');
   });
 });

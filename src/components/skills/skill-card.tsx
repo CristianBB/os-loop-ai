@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/ui/cn';
 import { SkillStateBadge } from './skill-state-badge';
-import type { SkillDraft, SkillPackage, SkillLifecycleState } from '@/types';
+import type { SkillPackage, SkillLifecycleState } from '@/types';
 
 export interface SkillCardProps {
   name: string;
@@ -55,17 +55,6 @@ export function SkillCard({
       </div>
     </button>
   );
-}
-
-export function draftToCardProps(draft: SkillDraft): Omit<SkillCardProps, 'onClick' | 'selected'> {
-  return {
-    name: draft.name,
-    description: draft.description,
-    version: draft.version,
-    state: 'draft',
-    sourceType: draft.sourceType,
-    authorshipOrigin: draft.authorship.origin,
-  };
 }
 
 export function packageToCardProps(pkg: SkillPackage): Omit<SkillCardProps, 'onClick' | 'selected'> {

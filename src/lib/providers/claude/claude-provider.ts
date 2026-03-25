@@ -1,16 +1,15 @@
 import type {
   LlmProvider,
   LlmProviderCapabilities,
-  LlmTextChunk,
-  PlannerContext,
-  AgentDecision,
+  LlmResponse,
+  LlmResponseChunk,
+  ToolDefinition,
+  ToolCallRequest,
+  NormalizedMessage,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
 import { ProviderError, classifyHttpError } from '../provider-error';
-import { plannerContextToMessages, DECISION_ARRAY_SCHEMA } from '../context-mapper';
-import type { NormalizedMessage } from '../context-mapper';
-import { parseDecisionsFromJson } from '../response-parser';
 import { readSseStream } from '../sse-reader';
 
 // --- Vendor-local types (not exported) ---
@@ -32,7 +31,8 @@ interface ClaudeContentBlock {
 
 interface ClaudeStreamEvent {
   type: string;
-  delta?: { type: string; text?: string };
+  content_block?: { type: string; id?: string; name?: string };
+  delta?: { type: string; text?: string; partial_json?: string };
 }
 
 interface ClaudeToolDef {
@@ -70,24 +70,108 @@ export class ClaudeProvider implements LlmProvider {
     };
   }
 
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
+  async generateResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): Promise<LlmResponse> {
     const apiKey = await this.getApiKey();
-    const { system, messages } = toClaudeRequest(
-      plannerContextToMessages(context),
-    );
+    const { system, messages: claudeMessages } = toClaudeRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const claudeTools: ClaudeToolDef[] = tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.inputSchema,
+    }));
+
+    const body: Record<string, unknown> = {
+      model: this.config.model.modelId,
+      max_tokens: DEFAULT_MAX_TOKENS,
+      system,
+      messages: claudeMessages,
+    };
+
+    if (claudeTools.length > 0) {
+      body.tools = claudeTools;
+    }
 
     const response = await this.fetchWithErrorHandling(
       `${this.baseUrl}/messages`,
       {
         method: 'POST',
         headers: this.buildHeaders(apiKey),
-        body: JSON.stringify({
-          model: this.config.model.modelId,
-          max_tokens: DEFAULT_MAX_TOKENS,
-          system,
-          messages,
-          stream: true,
-        }),
+        body: JSON.stringify(body),
+      },
+    );
+
+    const result = (await response.json()) as {
+      content: Array<{
+        type: string;
+        text?: string;
+        id?: string;
+        name?: string;
+        input?: Record<string, unknown>;
+      }>;
+      stop_reason: string;
+    };
+
+    let textContent: string | null = null;
+    const toolCalls: ToolCallRequest[] = [];
+
+    for (const block of result.content ?? []) {
+      if (block.type === 'text' && block.text) {
+        textContent = (textContent ?? '') + block.text;
+      } else if (block.type === 'tool_use' && block.id && block.name) {
+        toolCalls.push({
+          id: block.id,
+          name: block.name,
+          args: block.input ?? {},
+        });
+      }
+    }
+
+    const stopReason = result.stop_reason === 'tool_use' ? 'tool_use' : 'end_turn';
+    return { textContent, toolCalls, stopReason };
+  }
+
+  async *generateResponseStream(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): AsyncGenerator<LlmResponseChunk> {
+    const apiKey = await this.getApiKey();
+    const { system, messages: claudeMessages } = toClaudeRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const claudeTools: ClaudeToolDef[] = tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.inputSchema,
+    }));
+
+    const body: Record<string, unknown> = {
+      model: this.config.model.modelId,
+      max_tokens: DEFAULT_MAX_TOKENS,
+      system,
+      messages: claudeMessages,
+      stream: true,
+    };
+
+    if (claudeTools.length > 0) {
+      body.tools = claudeTools;
+    }
+
+    const response = await this.fetchWithErrorHandling(
+      `${this.baseUrl}/messages`,
+      {
+        method: 'POST',
+        headers: this.buildHeaders(apiKey),
+        body: JSON.stringify(body),
       },
     );
 
@@ -100,79 +184,41 @@ export class ClaudeProvider implements LlmProvider {
       });
     }
 
+    // Track active content blocks by index
+    let activeToolCallId = '';
+    let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
+
     for await (const event of readSseStream(response.body)) {
       const parsed = JSON.parse(event.data) as ClaudeStreamEvent;
 
-      if (
-        parsed.type === 'content_block_delta' &&
-        parsed.delta?.type === 'text_delta' &&
-        parsed.delta.text
-      ) {
-        yield { content: parsed.delta.text, done: false };
-      }
-
-      if (parsed.type === 'message_stop') {
-        yield { content: '', done: true };
+      if (parsed.type === 'content_block_start') {
+        const block = (parsed as unknown as { content_block: { type: string; id?: string; name?: string } }).content_block;
+        if (block?.type === 'tool_use' && block.id && block.name) {
+          activeToolCallId = block.id;
+          yield { type: 'tool_call_start', callId: block.id, name: block.name };
+        }
+      } else if (parsed.type === 'content_block_delta') {
+        if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
+          yield { type: 'text_delta', content: parsed.delta.text };
+        } else if (parsed.delta?.type === 'input_json_delta' && parsed.delta.partial_json) {
+          yield { type: 'tool_call_delta', callId: activeToolCallId, argsFragment: parsed.delta.partial_json };
+        }
+      } else if (parsed.type === 'content_block_stop') {
+        if (activeToolCallId) {
+          yield { type: 'tool_call_end', callId: activeToolCallId };
+          activeToolCallId = '';
+        }
+      } else if (parsed.type === 'message_delta') {
+        const delta = (parsed as unknown as { delta: { stop_reason?: string } }).delta;
+        if (delta?.stop_reason === 'tool_use') {
+          stopReason = 'tool_use';
+        }
+      } else if (parsed.type === 'message_stop') {
+        break;
       }
     }
-  }
 
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    const apiKey = await this.getApiKey();
-    const { system, messages } = toClaudeRequest(
-      plannerContextToMessages(context),
-    );
-
-    const emitDecisionsTool: ClaudeToolDef = {
-      name: 'emit_decisions',
-      description:
-        'Emit the array of decisions the agent should execute. Always call this tool with the decisions array.',
-      input_schema: DECISION_ARRAY_SCHEMA,
-    };
-
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/messages`,
-      {
-        method: 'POST',
-        headers: this.buildHeaders(apiKey),
-        body: JSON.stringify({
-          model: this.config.model.modelId,
-          max_tokens: DEFAULT_MAX_TOKENS,
-          system,
-          messages,
-          tools: [emitDecisionsTool],
-          tool_choice: { type: 'tool', name: 'emit_decisions' },
-        }),
-      },
-    );
-
-    const body = (await response.json()) as {
-      content: Array<{
-        type: string;
-        name?: string;
-        input?: unknown;
-      }>;
-    };
-
-    const toolUse = body.content?.find(
-      (b) => b.type === 'tool_use' && b.name === 'emit_decisions',
-    );
-
-    if (!toolUse?.input) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No emit_decisions tool use in Claude response',
-        providerId: this.id,
-        vendor: 'claude',
-      });
-    }
-
-    const raw =
-      typeof toolUse.input === 'string'
-        ? toolUse.input
-        : JSON.stringify(toolUse.input);
-
-    return parseDecisionsFromJson(raw, this.id);
+    yield { type: 'done', stopReason };
   }
 
   private buildHeaders(apiKey: string): Record<string, string> {

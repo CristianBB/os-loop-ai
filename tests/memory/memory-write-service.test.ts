@@ -83,6 +83,167 @@ describe('acceptAndPersistMemory', () => {
     expect(retrieved!.content).toBe(candidate.content);
   });
 
+  it('updates existing entry when same category has high similarity', async () => {
+    // First write
+    const first = await acceptAndPersistMemory(
+      candidate, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Second write with same category and similar content (same embedding from fake embedder)
+    const similar: MemoryCandidateExtraction = {
+      sessionId: makeId(11),
+      messageId: makeId(21),
+      category: 'semantic',
+      content: 'User prefers TypeScript over JS',
+      confidence: 0.9,
+      importance: 0.85,
+    };
+
+    const second = await acceptAndPersistMemory(
+      similar, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Should reuse the same entry ID (update, not create)
+    expect(second.id).toBe(first.id);
+    // Content should be updated
+    expect(second.content).toBe(similar.content);
+    // Should have merged source refs
+    expect(second.sourceRefs).toHaveLength(2);
+    // Only one entry in the database
+    const all = await repo.getAll();
+    expect(all).toHaveLength(1);
+  });
+
+  it('creates new entry when same category but low similarity', async () => {
+    // First write
+    await acceptAndPersistMemory(
+      candidate, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Different embedder returns orthogonal vector
+    const differentEmbedder: EmbeddingProvider = {
+      model: 'test',
+      dimensions: 3,
+      embed: async () => new Float32Array([0.9, -0.1, 0.0]),
+      embedBatch: async (texts) => texts.map(() => new Float32Array([0.9, -0.1, 0.0])),
+    };
+
+    const different: MemoryCandidateExtraction = {
+      sessionId: makeId(12),
+      messageId: makeId(22),
+      category: 'semantic',
+      content: 'Something completely different',
+      confidence: 0.9,
+      importance: 0.8,
+    };
+
+    await acceptAndPersistMemory(
+      different, makeId(1), differentEmbedder, repo, idGen, tsGen,
+    );
+
+    // Should create a second entry
+    const all = await repo.getAll();
+    expect(all).toHaveLength(2);
+  });
+
+  it('creates new entry when different category even with high similarity', async () => {
+    // First write as 'semantic'
+    await acceptAndPersistMemory(
+      candidate, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Same content but different category
+    const userCandidate: MemoryCandidateExtraction = {
+      ...candidate,
+      category: 'user',
+    };
+
+    await acceptAndPersistMemory(
+      userCandidate, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    const all = await repo.getAll();
+    expect(all).toHaveLength(2);
+  });
+
+  it('user category creates separate entries for distinct facts', async () => {
+    // user category uses similarity dedup like other categories — distinct facts coexist
+    const userProfile: MemoryCandidateExtraction = {
+      sessionId: makeId(10),
+      messageId: makeId(20),
+      category: 'user',
+      content: 'Name: Alice, role: engineer',
+      confidence: 0.9,
+      importance: 0.9,
+    };
+
+    await acceptAndPersistMemory(
+      userProfile, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Completely different content with a different embedding
+    const differentEmbedder: EmbeddingProvider = {
+      model: 'test',
+      dimensions: 3,
+      embed: async () => new Float32Array([0.9, -0.1, 0.0]),
+      embedBatch: async (texts) => texts.map(() => new Float32Array([0.9, -0.1, 0.0])),
+    };
+
+    const differentFact: MemoryCandidateExtraction = {
+      sessionId: makeId(11),
+      messageId: makeId(21),
+      category: 'user',
+      content: 'Prefers dark mode and casual communication',
+      confidence: 0.95,
+      importance: 0.95,
+    };
+
+    await acceptAndPersistMemory(
+      differentFact, makeId(1), differentEmbedder, repo, idGen, tsGen,
+    );
+
+    // Distinct facts should create separate entries
+    const all = await repo.getByCategory('user');
+    expect(all).toHaveLength(2);
+  });
+
+  it('user category merges similar entries via dedup', async () => {
+    // Similar user memories (same embedding) should merge, not duplicate
+    const userFact: MemoryCandidateExtraction = {
+      sessionId: makeId(10),
+      messageId: makeId(20),
+      category: 'user',
+      content: 'User name is Alice',
+      confidence: 0.9,
+      importance: 0.9,
+    };
+
+    const first = await acceptAndPersistMemory(
+      userFact, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    const updatedFact: MemoryCandidateExtraction = {
+      sessionId: makeId(11),
+      messageId: makeId(21),
+      category: 'user',
+      content: 'User is called Alice',
+      confidence: 0.95,
+      importance: 0.95,
+    };
+
+    const second = await acceptAndPersistMemory(
+      updatedFact, makeId(1), fakeEmbedder, repo, idGen, tsGen,
+    );
+
+    // Same embedding → should merge into one entry
+    expect(second.id).toBe(first.id);
+    expect(second.content).toBe(updatedFact.content);
+    expect(second.sourceRefs).toHaveLength(2);
+
+    const all = await repo.getByCategory('user');
+    expect(all).toHaveLength(1);
+  });
+
   it('sourceRefs populated from candidate', async () => {
     const entry = await acceptAndPersistMemory(
       candidate, makeId(1), fakeEmbedder, repo, idGen, tsGen,

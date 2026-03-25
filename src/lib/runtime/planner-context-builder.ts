@@ -5,35 +5,36 @@ import type {
   MemoryCategory,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
+import { buildCoreAgentPrompt } from '@/lib/runtime/core-agent-prompt';
+import type { RuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
+import { formatCapabilitySnapshotForPrompt } from '@/lib/runtime/runtime-capability-snapshot';
 
 export interface PlannerContextBuilderInput {
   agentState: AgentStateBundle;
   recentRawMessages: ConversationMessage[];
   checkpointSummaries: ConversationCheckpointSummary[];
   retrievedMemories: Array<{ content: string; category: MemoryCategory; score: number }>;
-  toolSummaries: Array<{ id: string; name: string; description: string }>;
-  skillSummaries: Array<{
-    id: string;
-    name: string;
-    description: string;
-    capabilities: string[];
-  }>;
   activeObjective: string;
   maxRecentTurns?: number;
+  runtimeCapabilities?: RuntimeCapabilitySnapshot;
 }
 
 const DEFAULT_MAX_RECENT_TURNS = 15;
 
-function buildSystemPreamble(agentState: AgentStateBundle): string {
+function buildSystemPreamble(
+  agentState: AgentStateBundle,
+  runtimeCapabilities?: RuntimeCapabilitySnapshot,
+): string {
   const parts: string[] = [];
 
-  if (agentState.bootDefinition?.systemPromptPreamble) {
-    parts.push(agentState.bootDefinition.systemPromptPreamble);
-  }
+  const agentName = agentState.profile?.name ?? 'Loop';
+  const language = agentState.settings?.preferredLanguage ?? 'en';
+  const onboardingStage = runtimeCapabilities?.onboardingStage ?? 'onboarding_complete';
 
-  if (agentState.profile) {
-    const bio = agentState.profile.bio ? ` ${agentState.profile.bio}` : '';
-    parts.push(`You are ${agentState.profile.name}.${bio}`);
+  parts.push(buildCoreAgentPrompt({ agentName, language, onboardingStage }));
+
+  if (agentState.profile?.bio) {
+    parts.push(`Bio: ${agentState.profile.bio}`);
   }
 
   if (agentState.identity) {
@@ -49,6 +50,10 @@ function buildSystemPreamble(agentState: AgentStateBundle): string {
     const values = agentState.soul.values.join(', ');
     const tone = agentState.soul.toneGuidelines.join(', ');
     parts.push(`Principles: ${principles}. Values: ${values}. Tone: ${tone}.`);
+  }
+
+  if (runtimeCapabilities) {
+    parts.push(formatCapabilitySnapshotForPrompt(runtimeCapabilities));
   }
 
   return parts.join('\n\n');
@@ -71,6 +76,28 @@ function buildPoliciesString(agentState: AgentStateBundle): string {
   }
 
   return parts.join('\n');
+}
+
+function buildCurrentDocumentsSection(agentState: AgentStateBundle): string {
+  const sections: string[] = [];
+
+  const docEntries: Array<{ name: string; data: unknown }> = [
+    { name: 'agent_profile', data: agentState.profile },
+    { name: 'user_model', data: agentState.userModel },
+    { name: 'identity_definition', data: agentState.identity },
+    { name: 'soul_definition', data: agentState.soul },
+    { name: 'policy_set', data: agentState.policySet },
+  ];
+
+  for (const { name, data } of docEntries) {
+    if (data) {
+      sections.push(`### ${name}\n${JSON.stringify(data, null, 2)}`);
+    } else {
+      sections.push(`### ${name}\n(empty — not yet initialized)`);
+    }
+  }
+
+  return `## Current Agent Documents (use self_modify_document to update these)\n\n${sections.join('\n\n')}`;
 }
 
 function buildUserModelString(agentState: AgentStateBundle): string {
@@ -103,11 +130,10 @@ export function buildPlannerContext(input: PlannerContextBuilderInput): PlannerC
       : input.recentRawMessages;
 
   return {
-    systemPreamble: buildSystemPreamble(input.agentState),
+    systemPreamble: buildSystemPreamble(input.agentState, input.runtimeCapabilities),
     policies: buildPoliciesString(input.agentState),
     userModel: buildUserModelString(input.agentState),
-    toolSummaries: input.toolSummaries,
-    skillSummaries: input.skillSummaries,
+    currentDocuments: buildCurrentDocumentsSection(input.agentState),
     checkpointSummaries: input.checkpointSummaries,
     retrievedMemories: input.retrievedMemories,
     recentRawTurns,

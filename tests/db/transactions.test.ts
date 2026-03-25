@@ -75,7 +75,7 @@ describe('Database transactions', () => {
         status: 'running',
         startedAt: ts,
         completedAt: null,
-        decisionsExecuted: 0,
+        toolCallsExecuted: 0,
         error: null,
       };
 
@@ -85,8 +85,11 @@ describe('Database transactions', () => {
         id: makeId(2),
         runId: makeId(1),
         stepNumber: 1,
-        decision: { type: 'finalize_run' },
-        result: { type: 'finalize_run', summary: 'Done', totalDecisions: 1, totalDuration: 500 },
+        toolCallId: 'call-finalize-1',
+        toolName: 'finalize_run',
+        args: {},
+        result: JSON.stringify({ summary: 'Done', totalDecisions: 1, totalDuration: 500 }),
+        isError: false,
         startedAt: ts,
         completedAt: ts2,
       };
@@ -96,7 +99,7 @@ describe('Database transactions', () => {
       const updatedRun = await db.agentRuns.get(run.id);
       expect(updatedRun!.status).toBe('completed');
       expect(updatedRun!.completedAt).toBe(ts2);
-      expect(updatedRun!.decisionsExecuted).toBe(1);
+      expect(updatedRun!.toolCallsExecuted).toBe(1);
 
       const savedStep = await db.agentRunSteps.get(step.id);
       expect(savedStep).toBeDefined();
@@ -112,18 +115,27 @@ describe('Database transactions', () => {
         version: '1.0.0',
         sourceType: 'marketplace',
         lifecycleState: 'installed',
-        marketplaceId: 'mp-search-1',
+        sourceRepositoryUrl: null,
         author: 'dev',
         authorship: { origin: 'user' },
         manifest: {
+          schemaVersion: '2.0' as const,
           capabilities: ['search'],
           requiredBindings: [],
           permissions: [],
           inputSchema: {},
           outputSchema: {},
           compatibilityRequirements: [],
+          oauth: [],
+          llmUsage: [],
+          wasm: [],
+          views: [],
+          tools: [],
+          lifecycleHooks: [],
+          sandbox: { isolation: 'standard' as const, maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
         },
-        steps: [],
+        moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+        compiledModule: null,
         config: null,
         configSchema: null,
         runtimeDependencies: [],
@@ -131,13 +143,16 @@ describe('Database transactions', () => {
         docs: null,
         trustMetadata: null,
         installedAt: ts,
+        forkedFrom: null,
         createdAt: ts,
         updatedAt: ts,
       };
 
       const record: InstalledSkillRecord = {
         skillId: makeId(1),
-        marketplaceId: 'mp-search-1',
+        sourceRepositoryId: 'repo-official',
+        sourceRepositoryUrl: 'https://github.com/example/skills',
+        skillSlug: 'web-search',
         installedVersion: '1.0.0',
         latestVersion: null,
         installedAt: ts,
@@ -152,7 +167,7 @@ describe('Database transactions', () => {
       expect(savedPkg).toBeDefined();
       expect(savedPkg!.name).toBe('search');
       expect(savedRecord).toBeDefined();
-      expect(savedRecord!.marketplaceId).toBe('mp-search-1');
+      expect(savedRecord!.sourceRepositoryId).toBe('repo-official');
     });
   });
 });

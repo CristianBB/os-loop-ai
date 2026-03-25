@@ -8,11 +8,12 @@ import type {
   AgentRun,
   AgentRunStep,
   RuntimeEventLogRecord,
+  RunCheckpoint,
   SkillPackage,
-  SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
-  MarketplaceSkillRef,
+  MarketplaceRepositorySkillRef,
+  MarketplaceRepositorySource,
   SecretRecord,
   CredentialBinding,
   ApprovalRequest,
@@ -21,6 +22,10 @@ import type {
   ScheduledRun,
   SyncOperation,
   DeviceRecord,
+  VoiceSession,
+  AgentChangeLog,
+  SyncChangeRecord,
+  OAuthTokenRecord,
 } from '@/types';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
@@ -34,11 +39,12 @@ export class AppDatabase extends Dexie {
   agentRuns!: Table<AgentRun, string>;
   agentRunSteps!: Table<AgentRunStep, string>;
   runtimeEventLogs!: Table<RuntimeEventLogRecord, string>;
+  runCheckpoints!: Table<RunCheckpoint, string>;
   skillPackages!: Table<SkillPackage, string>;
-  skillDrafts!: Table<SkillDraft, string>;
   installedSkillRecords!: Table<InstalledSkillRecord, string>;
   skillUpdateRecords!: Table<SkillUpdateRecord, string>;
-  marketplaceCachedMeta!: Table<MarketplaceSkillRef, string>;
+  marketplaceCachedMeta!: Table<MarketplaceRepositorySkillRef, string>;
+  repositorySources!: Table<MarketplaceRepositorySource, string>;
   secretRecords!: Table<SecretRecord, string>;
   credentialBindings!: Table<CredentialBinding, string>;
   approvalRequests!: Table<ApprovalRequest, string>;
@@ -47,6 +53,10 @@ export class AppDatabase extends Dexie {
   scheduledRuns!: Table<ScheduledRun, string>;
   syncOperations!: Table<SyncOperation, string>;
   deviceRecords!: Table<DeviceRecord, string>;
+  voiceSessions!: Table<VoiceSession, string>;
+  agentChangeLogs!: Table<AgentChangeLog, string>;
+  syncChangeRecords!: Table<SyncChangeRecord, string>;
+  oauthTokens!: Table<OAuthTokenRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

@@ -2,17 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { MIGRATIONS } from '@/lib/db/migrations';
 
 describe('MIGRATIONS', () => {
-  it('exports a migrations record', () => {
+  it('exports a migrations record with version 3 (unified skills migration)', () => {
     expect(MIGRATIONS).toBeDefined();
     expect(typeof MIGRATIONS).toBe('object');
-  });
-
-  it('has no migration for version 1 (initial schema)', () => {
-    expect(MIGRATIONS[1]).toBeUndefined();
-  });
-
-  it('has a migration for version 2 (conversation schema update)', () => {
-    expect(MIGRATIONS[2]).toBeDefined();
-    expect(typeof MIGRATIONS[2]).toBe('function');
+    expect(Object.keys(MIGRATIONS)).toHaveLength(1);
+    expect(MIGRATIONS[3]).toBeDefined();
+    expect(typeof MIGRATIONS[3]).toBe('function');
   });
 });

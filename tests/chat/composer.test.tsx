@@ -72,14 +72,31 @@ describe('Composer', () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
-  it('input and button disabled during run', async () => {
+  it('input stays enabled during run but send button is disabled', async () => {
     const sessionId = await store.getState().createChat();
     await store.getState().switchChat(sessionId);
     await store.getState().sendMessage('Test');
 
     renderWithStore(<Composer />, store);
 
-    expect(screen.getByLabelText('Message input')).toBeDisabled();
+    expect(screen.getByLabelText('Message input')).toBeEnabled();
     expect(screen.getByLabelText('Send message')).toBeDisabled();
+  });
+
+  it('send via Enter is blocked during run', async () => {
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+    await store.getState().sendMessage('Initial');
+    const sendSpy = vi.spyOn(store.getState(), 'sendMessage');
+    sendSpy.mockClear();
+
+    renderWithStore(<Composer />, store);
+
+    const user = userEvent.setup();
+    const textarea = screen.getByLabelText('Message input');
+    await user.type(textarea, 'Hello');
+    await user.keyboard('{Enter}');
+
+    expect(sendSpy).not.toHaveBeenCalled();
   });
 });

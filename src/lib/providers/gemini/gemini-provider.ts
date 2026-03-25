@@ -1,16 +1,15 @@
 import type {
   LlmProvider,
   LlmProviderCapabilities,
-  LlmTextChunk,
-  PlannerContext,
-  AgentDecision,
+  LlmResponse,
+  LlmResponseChunk,
+  ToolDefinition,
+  ToolCallRequest,
+  NormalizedMessage,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
 import { ProviderError, classifyHttpError } from '../provider-error';
-import { plannerContextToMessages, DECISION_ARRAY_SCHEMA } from '../context-mapper';
-import type { NormalizedMessage } from '../context-mapper';
-import { parseDecisionsFromJson } from '../response-parser';
 import { readSseStream } from '../sse-reader';
 
 // --- Vendor-local types (not exported) ---
@@ -59,21 +58,107 @@ export class GeminiProvider implements LlmProvider {
     };
   }
 
-  async *generateStream(context: PlannerContext): AsyncGenerator<LlmTextChunk> {
+  async generateResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): Promise<LlmResponse> {
     const apiKey = await this.getApiKey();
-    const { systemInstruction, contents } = toGeminiRequest(
-      plannerContextToMessages(context),
-    );
+    const { systemInstruction, contents } = toGeminiRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
 
-    const url = `${this.baseUrl}/models/${this.config.model.modelId}:streamGenerateContent?alt=sse&key=${apiKey}`;
+    const url = `${this.baseUrl}/models/${this.config.model.modelId}:generateContent?key=${apiKey}`;
+
+    const body: Record<string, unknown> = {
+      systemInstruction,
+      contents,
+    };
+
+    if (tools.length > 0) {
+      body.tools = [{
+        functionDeclarations: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.inputSchema,
+        })),
+      }];
+    }
 
     const response = await this.fetchWithErrorHandling(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction,
-        contents,
-      }),
+      body: JSON.stringify(body),
+    });
+
+    const result = (await response.json()) as {
+      candidates: Array<{ content: { parts: GeminiPart[] }; finishReason?: string }>;
+    };
+
+    const candidate = result.candidates?.[0];
+    if (!candidate) {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'No candidates in Gemini response',
+        providerId: this.id,
+        vendor: 'gemini',
+      });
+    }
+
+    let textContent: string | null = null;
+    const toolCalls: ToolCallRequest[] = [];
+    let callCounter = 0;
+
+    for (const part of candidate.content?.parts ?? []) {
+      if (part.text) {
+        textContent = (textContent ?? '') + part.text;
+      }
+      if (part.functionCall) {
+        toolCalls.push({
+          id: `gemini_call_${callCounter++}`,
+          name: part.functionCall.name,
+          args: part.functionCall.args,
+        });
+      }
+    }
+
+    const stopReason = toolCalls.length > 0 ? 'tool_use' : 'end_turn';
+    return { textContent, toolCalls, stopReason };
+  }
+
+  async *generateResponseStream(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    tools: ToolDefinition[],
+  ): AsyncGenerator<LlmResponseChunk> {
+    const apiKey = await this.getApiKey();
+    const { systemInstruction, contents } = toGeminiRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const url = `${this.baseUrl}/models/${this.config.model.modelId}:streamGenerateContent?alt=sse&key=${apiKey}`;
+
+    const body: Record<string, unknown> = {
+      systemInstruction,
+      contents,
+    };
+
+    if (tools.length > 0) {
+      body.tools = [{
+        functionDeclarations: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.inputSchema,
+        })),
+      }];
+    }
+
+    const response = await this.fetchWithErrorHandling(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
 
     if (!response.body) {
@@ -85,67 +170,33 @@ export class GeminiProvider implements LlmProvider {
       });
     }
 
-    let lastDone = false;
+    let hasToolCalls = false;
+    let callCounter = 0;
+
     for await (const event of readSseStream(response.body)) {
       const chunk = JSON.parse(event.data) as GeminiStreamChunk;
       const candidate = chunk.candidates?.[0];
       if (!candidate) continue;
 
-      const text = candidate.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('') ?? '';
-      const done = candidate.finishReason != null;
-      lastDone = done;
+      for (const part of candidate.content?.parts ?? []) {
+        if (part.text) {
+          yield { type: 'text_delta', content: part.text };
+        }
+        if (part.functionCall) {
+          hasToolCalls = true;
+          const callId = `gemini_call_${callCounter++}`;
+          yield { type: 'tool_call_start', callId, name: part.functionCall.name };
+          yield { type: 'tool_call_delta', callId, argsFragment: JSON.stringify(part.functionCall.args) };
+          yield { type: 'tool_call_end', callId };
+        }
+      }
 
-      if (text || done) {
-        yield { content: text, done };
+      if (candidate.finishReason != null) {
+        break;
       }
     }
 
-    if (!lastDone) {
-      yield { content: '', done: true };
-    }
-  }
-
-  async generateDecisions(context: PlannerContext): Promise<AgentDecision[]> {
-    const apiKey = await this.getApiKey();
-    const { systemInstruction, contents } = toGeminiRequest(
-      plannerContextToMessages(context),
-    );
-
-    const url = `${this.baseUrl}/models/${this.config.model.modelId}:generateContent?key=${apiKey}`;
-
-    const response = await this.fetchWithErrorHandling(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction,
-        contents,
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: DECISION_ARRAY_SCHEMA,
-        },
-      }),
-    });
-
-    const body = (await response.json()) as {
-      candidates: Array<{ content: { parts: GeminiPart[] } }>;
-    };
-
-    const text = body.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? '')
-      .join('');
-
-    if (!text) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No content in Gemini response',
-        providerId: this.id,
-        vendor: 'gemini',
-      });
-    }
-
-    return parseDecisionsFromJson(text, this.id);
+    yield { type: 'done', stopReason: hasToolCalls ? 'tool_use' : 'end_turn' };
   }
 
   private async fetchWithErrorHandling(

@@ -3,8 +3,10 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { createChatStore, type ChatStoreDeps } from '@/stores/chat-store';
 import { ChatStoreContext } from '@/stores/chat-store-context';
+import { RunRuntimeManagerContext } from '@/stores/run-runtime-manager-context';
 import { ChatView } from '@/components/chat/chat-view';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import type { RunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
 import type { StoreApi } from 'zustand/vanilla';
 import type { ChatStoreState } from '@/stores/chat-store';
 import {
@@ -30,9 +32,24 @@ function createDeps(): ChatStoreDeps {
   };
 }
 
+const noopManager: RunRuntimeManager = {
+  async startRun() { return '' as import('@/types').UUIDv7; },
+  async resumeRun() { return '' as import('@/types').UUIDv7; },
+  async retryRun() { return '' as import('@/types').UUIDv7; },
+  getActiveRun() { return null; },
+  getActiveRunById() { return null; },
+  getAllActiveRuns() { return []; },
+  async cancelRun() {},
+  subscribeToRunChanges() { return () => {}; },
+  replayBufferedEvents() { return []; },
+  dispose() {},
+};
+
 function renderWithStore(ui: React.ReactElement, store: StoreApi<ChatStoreState>) {
   return render(
-    <ChatStoreContext.Provider value={store}>{ui}</ChatStoreContext.Provider>,
+    <RunRuntimeManagerContext.Provider value={noopManager}>
+      <ChatStoreContext.Provider value={store}>{ui}</ChatStoreContext.Provider>
+    </RunRuntimeManagerContext.Provider>,
   );
 }
 

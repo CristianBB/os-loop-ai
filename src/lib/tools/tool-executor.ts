@@ -93,8 +93,7 @@ export async function executeTool(
 
   // 3. Policy check
   const policyResult = evaluatePolicy(deps.policySet, {
-    type: 'tool',
-    toolId: request.toolId,
+    name: manifest.name,
     args: request.args,
   });
 

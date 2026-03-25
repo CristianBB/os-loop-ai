@@ -78,7 +78,7 @@ The following decisions are final. See [DECISIONS.md](./DECISIONS.md) for ration
 | [SOURCE_OF_TRUTH.md](./SOURCE_OF_TRUTH.md) | This file. Master reference. |
 | [DECISIONS.md](./DECISIONS.md) | Locked architecture decision records with rationale |
 | [REPOSITORY_STRUCTURE.md](./REPOSITORY_STRUCTURE.md) | Canonical directory layout and file conventions |
-| [RUNTIME_FLOW.md](./RUNTIME_FLOW.md) | Agent runtime loop, decision types, provider interfaces, planner context |
+| [RUNTIME_FLOW.md](./RUNTIME_FLOW.md) | Agent runtime loop, tool-based execution model, provider interfaces, planner context |
 | [CONVERSATIONS_AND_MEMORY.md](./CONVERSATIONS_AND_MEMORY.md) | Conversation entities, compaction rules, memory model, retrieval |
 | [SKILLS_AND_MARKETPLACE.md](./SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy |
 | [VAULT_AND_BINDINGS.md](./VAULT_AND_BINDINGS.md) | Secret management, encryption, binding model |

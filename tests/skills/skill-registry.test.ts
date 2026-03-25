@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
-import { makeSkillPackage, resetSkillIdCounter } from './skill-test-helpers';
+import { makeSkillPackage, makeSkillManifest, resetSkillIdCounter } from './skill-test-helpers';
 
 describe('SkillRegistry', () => {
   let registry: SkillRegistry;
@@ -28,8 +28,8 @@ describe('SkillRegistry', () => {
   });
 
   it('resolves by capability returns matching skills', () => {
-    const pkg1 = makeSkillPackage({ name: 'skill_a', lifecycleState: 'installed', manifest: { capabilities: ['search'], requiredBindings: [], permissions: [], inputSchema: { type: 'object' }, outputSchema: { type: 'object' }, compatibilityRequirements: [] } });
-    const pkg2 = makeSkillPackage({ name: 'skill_b', lifecycleState: 'installed', manifest: { capabilities: ['summarize'], requiredBindings: [], permissions: [], inputSchema: { type: 'object' }, outputSchema: { type: 'object' }, compatibilityRequirements: [] } });
+    const pkg1 = makeSkillPackage({ name: 'skill_a', lifecycleState: 'installed', manifest: makeSkillManifest({ capabilities: ['search'] }) });
+    const pkg2 = makeSkillPackage({ name: 'skill_b', lifecycleState: 'installed', manifest: makeSkillManifest({ capabilities: ['summarize'] }) });
     registry.register(pkg1);
     registry.register(pkg2);
     const results = registry.resolveByCapability('search');

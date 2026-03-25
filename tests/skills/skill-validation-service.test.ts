@@ -91,107 +91,32 @@ describe('validateSkillDraft', () => {
     });
   });
 
-  // --- Step validation ---
+  // --- Module source validation ---
 
-  describe('step validation', () => {
-    it('fails ToolCallStep with empty toolId', () => {
+  describe('module source validation', () => {
+    it('fails with empty moduleSource', () => {
       const draft = makeSkillDraft({
-        steps: [{ type: 'tool_call', toolId: '', args: {} }],
+        moduleSource: '',
       });
       const result = validateSkillDraft(draft, deps());
       expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('toolId'))).toBe(true);
+      expect(result.errors.some((e) => e.includes('moduleSource'))).toBe(true);
     });
 
-    it('fails LlmCallStep with empty prompt', () => {
+    it('warns when moduleSource has no execute function', () => {
       const draft = makeSkillDraft({
-        steps: [{ type: 'llm_call', prompt: '', model: null, temperature: null }],
+        moduleSource: 'export function run() { return 1; }',
       });
       const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('prompt'))).toBe(true);
+      expect(result.warnings.some((w) => w.includes('execute'))).toBe(true);
     });
 
-    it('fails ConditionStep with empty expression', () => {
+    it('passes when moduleSource contains execute function', () => {
       const draft = makeSkillDraft({
-        steps: [{
-          type: 'condition',
-          expression: '',
-          ifTrue: [{ type: 'return', value: 'yes' }],
-          ifFalse: [{ type: 'return', value: 'no' }],
-        }],
+        moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('expression'))).toBe(true);
-    });
-
-    it('fails LoopStep with empty body', () => {
-      const draft = makeSkillDraft({
-        steps: [{ type: 'loop', collection: '$items', itemVar: '$item', body: [], maxIterations: 10 }],
-      });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('body'))).toBe(true);
-    });
-
-    it('fails LoopStep with empty collection', () => {
-      const draft = makeSkillDraft({
-        steps: [{
-          type: 'loop',
-          collection: '',
-          itemVar: '$item',
-          body: [{ type: 'return', value: 'x' }],
-          maxIterations: 10,
-        }],
-      });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('collection'))).toBe(true);
-    });
-
-    it('fails InvokeSkillStep with empty skillId', () => {
-      const draft = makeSkillDraft({
-        steps: [{ type: 'invoke_skill', skillId: '', args: {} }],
-      });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('skillId'))).toBe(true);
-    });
-
-    it('passes ReturnStep always', () => {
-      const draft = makeSkillDraft({ steps: [{ type: 'return', value: null }] });
       const result = validateSkillDraft(draft, deps());
       expect(result.valid).toBe(true);
-    });
-
-    it('validates nested steps in ConditionStep recursively', () => {
-      const draft = makeSkillDraft({
-        steps: [{
-          type: 'condition',
-          expression: '$var',
-          ifTrue: [{ type: 'tool_call', toolId: '', args: {} }],
-          ifFalse: [{ type: 'return', value: 'no' }],
-        }],
-      });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('toolId'))).toBe(true);
-    });
-
-    it('validates nested steps in LoopStep recursively', () => {
-      const draft = makeSkillDraft({
-        steps: [{
-          type: 'loop',
-          collection: '$items',
-          itemVar: '$item',
-          body: [{ type: 'llm_call', prompt: '', model: null, temperature: null }],
-          maxIterations: 10,
-        }],
-      });
-      const result = validateSkillDraft(draft, deps());
-      expect(result.valid).toBe(false);
-      expect(result.errors.some((e) => e.includes('prompt'))).toBe(true);
     });
   });
 
@@ -201,7 +126,7 @@ describe('validateSkillDraft', () => {
     it('fails network permission with empty scope', () => {
       const draft = makeSkillDraft({
         manifest: makeSkillManifest({
-          permissions: [{ type: 'network', scope: '', description: 'Access API' }],
+          permissions: [{ kind: 'network', scope: '', description: 'Access API' }],
         }),
       });
       const result = validateSkillDraft(draft, deps());
@@ -212,7 +137,7 @@ describe('validateSkillDraft', () => {
     it('passes network permission with URL pattern scope', () => {
       const draft = makeSkillDraft({
         manifest: makeSkillManifest({
-          permissions: [{ type: 'network', scope: 'https://api.example.com/*', description: 'API' }],
+          permissions: [{ kind: 'network', scope: 'https://api.example.com/*', description: 'API' }],
         }),
       });
       const result = validateSkillDraft(draft, deps());
@@ -258,9 +183,9 @@ describe('validateSkillDraft', () => {
   // --- Tool existence check ---
 
   describe('tool existence check', () => {
-    it('warns when ToolCallStep references unknown tool', () => {
+    it('warns when requiredTools references unknown tool', () => {
       const draft = makeSkillDraft({
-        steps: [{ type: 'tool_call', toolId: 'nonexistent-tool', args: {} }],
+        requiredTools: ['nonexistent-tool'],
       });
       const result = validateSkillDraft(draft, deps());
       expect(result.warnings.some((w) => w.includes('nonexistent-tool'))).toBe(true);
@@ -272,7 +197,7 @@ describe('validateSkillDraft', () => {
       toolRegistry.register(handler);
 
       const draft = makeSkillDraft({
-        steps: [{ type: 'tool_call', toolId: manifest.id, args: {} }],
+        requiredTools: [manifest.id],
       });
       const result = validateSkillDraft(draft, deps());
       expect(result.warnings).toHaveLength(0);

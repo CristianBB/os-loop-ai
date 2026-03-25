@@ -2,25 +2,41 @@ import { describe, it, expect } from 'vitest';
 import { buildPlannerContext } from '@/lib/runtime/planner-context-builder';
 import {
   makeAgentStateBundle,
+  makeAgentSettings,
   makeUserMessage,
-  makeAssistantMessage,
+  StubLlmProvider,
+  makeTextResponse,
 } from './runtime-test-helpers';
+import { buildRuntimeCapabilitySnapshot } from '@/lib/runtime/runtime-capability-snapshot';
 import type { ConversationCheckpointSummary, UUIDv7, IsoDateString } from '@/types';
 
+function makeTestSnapshot(): ReturnType<typeof buildRuntimeCapabilitySnapshot> {
+  return buildRuntimeCapabilitySnapshot({
+    llmProvider: new StubLlmProvider([makeTextResponse('')]),
+    settings: makeAgentSettings({ defaultProvider: 'openai', model: 'gpt-4o' }),
+    toolSummaries: [{ id: 't1', name: 'local_datetime', description: 'Get date/time' }],
+    skillSummaries: [],
+    memoryCount: 5,
+    hasApiKey: true,
+    vaultHasSecrets: true,
+    onboardingStage: 'onboarding_complete',
+    locale: 'en',
+    pendingApprovalCount: 0,
+  });
+}
+
 describe('PlannerContextBuilder', () => {
-  it('constructs systemPreamble from boot preamble, profile, identity, and soul', () => {
+  it('constructs systemPreamble from core prompt, profile, identity, and soul', () => {
     const state = makeAgentStateBundle();
     const ctx = buildPlannerContext({
       agentState: state,
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
-    expect(ctx.systemPreamble).toContain('You are OS Loop AI.');
+    expect(ctx.systemPreamble).toContain('OS Loop AI');
     expect(ctx.systemPreamble).toContain('Test Agent');
     expect(ctx.systemPreamble).toContain('General assistant');
     expect(ctx.systemPreamble).toContain('helpful');
@@ -41,8 +57,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -57,8 +71,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -73,8 +85,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -91,8 +101,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: messages,
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
       maxRecentTurns: 10,
     });
@@ -111,8 +119,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: messages,
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -140,8 +146,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [checkpoint],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -160,8 +164,6 @@ describe('PlannerContextBuilder', () => {
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: memories,
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: '',
     });
 
@@ -171,35 +173,167 @@ describe('PlannerContextBuilder', () => {
     expect(ctx.retrievedMemories[0].score).toBe(0.92);
   });
 
-  it('passes tool and skill summaries through', () => {
-    const tools = [{ id: 't1', name: 'web_search', description: 'Search' }];
-    const skills = [{ id: 's1', name: 'summarize', description: 'Summarize', capabilities: ['text'] }];
-
-    const ctx = buildPlannerContext({
-      agentState: makeAgentStateBundle(),
-      recentRawMessages: [],
-      checkpointSummaries: [],
-      retrievedMemories: [],
-      toolSummaries: tools,
-      skillSummaries: skills,
-      activeObjective: '',
-    });
-
-    expect(ctx.toolSummaries).toEqual(tools);
-    expect(ctx.skillSummaries).toEqual(skills);
-  });
-
   it('passes active objective through', () => {
     const ctx = buildPlannerContext({
       agentState: makeAgentStateBundle(),
       recentRawMessages: [],
       checkpointSummaries: [],
       retrievedMemories: [],
-      toolSummaries: [],
-      skillSummaries: [],
       activeObjective: 'Help the user debug their app.',
     });
 
     expect(ctx.activeObjective).toBe('Help the user debug their app.');
+  });
+
+  it('includes runtime capability snapshot when provided', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+      runtimeCapabilities: makeTestSnapshot(),
+    });
+
+    expect(ctx.systemPreamble).toContain('## Runtime Status');
+    expect(ctx.systemPreamble).toContain('[active]');
+  });
+
+  it('omits runtime status section when runtimeCapabilities not provided', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+    });
+
+    expect(ctx.systemPreamble).not.toContain('## Runtime Status');
+  });
+
+  it('uses agent name from profile in core prompt', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+    });
+
+    expect(ctx.systemPreamble).toContain('You are Test Agent, the AI agent inside OS Loop AI');
+  });
+
+  it('includes onboarding stage in runtime status when snapshot provided', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+      runtimeCapabilities: makeTestSnapshot(),
+    });
+
+    expect(ctx.systemPreamble).toContain('Onboarding: onboarding_complete');
+  });
+
+  it('includes locale in runtime status when snapshot provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot({
+      llmProvider: new StubLlmProvider([makeTextResponse('')]),
+      settings: makeAgentSettings(),
+      toolSummaries: [],
+      skillSummaries: [],
+      memoryCount: 0,
+      hasApiKey: true,
+      vaultHasSecrets: false,
+      onboardingStage: 'onboarding_complete',
+      locale: 'fr',
+      pendingApprovalCount: 0,
+    });
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+      runtimeCapabilities: snapshot,
+    });
+
+    expect(ctx.systemPreamble).toContain('Language: fr');
+  });
+
+  it('includes reuse-before-generate section in system preamble', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+    });
+
+    expect(ctx.systemPreamble).toMatch(/reuse.before.generate/i);
+  });
+
+  it('includes self-modification rules in system preamble', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+    });
+
+    expect(ctx.systemPreamble).toMatch(/self.modif/i);
+  });
+
+  it('includes capability explanation structure in system preamble', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+    });
+
+    expect(ctx.systemPreamble).toMatch(/available now/i);
+    expect(ctx.systemPreamble).toMatch(/available after setup/i);
+  });
+
+  it('passes onboardingStage from snapshot to core prompt for non-complete stage', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot({
+      llmProvider: new StubLlmProvider([makeTextResponse('')]),
+      settings: makeAgentSettings(),
+      toolSummaries: [],
+      skillSummaries: [],
+      memoryCount: 0,
+      hasApiKey: false,
+      vaultHasSecrets: false,
+      onboardingStage: 'environment_ready',
+      locale: 'en',
+      pendingApprovalCount: 0,
+    });
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+      runtimeCapabilities: snapshot,
+    });
+
+    expect(ctx.systemPreamble).toContain('## Onboarding Behavior');
+    expect(ctx.systemPreamble).toMatch(/API key/i);
+  });
+
+  it('omits onboarding section when stage is onboarding_complete', () => {
+    const ctx = buildPlannerContext({
+      agentState: makeAgentStateBundle(),
+      recentRawMessages: [],
+      checkpointSummaries: [],
+      retrievedMemories: [],
+      activeObjective: '',
+      runtimeCapabilities: makeTestSnapshot(),
+    });
+
+    expect(ctx.systemPreamble).not.toContain('## Onboarding Behavior');
   });
 });
