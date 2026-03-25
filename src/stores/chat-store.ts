@@ -26,6 +26,7 @@ import type { SkillSetupReferenceBlock } from '@/types';
 import { maybeGenerateTitle } from '@/lib/conversations/title-service';
 import type { ChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import type { RunRuntimeManager, ActiveRunHandle } from '@/lib/runtime/run-runtime-manager';
+import type { CheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
 
 export interface ChatStoreDeps {
   sessionRepo: ConversationSessionRepository;
@@ -34,6 +35,7 @@ export interface ChatStoreDeps {
   eventBus: RuntimeEventBus;
   runtimeRunner?: ChatRuntimeRunner;
   runRuntimeManager?: RunRuntimeManager;
+  checkpointGc?: CheckpointGarbageCollector;
   agentId: UUIDv7;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -84,7 +86,7 @@ export interface ChatStoreState {
 }
 
 export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
-  const { sessionRepo, messageRepo, checkpointRepo, runtimeRunner, runRuntimeManager, agentId, idGen, tsGen } = deps;
+  const { sessionRepo, messageRepo, checkpointRepo, runtimeRunner, runRuntimeManager, checkpointGc, agentId, idGen, tsGen } = deps;
   const MAX_ACTIVE_EVENTS = 120;
 
   return createStore<ChatStoreState>((set, get) => ({
@@ -358,6 +360,9 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
       const newBySession = { ...get().interruptedRunsBySession };
       if (info) {
         delete newBySession[info.sessionId];
+        if (checkpointGc) {
+          void checkpointGc.collectDismissedRun(info.runId);
+        }
       }
       set({ interruptedRunInfo: null, interruptedRunsBySession: newBySession, runStatus: 'idle', runError: null });
     },

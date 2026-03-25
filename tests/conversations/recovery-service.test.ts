@@ -113,6 +113,8 @@ describe('recovery-service', () => {
       completedAt: null,
       toolCallsExecuted: 0,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     };
     await runRepo.put(run);
 
@@ -201,6 +203,8 @@ describe('recovery-service', () => {
       completedAt: null,
       toolCallsExecuted: 0,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     });
     await runRepo.put({
       id: idGen(),
@@ -211,6 +215,8 @@ describe('recovery-service', () => {
       completedAt: null,
       toolCallsExecuted: 0,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     });
 
     const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
@@ -237,6 +243,8 @@ describe('recovery-service', () => {
       completedAt: null,
       toolCallsExecuted: 2,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     };
     await runRepo.put(run);
 
@@ -265,6 +273,240 @@ describe('recovery-service', () => {
     expect(summary.interruptedRuns[0].originalStatus).toBe('waiting_approval');
   });
 
+  it('classifies waiting_approval with unconsumed approved approval as blocked_on_approval when no resumeRunFn', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const runId = idGen();
+    const sessionId = makeId(201);
+    const run: AgentRun = {
+      id: runId,
+      sessionId,
+      trigger: 'user_message',
+      status: 'waiting_approval',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 2,
+      error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'approved',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2, undefined, approvalRequestRepo);
+
+    // Run preserved as waiting_approval
+    const recovered = await runRepo.get(runId);
+    expect(recovered!.status).toBe('waiting_approval');
+
+    // Classified as blocked_on_approval (no resumeRunFn provided)
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].classification.kind).toBe('blocked_on_approval');
+  });
+
+  it('auto-resumes approved unconsumed approval when resumeRunFn provided', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const runId = idGen();
+    const sessionId = makeId(203);
+    const run: AgentRun = {
+      id: runId,
+      sessionId,
+      trigger: 'user_message',
+      status: 'waiting_approval',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 2,
+      error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'approved',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    let resumeCalled = false;
+    const resumeRunFn = async (_id: UUIDv7) => {
+      resumeCalled = true;
+      return { success: true };
+    };
+
+    const summary = await recoverOrphanedState(
+      messageRepo, runRepo, tsGen2, undefined, approvalRequestRepo, resumeRunFn,
+    );
+
+    expect(resumeCalled).toBe(true);
+    // Auto-resume succeeded — run should NOT appear in interruptedRuns
+    expect(summary.interruptedRuns).toHaveLength(0);
+  });
+
+  it('falls through to classification when auto-resume fails', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const runId = idGen();
+    const sessionId = makeId(204);
+    const run: AgentRun = {
+      id: runId,
+      sessionId,
+      trigger: 'user_message',
+      status: 'waiting_approval',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 2,
+      error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'approved',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    const resumeRunFn = async (_id: UUIDv7) => {
+      return { success: false, error: 'No checkpoint' };
+    };
+
+    const summary = await recoverOrphanedState(
+      messageRepo, runRepo, tsGen2, undefined, approvalRequestRepo, resumeRunFn,
+    );
+
+    // Auto-resume failed — run should still appear in interruptedRuns
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].classification.kind).toBe('blocked_on_approval');
+  });
+
+  it('classifies waiting_approval with resume_failed approval as resumable if checkpoint valid', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const checkpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
+    const runId = idGen();
+    const sessionId = makeId(202);
+    const run: AgentRun = {
+      id: runId,
+      sessionId,
+      trigger: 'user_message',
+      status: 'waiting_approval',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 2,
+      error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'resume_failed',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    const checkpoint: RunCheckpoint = {
+      id: idGen(),
+      runId,
+      sessionId,
+      phase: 'post_tool_result',
+      iteration: 1,
+      lastUserMessageId: null,
+      lastAssistantMessageId: null,
+      pendingToolCalls: [],
+      completedToolResults: [],
+      completedToolCallIds: [],
+      accumulatedRunMessages: [{ role: 'user', content: 'test' }],
+      systemPrompt: 'system',
+      activeObjective: 'obj',
+      createdAt: ts,
+    };
+    await checkpointRepo.put(checkpoint);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2, checkpointRepo, approvalRequestRepo);
+
+    // resume_failed approval is NOT pending/approved, so falls through to resumable check
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].classification.kind).toBe('resumable');
+  });
+
+  it('includes failed runs with resume_failed approvals as retryable', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+
+    // Create a user message so it's retryable
+    await persistUserMessage(
+      messageRepo, sessionRepo, session.id,
+      [{ type: 'text', text: 'Run the analysis' }], idGen, tsGen,
+    );
+
+    const runId = idGen();
+    const run: AgentRun = {
+      id: runId,
+      sessionId: session.id,
+      trigger: 'user_message',
+      status: 'failed',
+      startedAt: ts,
+      completedAt: ts,
+      toolCallsExecuted: 1,
+      error: 'No checkpoint found for run',
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId: session.id,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'resume_failed',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2, undefined, approvalRequestRepo);
+
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].runId).toBe(runId);
+    expect(summary.interruptedRuns[0].classification.kind).toBe('retryable');
+  });
+
   it('returns enriched InterruptedRunDetail with classification and preview', async () => {
     const checkpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
     const session = await createSession(sessionRepo, agentId, idGen, tsGen);
@@ -286,6 +528,8 @@ describe('recovery-service', () => {
       completedAt: null,
       toolCallsExecuted: 3,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     };
     await runRepo.put(run);
 
@@ -299,6 +543,7 @@ describe('recovery-service', () => {
       lastAssistantMessageId: null,
       pendingToolCalls: [],
       completedToolResults: [],
+      completedToolCallIds: [],
       accumulatedRunMessages: [{ role: 'user', content: 'Please analyze' }],
       systemPrompt: 'You are an AI assistant.',
       activeObjective: 'Analyze data',

@@ -194,7 +194,7 @@ describe('RunRecoveryBanner', () => {
 
     await user.click(screen.getByText('Retry from last message'));
 
-    expect(manager.retryRunMock).toHaveBeenCalledWith(SESSION_ID, 'What is the weather?');
+    expect(manager.retryRunMock).toHaveBeenCalledWith(SESSION_ID, RUN_ID, 'What is the weather?');
     expect(store.getState().interruptedRunInfo).toBeNull();
   });
 

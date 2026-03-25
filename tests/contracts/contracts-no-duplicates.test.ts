@@ -43,6 +43,7 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'approval.created',
   'approval.requested',
   'approval.resolved',
+  'approval.consumed',
   'document.changed',
   'document.rolledback',
   'assistant.message.started',
@@ -102,7 +103,7 @@ const CONTRACT_FILES = [
 
 describe('Contract completeness', () => {
   it('has exactly 42 runtime event types', () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(42);
+    expect(ALL_EVENT_TYPES).toHaveLength(43);
   });
 
   it('has no duplicate event types', () => {

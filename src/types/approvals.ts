@@ -2,7 +2,7 @@ import type { IsoDateString, UUIDv7 } from './common';
 
 export type ApprovalResolver = 'user' | 'timeout' | 'policy';
 
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'cancelled';
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'cancelled' | 'consumed' | 'resume_failed';
 
 export interface ApprovalRequest {
   readonly id: UUIDv7;

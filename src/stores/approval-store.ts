@@ -4,8 +4,10 @@ import type {
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
   AgentRunRepository,
+  RunCheckpointRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import type { RunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
 import {
   resolveApproval,
   getPendingApprovals,
@@ -16,6 +18,8 @@ export interface ApprovalStoreDeps {
   approvalRequestRepo: ApprovalRequestRepository;
   approvalDecisionRepo: ApprovalDecisionRepository;
   runRepo: AgentRunRepository;
+  checkpointRepo: RunCheckpointRepository;
+  runRuntimeManager: RunRuntimeManager;
   eventBus: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -49,6 +53,8 @@ export function createApprovalStore(deps: ApprovalStoreDeps) {
     runRepo: deps.runRepo,
     approvalRequestRepo: deps.approvalRequestRepo,
     approvalDecisionRepo: deps.approvalDecisionRepo,
+    checkpointRepo: deps.checkpointRepo,
+    runRuntimeManager: deps.runRuntimeManager,
     eventBus: deps.eventBus,
     idGen: deps.idGen,
     tsGen: deps.tsGen,
@@ -83,27 +89,42 @@ export function createApprovalStore(deps: ApprovalStoreDeps) {
     },
 
     async approveRequest(requestId: UUIDv7) {
+      set({ error: null });
       const result = await resolveApproval(workflowDeps, requestId, 'approved', 'user');
-      if (result.success) {
-        await resumeRun(resumeDeps, requestId);
-        set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
+      if (!result.success) {
+        return;
       }
+      const resumeResult = await resumeRun(resumeDeps, requestId);
+      if (!resumeResult.success) {
+        set({ error: `Approval approved but resume failed: ${resumeResult.error}` });
+      }
+      set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
     },
 
     async denyRequest(requestId: UUIDv7) {
+      set({ error: null });
       const result = await resolveApproval(workflowDeps, requestId, 'denied', 'user');
-      if (result.success) {
-        await resumeRun(resumeDeps, requestId);
-        set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
+      if (!result.success) {
+        return;
       }
+      const resumeResult = await resumeRun(resumeDeps, requestId);
+      if (!resumeResult.success) {
+        set({ error: `Denial processing failed: ${resumeResult.error}` });
+      }
+      set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
     },
 
     async cancelRequest(requestId: UUIDv7) {
+      set({ error: null });
       const result = await resolveApproval(workflowDeps, requestId, 'cancelled', 'user');
-      if (result.success) {
-        await resumeRun(resumeDeps, requestId);
-        set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
+      if (!result.success) {
+        return;
       }
+      const resumeResult = await resumeRun(resumeDeps, requestId);
+      if (!resumeResult.success) {
+        set({ error: `Cancellation processing failed: ${resumeResult.error}` });
+      }
+      set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
     },
 
     selectApproval(id: UUIDv7 | null) {

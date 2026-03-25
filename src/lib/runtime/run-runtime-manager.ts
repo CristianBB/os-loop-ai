@@ -2,6 +2,7 @@ import type {
   UUIDv7,
   IsoDateString,
   RunStatus,
+  RunTrigger,
   RuntimeEvent,
 } from '@/types';
 import type { AgentRunRepository } from '@/lib/db/repositories/interfaces';
@@ -38,8 +39,8 @@ export type RunChangeCallback = (
 
 export interface RunRuntimeManager {
   startRun(sessionId: UUIDv7, userMessage: string): Promise<UUIDv7>;
-  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7): Promise<UUIDv7>;
-  retryRun(sessionId: UUIDv7, lastUserMessage: string): Promise<UUIDv7>;
+  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7>;
+  retryRun(sessionId: UUIDv7, failedRunId: UUIDv7, lastUserMessage: string): Promise<UUIDv7>;
   getActiveRun(sessionId: UUIDv7): ActiveRunHandle | null;
   getActiveRunById(runId: UUIDv7): ActiveRunHandle | null;
   getAllActiveRuns(): ActiveRunHandle[];
@@ -242,7 +243,7 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
       return handle.runId;
     },
 
-    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7): Promise<UUIDv7> {
+    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7> {
       // If there's already an active run for this session, cancel it first
       const existing = bySession.get(sessionId);
       if (existing && !TERMINAL_STATUSES.has(existing.status)) {
@@ -277,6 +278,8 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
         interruptedRunId,
         checkpointId,
         abortSignal: abortController.signal,
+        trigger,
+        bypassApprovalToolCallIds,
       }).catch((error) => {
         const errorMsg = error instanceof Error ? error.message : String(error);
         if (handle.runId === ('' as UUIDv7)) {
@@ -294,10 +297,56 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
       return handle.runId;
     },
 
-    async retryRun(sessionId: UUIDv7, lastUserMessage: string): Promise<UUIDv7> {
-      // Retry is semantically a new run with the last user message as the objective
-      // The message already exists in the DB; the runner loads full history
-      return this.startRun(sessionId, lastUserMessage);
+    async retryRun(sessionId: UUIDv7, failedRunId: UUIDv7, lastUserMessage: string): Promise<UUIDv7> {
+      // If there's already an active run for this session, cancel it first
+      const existing = bySession.get(sessionId);
+      if (existing && !TERMINAL_STATUSES.has(existing.status)) {
+        existing.abortController.abort();
+        existing.status = 'cancelled';
+        moveToCompleted(existing);
+      }
+
+      const abortController = new AbortController();
+      const handle: ActiveRunHandle = {
+        runId: '' as UUIDv7,
+        sessionId,
+        status: 'queued',
+        abortController,
+        eventBuffer: [],
+        bufferEvictedCount: 0,
+        pendingAssistantText: '',
+      };
+
+      bySession.set(sessionId, handle);
+
+      const captureRunId = eventBus.subscribe('run.created', (event) => {
+        if ((event.payload as { sessionId: string }).sessionId === sessionId && handle.runId === ('' as UUIDv7)) {
+          (handle as { runId: UUIDv7 }).runId = event.runId;
+          byRunId.set(event.runId, handle);
+          captureRunId();
+        }
+      });
+
+      const runPromise = runtimeRunner.run({
+        sessionId,
+        userMessage: lastUserMessage,
+        abortSignal: abortController.signal,
+        retriedFromRunId: failedRunId,
+      }).catch((error) => {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        if (handle.runId === ('' as UUIDv7)) {
+          captureRunId();
+          bySession.delete(sessionId);
+        }
+        handle.status = 'failed';
+        notifyListeners(sessionId, handle);
+        void errorMsg;
+      });
+
+      (handle as unknown as Record<string, unknown>)._promise = runPromise;
+
+      notifyListeners(sessionId, handle);
+      return handle.runId;
     },
 
     getActiveRun(sessionId: UUIDv7): ActiveRunHandle | null {

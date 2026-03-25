@@ -29,6 +29,7 @@ export function RunRecoveryBanner() {
     dismissInterruptedRun();
     void manager.retryRun(
       interruptedRunInfo.sessionId,
+      interruptedRunInfo.runId,
       classification.lastUserMessageText,
     ).catch(() => {});
   }

@@ -4,6 +4,7 @@ export interface ToolExecutionContext {
   readonly runId: UUIDv7;
   readonly executionId: UUIDv7;
   readonly policySet: PolicySet | null;
+  readonly predecessorRunId?: UUIDv7;
 }
 
 export interface ToolHandler {

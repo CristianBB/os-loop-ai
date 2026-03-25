@@ -208,6 +208,9 @@ The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps ever
 os-loop-ai/
 ├── docs/architecture/        # Locked architecture documentation
 ├── e2e/                      # Playwright end-to-end tests
+│   ├── helpers/              # IndexedDB seeding, SSE response builders
+│   ├── app.spec.ts           # Application shell smoke tests
+│   └── run-recovery.spec.ts  # Run runtime & recovery E2E (navigation, reload, retry, resume)
 ├── public/                   # Static assets
 ├── src/
 │   ├── app/                  # Next.js App Router (layout, /, /skills, /settings, /memory, /vault, /approvals, /history, /scheduler)
@@ -1214,6 +1217,68 @@ const result = await executeRun(deps, sessionId, 'user_message', objective, mess
 | `src/lib/runtime/approval-workflow-service.ts` | Creates and resolves approval requests |
 | `src/lib/runtime/rollback-service.ts` | Restores previous document state from change log |
 | `src/lib/runtime/run-resume-service.ts` | Resumes paused runs after approval resolution |
+| `src/lib/runtime/run-runtime-manager.ts` | Active run tracking, start/resume/retry/cancel API |
+| `src/lib/runtime/chat-runtime-runner.ts` | Orchestrates context building and calls executeRun |
+| `src/lib/conversations/recovery-service.ts` | Detects interrupted runs on app boot, classifies recoverability |
+| `src/lib/db/repositories/run-checkpoint.repository.ts` | Checkpoint CRUD for safe resume |
+| `src/lib/runtime/checkpoint-garbage-collector.ts` | Garbage collection for stale checkpoint data |
+| `src/components/chat/run-recovery-banner.tsx` | Recovery UI (resume/retry/dismiss) |
+
+### Checkpoint Retention Policy
+
+Run checkpoints are garbage-collected based on the run's terminal status:
+
+| Run Status | Checkpoint Retention | Rationale |
+|---|---|---|
+| `completed` | Immediate (on terminal event) | No recovery value |
+| `failed` | Immediate (on terminal event) | Cannot resume from failed state |
+| `cancelled` | Immediate (on terminal event) | User explicitly cancelled |
+| `interrupted` (dismissed) | On user dismiss | User chose not to recover |
+| `interrupted` (stale) | 24 hours from `completedAt` | Grace period; after 24h context is stale |
+
+`AgentRun` metadata records are never garbage-collected — they are lightweight and needed for run history.
+
+**Cleanup triggers:**
+1. **Startup** — after `recoverOrphanedState()` completes, `collectStaleCheckpoints()` removes checkpoints for interrupted runs older than 24 hours
+2. **User dismiss** — when the user clicks "Dismiss" on the recovery banner, `collectDismissedRun(runId)` removes that run's checkpoints from IndexedDB
+
+### Run Lineage & Idempotency
+
+Runs carry durable lineage metadata for auditability and replay safety:
+
+| Field | On `AgentRun` | Set When |
+|-------|--------------|----------|
+| `predecessorRunId` | `UUIDv7 \| null` | Resume from checkpoint — links to interrupted run |
+| `retriedFromRunId` | `UUIDv7 \| null` | Retry from last message — links to failed/interrupted run |
+
+**Triggers**: The `RunTrigger` type includes `'retry'` for retried runs. A retried run is semantically distinct from a fresh `'user_message'` run — the `run.created` event includes `retriedFromRunId` for tracing.
+
+**Checkpoint consistency validation**: Before resuming from a checkpoint, `validateCheckpointConsistency()` enforces invariants:
+- `pre_llm_call` checkpoints must have empty `pendingToolCalls` and `completedToolResults`
+- `post_tool_result` checkpoints must have all `completedToolResults.callId` values present in `pendingToolCalls`
+- Inconsistent checkpoints are rejected (downgraded to retry or blocked)
+
+**Tool execution tracking**: Each `RunCheckpoint` includes `completedToolCallIds: string[]` — the cumulative set of all tool call IDs completed across the run (and seeded from the predecessor on resume). Tool handlers receive `predecessorRunId` in the `ToolExecutionContext` for idempotency-aware tools.
+
+**Unsafe phase downgrade**: When a checkpoint exists at an unsafe phase (`post_tool_calls_received`, `pre_completion`), the classifier downgrades to `retryable` and attaches `downgradedFromCheckpoint` metadata (checkpoint ID + unsafe phase) for observability.
+
+### E2E Test Coverage (Playwright)
+
+The persistent run runtime and recovery system is covered by browser-level end-to-end tests in `e2e/run-recovery.spec.ts`. These tests verify user-visible product guarantees using real page navigation and reload — not unit-level mocks.
+
+| Scenario | What is verified |
+|----------|-----------------|
+| Navigation continuity | Run continues while user navigates to Settings and back; no interruption banner appears |
+| Reload interruption | Page reload during active run triggers `recoverOrphanedState()`; recovery banner appears with correct classification |
+| Retry from last message | Non-resumable interrupted run → "Retry from last message" button → new run completes from last user message |
+| Resume from checkpoint | Resumable interrupted run with valid checkpoint → "Resume" button → run continues from checkpoint |
+
+Tests use deterministic setup via IndexedDB seeding (`e2e/helpers/seed-db.ts`) and Playwright route interception (`page.route()`) for controlling LLM call timing. No test-only code is added to the production app.
+
+```bash
+npm run test:e2e                                    # Run all E2E tests
+npx playwright test e2e/run-recovery.spec.ts        # Run recovery tests only
+```
 
 ---
 
@@ -1295,20 +1360,38 @@ The approval system gates sensitive tool calls behind user review before executi
 ### Approval Lifecycle
 
 1. **Runtime detects approval-gated tool call** — the policy engine returns `requiresApproval: true`
-2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated tool call
-3. **Run paused** — status changes to `'paused'`, `run.paused` event emitted
+2. **ApprovalRequest created** — persisted with status `'pending'`, stores the gated tool call context (`toolCallId`, `toolName`, `args`) in `gatedAction`
+3. **Run paused** — status changes to `'waiting_approval'`, `run.paused` event emitted, checkpoint saved at `post_tool_calls_received` phase
 4. **User resolves** — approve, deny, or cancel via Approval Center
 5. **ApprovalDecisionRecord persisted** — records who resolved and how
-6. **Run resumes** — `run.resumed` event emitted:
-   - **Approved**: gated tool call executes, run continues
-   - **Denied**: gated tool call skipped, run completes gracefully
-   - **Cancelled**: run fails with cancellation error
+6. **Approval consumed** — `approval.consumed` event emitted, then:
+   - **Approved**: original run marked `interrupted`, approval transitions `approved → consumed`, a successor run is created via `RunRuntimeManager.resumeRun()` with trigger `'approval_response'`. The successor resumes from the `post_tool_calls_received` checkpoint, executes the gated tool calls (bypassing re-approval via `bypassApprovalToolCallIds`), and continues the agentic loop. Replay protection prevents double-execution of already-completed tool calls. `run.resumed` event emitted.
+   - **Denied**: gated tool call skipped, approval transitions `denied → consumed`, run completes gracefully. `run.completed` event emitted.
+   - **Cancelled**: approval transitions `cancelled → consumed`, run fails with cancellation error. `run.failed` event emitted.
+   - **Resume failure**: if approved but re-entry fails (missing checkpoint, invalid phase, engine error), approval transitions `approved → resume_failed`, run marked `failed`. `approval.consumed` event emitted with `success: false`.
+
+#### Approval Status State Machine
+
+```
+pending ──→ approved ──→ consumed       (re-entry succeeded)
+         │           └──→ resume_failed  (re-entry failed)
+         ├──→ denied  ──→ consumed       (graceful completion)
+         └──→ cancelled ─→ consumed      (run failed)
+```
+
+Terminal states: `consumed`, `resume_failed`. The `approved`/`denied`/`cancelled` states are transient intermediate states.
 
 ### Paused/Resumed Run Behavior
 
-- Paused runs have `status: 'paused'` in the `agentRuns` table
-- The `RunResumeService` handles run state transitions after approval
-- All approval events (`approval.created`, `approval.requested`, `approval.resolved`, `run.paused`, `run.resumed`) are broadcast via the `RuntimeEventBus`
+- Paused runs have `status: 'waiting_approval'` in the `agentRuns` table
+- The `RunResumeService` validates the checkpoint, transitions the original run and approval status, and delegates to the `RunRuntimeManager` for approved requests
+- The engine's `executeRunFromCheckpoint` handles `post_tool_calls_received` phase by skipping the LLM call on the first iteration and executing the restored pending tool calls directly
+- All approval events (`approval.created`, `approval.requested`, `approval.resolved`, `approval.consumed`, `run.paused`, `run.resumed`) are broadcast via the `RuntimeEventBus`
+- **Idempotency**: double approval is safe — `resolveApproval` rejects non-pending requests, `resumeRun` treats `consumed`/`resume_failed` as no-ops
+- **Crash recovery**: if the app crashes between `resolveApproval` (status=`approved`) and `resumeRun` (status=`consumed`), `recoverOrphanedState()` automatically calls `resumeRun()` to complete the interrupted resume. If auto-resume fails, the run falls through to normal classification for user-visible recovery.
+- **Resume failure recovery**: when checkpoint validation fails (missing or wrong phase), both the run and approval transition to terminal states (`failed` / `resume_failed`). Failed runs with `resume_failed` approvals are surfaced during recovery as `retryable` (if a last user message exists), giving the user a Retry button instead of a dead-end.
+- **Error clearing**: the approval store clears stale errors at the start of each new action (approve/deny/cancel), preventing confusing leftover error messages.
+- Edge cases handled: double approval, missing checkpoint, wrong checkpoint phase, concurrent submissions, resume failure after approval, auto-resume on reload
 
 ---
 
@@ -1322,7 +1405,7 @@ The Approval Center is a dedicated UI at `/approvals` for reviewing and acting o
 - **Resolved approvals** — collapsible section with historical decisions
 - **Detail panel** — click any approval to see full details including the gated tool call
 - **Action buttons** — Approve, Deny, or Cancel pending requests
-- **Status badges** — color-coded: amber (pending), green (approved), red (denied), gray (cancelled)
+- **Status badges** — color-coded: amber (pending), green (approved/consumed), red (denied/resume_failed), gray (cancelled)
 - **Sidebar badge** — shows pending approval count in the navigation sidebar
 
 ### Change Log & Rollback

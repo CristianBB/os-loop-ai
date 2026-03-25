@@ -77,6 +77,8 @@ describe('Database transactions', () => {
         completedAt: null,
         toolCallsExecuted: 0,
         error: null,
+        predecessorRunId: null,
+        retriedFromRunId: null,
       };
 
       await db.agentRuns.put(run);

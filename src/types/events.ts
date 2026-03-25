@@ -41,6 +41,7 @@ export type RuntimeEventType =
   | 'approval.created'
   | 'approval.requested'
   | 'approval.resolved'
+  | 'approval.consumed'
   | 'assistant.message.started'
   | 'assistant.message.delta'
   | 'assistant.message.completed'
@@ -54,8 +55,9 @@ export type RuntimeEventType =
 
 export interface RunCreatedPayload {
   sessionId: string;
-  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery';
+  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery' | 'retry';
   predecessorRunId?: string;
+  retriedFromRunId?: string;
 }
 
 export interface RunStatusPayload {
@@ -242,6 +244,14 @@ export interface ApprovalResolvedPayload {
   resolvedBy: 'user' | 'timeout' | 'policy';
 }
 
+export interface ApprovalConsumedPayload {
+  requestId: string;
+  runId: string;
+  decision: 'approved' | 'denied' | 'cancelled';
+  success: boolean;
+  error?: string;
+}
+
 export interface AssistantMessageStartedPayload {
   messageId: string;
 }
@@ -361,6 +371,7 @@ export interface RuntimeEventPayloadMap {
   'approval.created': ApprovalCreatedPayload;
   'approval.requested': ApprovalRequestedPayload;
   'approval.resolved': ApprovalResolvedPayload;
+  'approval.consumed': ApprovalConsumedPayload;
   'assistant.message.started': AssistantMessageStartedPayload;
   'assistant.message.delta': AssistantMessageDeltaPayload;
   'assistant.message.completed': AssistantMessageCompletedPayload;
@@ -426,6 +437,7 @@ export type SkillSetupRequiredEvent = RuntimeEventOf<'skill.setup.required'>;
 export type ApprovalCreatedEvent = RuntimeEventOf<'approval.created'>;
 export type ApprovalRequestedEvent = RuntimeEventOf<'approval.requested'>;
 export type ApprovalResolvedEvent = RuntimeEventOf<'approval.resolved'>;
+export type ApprovalConsumedEvent = RuntimeEventOf<'approval.consumed'>;
 export type AssistantMessageStartedEvent = RuntimeEventOf<'assistant.message.started'>;
 export type AssistantMessageDeltaEvent = RuntimeEventOf<'assistant.message.delta'>;
 export type AssistantMessageCompletedEvent = RuntimeEventOf<'assistant.message.completed'>;
