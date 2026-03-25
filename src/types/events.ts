@@ -10,6 +10,9 @@ export type RuntimeEventType =
   | 'run.failed'
   | 'run.paused'
   | 'run.resumed'
+  | 'run.interrupted'
+  | 'run.cancelled'
+  | 'run.checkpoint'
   | 'thinking.started'
   | 'thinking.updated'
   | 'thinking.completed'
@@ -51,7 +54,8 @@ export type RuntimeEventType =
 
 export interface RunCreatedPayload {
   sessionId: string;
-  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response';
+  trigger: 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery';
+  predecessorRunId?: string;
 }
 
 export interface RunStatusPayload {
@@ -269,6 +273,24 @@ export interface VoiceStateChangedPayload {
   metadata: Record<string, unknown> | null;
 }
 
+export interface RunInterruptedPayload {
+  runId: string;
+  reason: string;
+  checkpointId: string | null;
+}
+
+export interface RunCancelledPayload {
+  runId: string;
+  reason: string;
+}
+
+export interface RunCheckpointPayload {
+  runId: string;
+  checkpointId: string;
+  phase: string;
+  iteration: number;
+}
+
 export interface RunPausedPayload {
   runId: string;
   reason: string;
@@ -308,6 +330,9 @@ export interface RuntimeEventPayloadMap {
   'run.failed': RunFailedPayload;
   'run.paused': RunPausedPayload;
   'run.resumed': RunResumedPayload;
+  'run.interrupted': RunInterruptedPayload;
+  'run.cancelled': RunCancelledPayload;
+  'run.checkpoint': RunCheckpointPayload;
   'thinking.started': ThinkingStartedPayload;
   'thinking.updated': ThinkingUpdatedPayload;
   'thinking.completed': ThinkingCompletedPayload;
@@ -370,6 +395,9 @@ export type RunCompletedEvent = RuntimeEventOf<'run.completed'>;
 export type RunFailedEvent = RuntimeEventOf<'run.failed'>;
 export type RunPausedEvent = RuntimeEventOf<'run.paused'>;
 export type RunResumedEvent = RuntimeEventOf<'run.resumed'>;
+export type RunInterruptedEvent = RuntimeEventOf<'run.interrupted'>;
+export type RunCancelledEvent = RuntimeEventOf<'run.cancelled'>;
+export type RunCheckpointEvent = RuntimeEventOf<'run.checkpoint'>;
 export type ThinkingStartedEvent = RuntimeEventOf<'thinking.started'>;
 export type ThinkingUpdatedEvent = RuntimeEventOf<'thinking.updated'>;
 export type ThinkingCompletedEvent = RuntimeEventOf<'thinking.completed'>;

@@ -6,6 +6,7 @@ import { useChatStore } from '@/stores/chat-store-context';
 import { EmptyState } from '@/components/primitives/empty-state';
 import { MessageList } from './message-list';
 import { Composer } from './composer';
+import { RunRecoveryBanner } from './run-recovery-banner';
 import { SuggestionChips, DEFAULT_DISCOVERY_CHIPS } from './suggestion-chips';
 
 function getLanguage(): string {
@@ -77,6 +78,7 @@ export function ChatView({ className }: { className?: string }) {
           className="justify-center px-4 pb-2"
         />
       )}
+      <RunRecoveryBanner />
       {runStatus === 'failed' && runError && (
         <div
           role="alert"

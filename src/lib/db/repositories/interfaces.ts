@@ -15,6 +15,8 @@ import type {
   AgentRun,
   RunStatus,
   AgentRunStep,
+  RunCheckpoint,
+  CheckpointPhase,
   RuntimeEventLogRecord,
   SkillPackage,
   SkillSourceType,
@@ -85,6 +87,14 @@ export interface AgentRunRepository extends Repository<AgentRun> {
 
 export interface AgentRunStepRepository extends Repository<AgentRunStep> {
   getByRunId(runId: UUIDv7): Promise<AgentRunStep[]>;
+}
+
+export interface RunCheckpointRepository extends Repository<RunCheckpoint> {
+  getByRunId(runId: UUIDv7): Promise<RunCheckpoint[]>;
+  getLatestByRunId(runId: UUIDv7): Promise<RunCheckpoint | undefined>;
+  getBySessionId(sessionId: UUIDv7): Promise<RunCheckpoint[]>;
+  getByPhase(phase: CheckpointPhase): Promise<RunCheckpoint[]>;
+  deleteByRunId(runId: UUIDv7): Promise<void>;
 }
 
 export interface RuntimeEventLogRepository extends Repository<RuntimeEventLogRecord> {

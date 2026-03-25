@@ -174,7 +174,7 @@ describe('AgentRuntimeEngine', () => {
     const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
 
     expect(result.paused).toBe(true);
-    expect(result.run.status).toBe('paused');
+    expect(result.run.status).toBe('waiting_approval');
     const approvalEvents = events.filter((e) => e.type === 'approval.requested');
     expect(approvalEvents).toHaveLength(1);
   });
@@ -305,7 +305,7 @@ describe('AgentRuntimeEngine', () => {
       const result = await executeRun(deps, SESSION_ID, 'user_message', '', [], [], []);
 
       expect(result.paused).toBe(true);
-      expect(result.run.status).toBe('paused');
+      expect(result.run.status).toBe('waiting_approval');
     });
 
     it('emits run.paused event when pausing', async () => {

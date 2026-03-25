@@ -7,8 +7,8 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has three versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3']);
+  it('has four versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4']);
   });
 
   it('version 1 declares all 25 tables', () => {

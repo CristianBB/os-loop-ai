@@ -229,7 +229,7 @@ describe('Tool-based runtime regression tests', () => {
 
     // Run pauses because tool call triggered approval gate
     expect(result.paused).toBe(true);
-    expect(result.run.status).toBe('paused');
+    expect(result.run.status).toBe('waiting_approval');
 
     // Approval was requested via tool-based policy evaluation
     const approvalEvents = events.filter((e) => e.type === 'approval.requested');

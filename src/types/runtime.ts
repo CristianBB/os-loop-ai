@@ -4,9 +4,18 @@ import type {
   ConversationCheckpointSummary,
   ConversationMessage,
 } from './conversation';
+import type { NormalizedMessage, ToolCallRequest, ToolCallResult } from './providers';
 
-export type RunTrigger = 'user_message' | 'system' | 'scheduler' | 'approval_response';
-export type RunStatus = 'running' | 'paused' | 'completed' | 'failed';
+export type RunTrigger = 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery';
+export type RunStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_tool'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'interrupted'
+  | 'cancelled';
 
 export interface AgentRun {
   readonly id: UUIDv7;
@@ -31,6 +40,38 @@ export interface AgentRunStep {
   startedAt: IsoDateString;
   completedAt: IsoDateString;
 }
+
+// --- Run Checkpoint ---
+
+export type CheckpointPhase =
+  | 'pre_llm_call'
+  | 'post_tool_calls_received'
+  | 'post_tool_result'
+  | 'pre_completion';
+
+export interface RunCheckpoint {
+  readonly id: UUIDv7;
+  readonly runId: UUIDv7;
+  readonly sessionId: UUIDv7;
+  phase: CheckpointPhase;
+  iteration: number;
+  lastUserMessageId: UUIDv7 | null;
+  lastAssistantMessageId: UUIDv7 | null;
+  pendingToolCalls: ToolCallRequest[];
+  completedToolResults: ToolCallResult[];
+  accumulatedRunMessages: NormalizedMessage[];
+  systemPrompt: string;
+  activeObjective: string;
+  createdAt: IsoDateString;
+}
+
+// --- Recoverability Classification ---
+
+export type RecoverabilityClassification =
+  | { kind: 'resumable'; checkpointId: UUIDv7; checkpointPhase: CheckpointPhase; iteration: number }
+  | { kind: 'retryable'; lastUserMessageText: string; lastUserMessageId: UUIDv7 }
+  | { kind: 'blocked_on_approval'; approvalRequestId: UUIDv7 }
+  | { kind: 'unrecoverable'; reason: string };
 
 // --- Planner Context ---
 

@@ -3,6 +3,8 @@ import type {
   IsoDateString,
   AgentRun,
   AgentRunStep,
+  RunCheckpoint,
+  CheckpointPhase,
   RunTrigger,
   ConversationMessage,
   ConversationCheckpointSummary,
@@ -21,6 +23,7 @@ import type {
   MemoryEntryRepository,
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
+  RunCheckpointRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { AgentStateBundle } from '@/lib/agent/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -60,6 +63,8 @@ export interface AgentRuntimeEngineDeps {
   tsGen: () => IsoDateString;
   maxLoopIterations?: number;
   runtimeCapabilities?: RuntimeCapabilitySnapshot;
+  checkpointWriter?: RunCheckpointRepository;
+  abortSignal?: AbortSignal;
 }
 
 export interface RunResult {
@@ -153,10 +158,54 @@ export async function executeRun(
   // Build tool definitions from registry
   const tools = buildToolDefinitions(toolRegistry);
 
-  let exitReason: 'completed' | 'paused' | 'max_iterations' = 'max_iterations';
+  let exitReason: 'completed' | 'paused' | 'max_iterations' | 'cancelled' = 'max_iterations';
+
+  async function writeCheckpoint(
+    phase: CheckpointPhase,
+    iteration: number,
+    pendingToolCalls: ToolCallRequest[],
+    completedToolResults: ToolCallResult[],
+    lastAssistantMsgId: UUIDv7 | null,
+  ): Promise<void> {
+    if (!deps.checkpointWriter) return;
+    const checkpoint: RunCheckpoint = {
+      id: idGen(),
+      runId,
+      sessionId,
+      phase,
+      iteration,
+      lastUserMessageId: null,
+      lastAssistantMessageId: lastAssistantMsgId,
+      pendingToolCalls,
+      completedToolResults,
+      accumulatedRunMessages: [...runMessages],
+      systemPrompt,
+      activeObjective,
+      createdAt: tsGen(),
+    };
+    await deps.checkpointWriter.put(checkpoint);
+    eventBus.emit({
+      eventId: idGen(),
+      runId,
+      timestamp: tsGen(),
+      type: 'run.checkpoint',
+      payload: { runId, checkpointId: checkpoint.id, phase, iteration },
+    });
+  }
 
   try {
     for (let iteration = 0; iteration < maxIterations; iteration++) {
+      // Check abort signal at start of each iteration
+      if (deps.abortSignal?.aborted) {
+        exitReason = 'cancelled';
+        run.status = 'cancelled';
+        run.error = 'Run cancelled';
+        break;
+      }
+
+      // Checkpoint: pre-LLM call
+      await writeCheckpoint('pre_llm_call', iteration, [], [], null);
+
       thinkingEmitter.emitThinkingStarted();
 
       // Accumulate stream output
@@ -244,6 +293,9 @@ export async function executeRun(
         exitReason = 'completed';
         break;
       }
+
+      // Checkpoint: post-tool-calls-received
+      await writeCheckpoint('post_tool_calls_received', iteration, completedCalls, [], streamedMsgId);
 
       // Execute tool calls
       const toolResults: ToolCallResult[] = [];
@@ -346,7 +398,8 @@ export async function executeRun(
 
           paused = true;
           pauseReason = approvalAction;
-          run.status = 'paused';
+          run.status = 'waiting_approval';
+          await runRepo.put(run);
           eventBus.emit({
             eventId: idGen(),
             runId,
@@ -406,6 +459,17 @@ export async function executeRun(
           };
           steps.push(step);
           await runStepRepo.put(step);
+
+          // Checkpoint: post-tool-result
+          await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
+
+          // Check abort after tool execution
+          if (deps.abortSignal?.aborted) {
+            exitReason = 'cancelled';
+            run.status = 'cancelled';
+            run.error = 'Run cancelled';
+            break;
+          }
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
 
@@ -435,7 +499,14 @@ export async function executeRun(
           };
           steps.push(step);
           await runStepRepo.put(step);
+
+          // Checkpoint: post-tool-result (error case)
+          await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
         }
+      }
+
+      if (run.status === 'cancelled') {
+        break;
       }
 
       if (paused) {
@@ -460,8 +531,23 @@ export async function executeRun(
       // Continue loop — tool results feed back to the LLM
     }
 
+    // Checkpoint: pre-completion
+    if (exitReason === 'completed') {
+      await writeCheckpoint('pre_completion', 0, [], [], null);
+    }
+
     // Handle post-loop state based on exit reason
-    if (run.status === 'running' && !paused) {
+    if (run.status === 'cancelled') {
+      run.completedAt = tsGen();
+      await runRepo.put(run);
+      eventBus.emit({
+        eventId: idGen(),
+        runId,
+        timestamp: tsGen(),
+        type: 'run.cancelled',
+        payload: { runId, reason: run.error ?? 'Cancelled' },
+      });
+    } else if (run.status === 'running' && !paused) {
       if (exitReason === 'max_iterations') {
         run.status = 'failed';
         run.error = 'Max loop iterations exceeded';
@@ -511,6 +597,366 @@ export async function executeRun(
       type: 'run.failed',
       payload: { error: errorMsg, recoverable: false, partialResults: steps.length > 0 },
     });
+  }
+
+  return { run, steps, paused, pauseReason };
+}
+
+/**
+ * Resume a run from a persisted checkpoint. Creates a new AgentRun with trigger 'recovery',
+ * restores system prompt and accumulated messages from the checkpoint, and re-enters
+ * the agent loop from the checkpoint's iteration.
+ */
+export async function executeRunFromCheckpoint(
+  deps: AgentRuntimeEngineDeps,
+  sessionId: UUIDv7,
+  checkpoint: RunCheckpoint,
+  predecessorRunId: UUIDv7,
+): Promise<RunResult> {
+  const {
+    runRepo,
+    runStepRepo,
+    messageRepo,
+    llmProvider,
+    eventBus,
+    toolRegistry,
+    agentState,
+    idGen,
+    tsGen,
+  } = deps;
+
+  const maxIterations = deps.maxLoopIterations ?? 50;
+  const runId = idGen();
+  const startedAt = tsGen();
+  const runPerfStart = performance.now();
+
+  // Create and persist a new recovery run
+  const run: AgentRun = {
+    id: runId,
+    sessionId,
+    trigger: 'recovery',
+    status: 'running',
+    startedAt,
+    completedAt: null,
+    toolCallsExecuted: 0,
+    error: null,
+  };
+  await runRepo.put(run);
+
+  // Emit run.created with predecessor link
+  eventBus.emit({
+    eventId: idGen(),
+    runId,
+    timestamp: tsGen(),
+    type: 'run.created',
+    payload: { sessionId, trigger: 'recovery' as const, predecessorRunId },
+  });
+
+  const steps: AgentRunStep[] = [];
+  let stepNumber = 0;
+  let paused = false;
+  let pauseReason: string | undefined;
+
+  // Build sensitive patterns for thinking sanitization
+  const sensitivePatterns: string[] = [];
+  if (agentState.policySet) {
+    sensitivePatterns.push(JSON.stringify(agentState.policySet.memoryAcceptanceThresholds));
+  }
+
+  const thinkingEmitter = createThinkingSummaryEmitter({
+    eventBus,
+    runId,
+    idGen,
+    tsGen,
+    sensitivePatterns,
+  });
+
+  // Restore state from checkpoint instead of building fresh context
+  const systemPrompt = checkpoint.systemPrompt;
+  const runMessages: NormalizedMessage[] = [...checkpoint.accumulatedRunMessages];
+  const activeObjective = checkpoint.activeObjective;
+
+  // Build tool definitions from registry
+  const tools = buildToolDefinitions(toolRegistry);
+
+  let exitReason: 'completed' | 'paused' | 'max_iterations' | 'cancelled' = 'max_iterations';
+
+  async function writeCheckpoint(
+    phase: CheckpointPhase,
+    iteration: number,
+    pendingToolCalls: ToolCallRequest[],
+    completedToolResults: ToolCallResult[],
+    lastAssistantMsgId: UUIDv7 | null,
+  ): Promise<void> {
+    if (!deps.checkpointWriter) return;
+    const cp: RunCheckpoint = {
+      id: idGen(),
+      runId,
+      sessionId,
+      phase,
+      iteration,
+      lastUserMessageId: null,
+      lastAssistantMessageId: lastAssistantMsgId,
+      pendingToolCalls,
+      completedToolResults,
+      accumulatedRunMessages: [...runMessages],
+      systemPrompt,
+      activeObjective,
+      createdAt: tsGen(),
+    };
+    await deps.checkpointWriter.put(cp);
+    eventBus.emit({
+      eventId: idGen(),
+      runId,
+      timestamp: tsGen(),
+      type: 'run.checkpoint',
+      payload: { runId, checkpointId: cp.id, phase, iteration },
+    });
+  }
+
+  // Start from the checkpoint's iteration
+  const startIteration = checkpoint.iteration;
+
+  try {
+    for (let iteration = startIteration; iteration < maxIterations; iteration++) {
+      if (deps.abortSignal?.aborted) {
+        exitReason = 'cancelled';
+        run.status = 'cancelled';
+        run.error = 'Run cancelled';
+        break;
+      }
+
+      await writeCheckpoint('pre_llm_call', iteration, [], [], null);
+
+      thinkingEmitter.emitThinkingStarted();
+
+      let streamedText = '';
+      let streamedMsgId: UUIDv7 | null = null;
+      let respondStreamStarted = false;
+
+      const inProgressCalls = new Map<string, { name: string; argsJson: string }>();
+      const completedCalls: ToolCallRequest[] = [];
+      let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
+
+      for await (const chunk of llmProvider.generateResponseStream(systemPrompt, runMessages, tools)) {
+        switch (chunk.type) {
+          case 'text_delta': {
+            if (!respondStreamStarted) {
+              respondStreamStarted = true;
+              const msg = await createStreamingMessage(messageRepo, sessionId, idGen, tsGen, runId);
+              streamedMsgId = msg.id;
+              await startStreaming(messageRepo, msg.id, tsGen);
+              eventBus.emit({
+                eventId: idGen(),
+                runId,
+                timestamp: tsGen(),
+                type: 'assistant.message.started',
+                payload: { messageId: msg.id },
+              });
+            }
+            streamedText += chunk.content;
+            await appendChunk(messageRepo, streamedMsgId!, chunk.content, tsGen);
+            eventBus.emit({
+              eventId: idGen(),
+              runId,
+              timestamp: tsGen(),
+              type: 'assistant.message.delta',
+              payload: { messageId: streamedMsgId!, content: chunk.content },
+            });
+            break;
+          }
+          case 'tool_call_start': {
+            inProgressCalls.set(chunk.callId, { name: chunk.name, argsJson: '' });
+            break;
+          }
+          case 'tool_call_delta': {
+            const call = inProgressCalls.get(chunk.callId);
+            if (call) call.argsJson += chunk.argsFragment;
+            break;
+          }
+          case 'tool_call_end': {
+            const call = inProgressCalls.get(chunk.callId);
+            if (call) {
+              let args: Record<string, unknown> = {};
+              try {
+                args = JSON.parse(call.argsJson || '{}');
+              } catch {
+                /* empty */
+              }
+              completedCalls.push({ id: chunk.callId, name: call.name, args });
+              inProgressCalls.delete(chunk.callId);
+            }
+            break;
+          }
+          case 'done': {
+            stopReason = chunk.stopReason;
+            break;
+          }
+        }
+      }
+
+      thinkingEmitter.emitThinkingCompleted();
+
+      if (streamedMsgId) {
+        await finalizeMessage(messageRepo, streamedMsgId, 'completed', tsGen);
+        eventBus.emit({
+          eventId: idGen(),
+          runId,
+          timestamp: tsGen(),
+          type: 'assistant.message.completed',
+          payload: { messageId: streamedMsgId, finalContent: streamedText },
+        });
+      }
+
+      if (stopReason === 'end_turn' || completedCalls.length === 0) {
+        exitReason = 'completed';
+        break;
+      }
+
+      await writeCheckpoint('post_tool_calls_received', iteration, completedCalls, [], streamedMsgId);
+
+      const toolResults: ToolCallResult[] = [];
+
+      for (const toolCall of completedCalls) {
+        if (paused) break;
+
+        const registration = toolRegistry.resolveByName(toolCall.name);
+
+        if (!registration) {
+          toolResults.push({ callId: toolCall.id, content: `Tool "${toolCall.name}" not found`, isError: true });
+          stepNumber++;
+          run.toolCallsExecuted = stepNumber;
+          const step: AgentRunStep = {
+            id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
+            args: toolCall.args, result: `Tool "${toolCall.name}" not found`, isError: true,
+            startedAt: tsGen(), completedAt: tsGen(),
+          };
+          steps.push(step);
+          await runStepRepo.put(step);
+          continue;
+        }
+
+        const policyResult = evaluatePolicy(agentState.policySet ?? null, { name: toolCall.name, args: toolCall.args });
+
+        if (!policyResult.allowed) {
+          const denyMsg = `Policy denied: ${policyResult.reason}`;
+          toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
+          stepNumber++;
+          run.toolCallsExecuted = stepNumber;
+          const step: AgentRunStep = {
+            id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
+            args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen(),
+          };
+          steps.push(step);
+          await runStepRepo.put(step);
+          continue;
+        }
+
+        if (policyResult.requiresApproval) {
+          const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
+          let requestId = idGen();
+          if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+            const approvalRequest = await createApprovalRequest(
+              { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
+              runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'], null,
+            );
+            requestId = approvalRequest.id;
+          }
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyResult.reason, options: ['approve', 'deny'] } });
+          paused = true;
+          pauseReason = approvalAction;
+          run.status = 'waiting_approval';
+          await runRepo.put(run);
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
+          break;
+        }
+
+        const toolStartedAt = tsGen();
+        const toolPerfStart = performance.now();
+        eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
+
+        try {
+          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null });
+          const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) } });
+          toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
+          stepNumber++;
+          run.toolCallsExecuted = stepNumber;
+          const step: AgentRunStep = {
+            id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
+            args: toolCall.args, result: resultStr, isError: false, startedAt: toolStartedAt, completedAt: tsGen(),
+          };
+          steps.push(step);
+          await runStepRepo.put(step);
+          await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
+          if (deps.abortSignal?.aborted) {
+            exitReason = 'cancelled';
+            run.status = 'cancelled';
+            run.error = 'Run cancelled';
+            break;
+          }
+        } catch (err) {
+          const errorMsg = err instanceof Error ? err.message : String(err);
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
+          toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
+          stepNumber++;
+          run.toolCallsExecuted = stepNumber;
+          const step: AgentRunStep = {
+            id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
+            args: toolCall.args, result: errorMsg, isError: true, startedAt: toolStartedAt, completedAt: tsGen(),
+          };
+          steps.push(step);
+          await runStepRepo.put(step);
+          await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
+        }
+      }
+
+      if (run.status === 'cancelled') break;
+      if (paused) { exitReason = 'paused'; break; }
+
+      runMessages.push({
+        role: 'assistant',
+        content: streamedText,
+        toolCalls: completedCalls.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args })),
+      });
+      runMessages.push({
+        role: 'tool_result',
+        content: '',
+        toolResults: toolResults.map((tr) => ({ callId: tr.callId, content: tr.content })),
+      });
+    }
+
+    if (exitReason === 'completed') {
+      await writeCheckpoint('pre_completion', 0, [], [], null);
+    }
+
+    if (run.status === 'cancelled') {
+      run.completedAt = tsGen();
+      await runRepo.put(run);
+      eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.cancelled', payload: { runId, reason: run.error ?? 'Cancelled' } });
+    } else if (run.status === 'running' && !paused) {
+      if (exitReason === 'max_iterations') {
+        run.status = 'failed';
+        run.error = 'Max loop iterations exceeded';
+        run.completedAt = tsGen();
+        await runRepo.put(run);
+        eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.failed', payload: { error: 'Max loop iterations exceeded', recoverable: false, partialResults: steps.length > 0 } });
+      } else {
+        run.status = 'completed';
+        run.completedAt = tsGen();
+        await runRepo.put(run);
+        eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.completed', payload: { summary: `Run completed with ${stepNumber} tool calls`, toolCallsExecuted: stepNumber, duration: Math.round(performance.now() - runPerfStart) } });
+      }
+    } else {
+      await runRepo.put(run);
+    }
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    run.status = 'failed';
+    run.error = errorMsg;
+    run.completedAt = tsGen();
+    await runRepo.put(run);
+    eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.failed', payload: { error: errorMsg, recoverable: false, partialResults: steps.length > 0 } });
   }
 
   return { run, steps, paused, pauseReason };

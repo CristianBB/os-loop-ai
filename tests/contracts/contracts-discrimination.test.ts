@@ -73,6 +73,9 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'document.rolledback': return `doc-rolled:${e.payload.documentId}`;
     case 'run.paused': return `paused:${e.payload.reason}`;
     case 'run.resumed': return `resumed:${e.payload.approvalRequestId}`;
+    case 'run.interrupted': return `interrupted:${e.payload.reason}`;
+    case 'run.cancelled': return `cancelled:${e.payload.reason}`;
+    case 'run.checkpoint': return `checkpoint:${e.payload.phase}`;
     case 'voice.state.changed': return `voice:${e.payload.state}`;
   }
 }

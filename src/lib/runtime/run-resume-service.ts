@@ -47,9 +47,9 @@ export async function resumeRun(
     return { success: false, error: `Run ${request.runId} not found` };
   }
 
-  // Check run is paused
-  if (run.status !== 'paused') {
-    return { success: false, error: `Run ${request.runId} is not paused (status: ${run.status})` };
+  // Check run is paused/waiting_approval
+  if (run.status !== 'waiting_approval') {
+    return { success: false, error: `Run ${request.runId} is not waiting for approval (status: ${run.status})` };
   }
 
   // Handle based on decision

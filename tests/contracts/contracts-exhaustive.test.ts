@@ -65,6 +65,9 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.setup.required': return 'skill.setup.required';
     case 'run.paused': return 'run.paused';
     case 'run.resumed': return 'run.resumed';
+    case 'run.interrupted': return 'run.interrupted';
+    case 'run.cancelled': return 'run.cancelled';
+    case 'run.checkpoint': return 'run.checkpoint';
     case 'approval.created': return 'approval.created';
     case 'approval.requested': return 'approval.requested';
     case 'approval.resolved': return 'approval.resolved';

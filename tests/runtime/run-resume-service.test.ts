@@ -29,7 +29,7 @@ function makePausedRun(overrides: Partial<AgentRun> = {}): AgentRun {
     id: '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7,
     sessionId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7,
     trigger: 'user_message',
-    status: 'paused',
+    status: 'waiting_approval',
     startedAt: DEFAULT_TS,
     completedAt: null,
     toolCallsExecuted: 1,
@@ -150,7 +150,7 @@ describe('RunResumeService', () => {
 
     const result = await resumeRun(deps, request.id);
     expect(result.success).toBe(false);
-    expect(result.error).toContain('not paused');
+    expect(result.error).toContain('not waiting for approval');
   });
 
   it('returns error if approval request is not found', async () => {

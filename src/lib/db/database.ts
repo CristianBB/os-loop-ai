@@ -8,6 +8,7 @@ import type {
   AgentRun,
   AgentRunStep,
   RuntimeEventLogRecord,
+  RunCheckpoint,
   SkillPackage,
   InstalledSkillRecord,
   SkillUpdateRecord,
@@ -38,6 +39,7 @@ export class AppDatabase extends Dexie {
   agentRuns!: Table<AgentRun, string>;
   agentRunSteps!: Table<AgentRunStep, string>;
   runtimeEventLogs!: Table<RuntimeEventLogRecord, string>;
+  runCheckpoints!: Table<RunCheckpoint, string>;
   skillPackages!: Table<SkillPackage, string>;
   installedSkillRecords!: Table<InstalledSkillRecord, string>;
   skillUpdateRecords!: Table<SkillUpdateRecord, string>;

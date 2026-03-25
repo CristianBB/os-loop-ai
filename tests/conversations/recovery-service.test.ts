@@ -7,6 +7,8 @@ import {
   DexieConversationMessageRepository,
 } from '@/lib/db/repositories/conversation.repository';
 import { DexieAgentRunRepository } from '@/lib/db/repositories/runtime.repository';
+import { DexieRunCheckpointRepository } from '@/lib/db/repositories/run-checkpoint.repository';
+import { DexieApprovalRequestRepository } from '@/lib/db/repositories/approval.repository';
 import { createSession } from '@/lib/conversations/session-service';
 import {
   createStreamingMessage,
@@ -15,7 +17,7 @@ import {
   persistUserMessage,
 } from '@/lib/conversations/message-service';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
-import type { IsoDateString, UUIDv7, AgentRun } from '@/types';
+import type { IsoDateString, UUIDv7, AgentRun, RunCheckpoint, ApprovalRequest } from '@/types';
 
 describe('recovery-service', () => {
   let db: AppDatabase;
@@ -52,7 +54,7 @@ describe('recovery-service', () => {
 
     expect(summary.interruptedMessages).toBe(1);
     expect(summary.failedMessages).toBe(0);
-    expect(summary.failedRuns).toBe(0);
+    expect(summary.interruptedRuns).toHaveLength(0);
 
     const recovered = await messageRepo.get(msg.id);
     expect(recovered!.status).toBe('interrupted');
@@ -100,7 +102,7 @@ describe('recovery-service', () => {
     expect(recovered!.updatedAt).toBe(ts2);
   });
 
-  it('transitions running AgentRun to failed with error message', async () => {
+  it('transitions running AgentRun to interrupted with error message', async () => {
     const runId = idGen();
     const run: AgentRun = {
       id: runId,
@@ -116,10 +118,11 @@ describe('recovery-service', () => {
 
     const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
 
-    expect(summary.failedRuns).toBe(1);
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].runId).toBe(runId);
 
     const recovered = await runRepo.get(runId);
-    expect(recovered!.status).toBe('failed');
+    expect(recovered!.status).toBe('interrupted');
     expect(recovered!.error).toBe('Run interrupted by page reload');
     expect(recovered!.completedAt).toBe(ts2);
   });
@@ -129,7 +132,7 @@ describe('recovery-service', () => {
 
     expect(summary.interruptedMessages).toBe(0);
     expect(summary.failedMessages).toBe(0);
-    expect(summary.failedRuns).toBe(0);
+    expect(summary.interruptedRuns).toHaveLength(0);
   });
 
   it('does not touch completed or failed messages', async () => {
@@ -159,7 +162,7 @@ describe('recovery-service', () => {
 
     expect(summary.interruptedMessages).toBe(0);
     expect(summary.failedMessages).toBe(0);
-    expect(summary.failedRuns).toBe(0);
+    expect(summary.interruptedRuns).toHaveLength(0);
 
     // Verify none were modified
     const user = await messageRepo.get(userMsg.id);
@@ -214,10 +217,105 @@ describe('recovery-service', () => {
 
     expect(summary.interruptedMessages).toBe(2);
     expect(summary.failedMessages).toBe(1);
-    expect(summary.failedRuns).toBe(2);
+    expect(summary.interruptedRuns).toHaveLength(2);
 
     expect((await messageRepo.get(msg1.id))!.status).toBe('interrupted');
     expect((await messageRepo.get(msg2.id))!.status).toBe('interrupted');
     expect((await messageRepo.get(msg3.id))!.status).toBe('failed');
+  });
+
+  it('does NOT mark waiting_approval runs as interrupted', async () => {
+    const approvalRequestRepo = new DexieApprovalRequestRepository(db.approvalRequests);
+    const runId = idGen();
+    const sessionId = makeId(200);
+    const run: AgentRun = {
+      id: runId,
+      sessionId,
+      trigger: 'user_message',
+      status: 'waiting_approval',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 2,
+      error: null,
+    };
+    await runRepo.put(run);
+
+    const approval: ApprovalRequest = {
+      id: idGen(),
+      runId,
+      sessionId,
+      action: 'delete file',
+      reason: 'Policy',
+      options: ['approve', 'deny'],
+      status: 'pending',
+      gatedAction: null,
+      requestedAt: ts,
+    };
+    await approvalRequestRepo.put(approval);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2, undefined, approvalRequestRepo);
+
+    // Run should NOT be marked as interrupted
+    const recovered = await runRepo.get(runId);
+    expect(recovered!.status).toBe('waiting_approval');
+
+    // But should appear in interruptedRuns with blocked_on_approval classification
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].classification.kind).toBe('blocked_on_approval');
+    expect(summary.interruptedRuns[0].originalStatus).toBe('waiting_approval');
+  });
+
+  it('returns enriched InterruptedRunDetail with classification and preview', async () => {
+    const checkpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+
+    // Create a user message
+    await persistUserMessage(
+      messageRepo, sessionRepo, session.id,
+      [{ type: 'text', text: 'Please analyze the data for me' }], idGen, tsGen,
+    );
+
+    // Create a running run with checkpoint
+    const runId = idGen();
+    const run: AgentRun = {
+      id: runId,
+      sessionId: session.id,
+      trigger: 'user_message',
+      status: 'running',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 3,
+      error: null,
+    };
+    await runRepo.put(run);
+
+    const checkpoint: RunCheckpoint = {
+      id: idGen(),
+      runId,
+      sessionId: session.id,
+      phase: 'post_tool_result',
+      iteration: 2,
+      lastUserMessageId: null,
+      lastAssistantMessageId: null,
+      pendingToolCalls: [],
+      completedToolResults: [],
+      accumulatedRunMessages: [{ role: 'user', content: 'Please analyze' }],
+      systemPrompt: 'You are an AI assistant.',
+      activeObjective: 'Analyze data',
+      createdAt: ts,
+    };
+    await checkpointRepo.put(checkpoint);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2, checkpointRepo);
+
+    expect(summary.interruptedRuns).toHaveLength(1);
+    const detail = summary.interruptedRuns[0];
+    expect(detail.originalStatus).toBe('running');
+    expect(detail.hasCheckpoint).toBe(true);
+    expect(detail.checkpointPhase).toBe('post_tool_result');
+    expect(detail.classification.kind).toBe('resumable');
+    expect(detail.lastUserMessagePreview).toBe('Please analyze the data for me');
+    expect(detail.toolCallsExecuted).toBe(3);
+    expect(detail.interruptedAt).toBe(ts2);
   });
 });

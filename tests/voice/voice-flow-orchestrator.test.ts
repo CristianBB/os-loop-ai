@@ -21,6 +21,7 @@ function createMockRuntimeRunner(): ChatRuntimeRunner & { calls: ChatRuntimeRunI
     async run(input: ChatRuntimeRunInput) {
       calls.push(input);
     },
+    async resumeFromCheckpoint() {},
   };
 }
 

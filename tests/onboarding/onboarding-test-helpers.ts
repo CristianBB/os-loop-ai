@@ -204,6 +204,9 @@ export class StubConversationMessageRepository implements ConversationMessageRep
   async getCountBySessionId(sessionId: UUIDv7): Promise<number> {
     return (await this.getBySessionId(sessionId)).length;
   }
+  async getByStatus(status: import('@/types').MessageStatus): Promise<ConversationMessage[]> {
+    return [...this.store.values()].filter((m) => m.status === status);
+  }
 }
 
 export class StubCheckpointSummaryRepository implements CheckpointSummaryRepository {

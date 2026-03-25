@@ -39,6 +39,9 @@ import {
   DexieApprovalDecisionRepository,
 } from '@/lib/db/repositories/approval.repository';
 import { DexieAgentChangeLogRepository } from '@/lib/db/repositories/change-log.repository';
+import { DexieRunCheckpointRepository } from '@/lib/db/repositories/run-checkpoint.repository';
+import { createRunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
+import { RunRuntimeManagerContext } from '@/stores/run-runtime-manager-context';
 import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
@@ -54,6 +57,7 @@ import { VaultStoreContext } from '@/stores/vault-store-context';
 import { createAgentDocumentStore } from '@/stores/agent-document-store';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
+import { useRunReattachment } from '@/hooks/use-run-reattachment';
 import { createChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import { resolveLlmProvider } from '@/lib/runtime/resolve-llm-provider';
 import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
@@ -84,6 +88,7 @@ const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
 
 function RuntimeEventConnector() {
   useRuntimeEvents();
+  useRunReattachment();
   return null;
 }
 
@@ -123,6 +128,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const toolRegistry = createToolRegistry();
     const repositoryAdapter = createOfficialGitHubMarketplaceAdapter();
     const repositorySourceRepo = new DexieRepositorySourceRepository(db.repositorySources);
+    const runCheckpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -146,6 +153,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
       secretRepo,
       bindingRepo,
       oauthTokenRepo,
+      runCheckpointRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const runRuntimeManager = createRunRuntimeManager({
+      runtimeRunner,
+      eventBus: bus,
+      runRepo,
+      checkpointRepo: runCheckpointRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -156,6 +173,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo,
       eventBus: bus,
       runtimeRunner,
+      runRuntimeManager,
       agentId: DEFAULT_AGENT_ID,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -278,8 +296,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       agentDocumentStore: agentDocument,
       vaultStore: vault,
       eventBus: bus,
+      runRuntimeManager,
       messageRepo,
       runRepo,
+      runCheckpointRepo,
+      approvalRequestRepo,
     };
   }, []);
 
@@ -287,7 +308,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore, eventBus,
-    messageRepo, runRepo,
+    runRuntimeManager, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo,
   } = stores;
 
   useEffect(() => {
@@ -295,7 +316,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runLoaders = () => {
       if (loaded) return;
       loaded = true;
-      recoverOrphanedState(messageRepo, runRepo, generateTimestamp).then(() => {
+      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo).then((recoverySummary) => {
+        // Map enriched details to InterruptedRunInfo for the store
+        if (recoverySummary.interruptedRuns.length > 0) {
+          const mappedRuns = recoverySummary.interruptedRuns.map((detail) => ({
+            runId: detail.runId,
+            sessionId: detail.sessionId,
+            classification: detail.classification,
+            lastUserMessagePreview: detail.lastUserMessagePreview,
+            interruptedAt: detail.interruptedAt,
+            toolCallsExecuted: detail.toolCallsExecuted,
+          }));
+          chatStore.getState().setAllInterruptedRuns(mappedRuns);
+          // Do NOT eagerly set interruptedRunInfo here — switchChat reads
+          // from interruptedRunsBySession when the user navigates to a session,
+          // ensuring the banner only appears for the correct active session.
+        }
         chatStore.getState().loadSessions();
         skillStore.getState().loadPackages();
         skillStore.getState().loadInstalledRecords();
@@ -326,7 +362,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -340,8 +376,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
                     <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
                       <VaultStoreContext.Provider value={vaultStore}>
                         <EventBusContext.Provider value={eventBus}>
-                          <RuntimeEventConnector />
-                          {children}
+                          <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
+                            <RuntimeEventConnector />
+                            {children}
+                          </RunRuntimeManagerContext.Provider>
                         </EventBusContext.Provider>
                       </VaultStoreContext.Provider>
                     </AgentDocumentStoreContext.Provider>
