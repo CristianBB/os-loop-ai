@@ -67,6 +67,7 @@ export function useRuntimeEvents(): void {
 
         case 'approval.created':
         case 'approval.resolved':
+        case 'approval.consumed':
           void approvalStore.getState().loadPendingApprovals();
           return;
       }

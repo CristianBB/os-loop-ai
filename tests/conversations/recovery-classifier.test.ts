@@ -22,6 +22,8 @@ function makeRun(overrides: Partial<AgentRun> & { status: RunStatus }): AgentRun
     completedAt: null,
     toolCallsExecuted: 0,
     error: null,
+    predecessorRunId: null,
+    retriedFromRunId: null,
     ...overrides,
   };
 }
@@ -37,6 +39,7 @@ function makeCheckpoint(overrides: Partial<RunCheckpoint> = {}): RunCheckpoint {
     lastAssistantMessageId: null,
     pendingToolCalls: [],
     completedToolResults: [],
+    completedToolCallIds: [],
     accumulatedRunMessages: [{ role: 'user', content: 'Hello' }],
     systemPrompt: 'You are an assistant.',
     activeObjective: 'Help the user',
@@ -179,12 +182,24 @@ describe('classifyInterruptedRun', () => {
     }
   });
 
-  it('classifies waiting_approval run with resolved approval as retryable', () => {
+  it('classifies waiting_approval run with unconsumed approved approval as blocked_on_approval', () => {
+    // Crash between resolveApproval and resumeRun leaves approval as 'approved' (unconsumed)
     const result = classifyInterruptedRun(
       'waiting_approval',
       null,
       makeUserMessage(),
       makeApproval({ status: 'approved' }),
+    );
+    expect(result.kind).toBe('blocked_on_approval');
+  });
+
+  it('classifies waiting_approval run with consumed approval as retryable', () => {
+    // Consumed approval means it was already processed — falls through to retryable
+    const result = classifyInterruptedRun(
+      'waiting_approval',
+      null,
+      makeUserMessage(),
+      makeApproval({ status: 'consumed' }),
     );
     expect(result.kind).toBe('retryable');
   });
@@ -197,5 +212,56 @@ describe('classifyInterruptedRun', () => {
       null,
     );
     expect(result.kind).toBe('retryable');
+  });
+
+  // --- Unsafe phase downgrade metadata ---
+
+  it('downgrades post_tool_calls_received to retryable with downgrade metadata', () => {
+    const cp = makeCheckpoint({ phase: 'post_tool_calls_received' });
+    const result = classifyInterruptedRun('running', cp, makeUserMessage(), null);
+    expect(result.kind).toBe('retryable');
+    if (result.kind === 'retryable') {
+      expect(result.downgradedFromCheckpoint).toBeDefined();
+      expect(result.downgradedFromCheckpoint!.checkpointId).toBe(id(10));
+      expect(result.downgradedFromCheckpoint!.unsafePhase).toBe('post_tool_calls_received');
+    }
+  });
+
+  it('downgrades pre_completion to retryable with downgrade metadata', () => {
+    const cp = makeCheckpoint({ phase: 'pre_completion' });
+    const result = classifyInterruptedRun('running', cp, makeUserMessage(), null);
+    expect(result.kind).toBe('retryable');
+    if (result.kind === 'retryable') {
+      expect(result.downgradedFromCheckpoint).toBeDefined();
+      expect(result.downgradedFromCheckpoint!.unsafePhase).toBe('pre_completion');
+    }
+  });
+
+  it('returns unrecoverable when unsafe checkpoint exists and no user message', () => {
+    const cp = makeCheckpoint({ phase: 'post_tool_calls_received' });
+    const result = classifyInterruptedRun('running', cp, null, null);
+    expect(result.kind).toBe('unrecoverable');
+  });
+
+  it('retryable from valid checkpoint has no downgrade metadata', () => {
+    // A valid checkpoint that becomes resumable should not have downgrade metadata
+    // But if we fall through to retryable for other reasons (e.g. empty systemPrompt),
+    // the checkpoint was technically invalid for resume
+    const cp = makeCheckpoint({ phase: 'pre_llm_call', systemPrompt: '' });
+    const result = classifyInterruptedRun('running', cp, makeUserMessage(), null);
+    expect(result.kind).toBe('retryable');
+    if (result.kind === 'retryable') {
+      // Checkpoint exists but failed validation, so downgrade metadata should be present
+      expect(result.downgradedFromCheckpoint).toBeDefined();
+      expect(result.downgradedFromCheckpoint!.unsafePhase).toBe('pre_llm_call');
+    }
+  });
+
+  it('retryable without checkpoint has no downgrade metadata', () => {
+    const result = classifyInterruptedRun('running', null, makeUserMessage(), null);
+    expect(result.kind).toBe('retryable');
+    if (result.kind === 'retryable') {
+      expect(result.downgradedFromCheckpoint).toBeUndefined();
+    }
   });
 });

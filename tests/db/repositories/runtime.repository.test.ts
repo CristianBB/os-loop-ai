@@ -31,6 +31,8 @@ describe('DexieAgentRunRepository', () => {
     completedAt: null,
     toolCallsExecuted: 0,
     error: null,
+    predecessorRunId: null,
+    retriedFromRunId: null,
   };
 
   it('puts and gets a run', async () => {

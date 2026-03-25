@@ -356,6 +356,8 @@ describe('Runtime contract serialization', () => {
       completedAt: null,
       toolCallsExecuted: 0,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     };
     expect(roundTrip(run).trigger).toBe('user_message');
   });
@@ -721,6 +723,16 @@ describe('Approval contract serialization', () => {
   it('ApprovalRequest round-trips', () => {
     const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'pending', gatedAction: null, requestedAt: ts };
     expect(roundTrip(req).options).toEqual(['approve', 'deny']);
+  });
+
+  it('ApprovalRequest with consumed status round-trips', () => {
+    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'consumed', gatedAction: null, requestedAt: ts };
+    expect(roundTrip(req).status).toBe('consumed');
+  });
+
+  it('ApprovalRequest with resume_failed status round-trips', () => {
+    const req: ApprovalRequest = { id, runId: id2, sessionId: id, action: 'delete-file', reason: 'Cleaning up', options: ['approve', 'deny'], status: 'resume_failed', gatedAction: null, requestedAt: ts };
+    expect(roundTrip(req).status).toBe('resume_failed');
   });
 
   it('ApprovalDecisionRecord round-trips', () => {

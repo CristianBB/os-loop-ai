@@ -64,6 +64,7 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'approval.created': return `approval-created:${e.payload.requestId}`;
     case 'approval.requested': return `approval:${e.payload.action}`;
     case 'approval.resolved': return `resolved:${e.payload.decision}`;
+    case 'approval.consumed': return `consumed:${e.payload.decision}:${e.payload.success}`;
     case 'assistant.message.started': return `msg-start:${e.payload.messageId}`;
     case 'assistant.message.delta': return `msg-delta:${e.payload.content}`;
     case 'assistant.message.completed': return `msg-done:${e.payload.finalContent}`;
@@ -139,6 +140,7 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('approval.created', { requestId: id, runId: id, action: 'delete', reason: 'cleanup' }),
     makeEvent('approval.requested', { requestId: id, action: 'delete', reason: 'cleanup', options: ['yes'] }),
     makeEvent('approval.resolved', { decision: 'yes', resolvedBy: 'user' }),
+    makeEvent('approval.consumed', { requestId: id, runId: id, decision: 'approved', success: true }),
     makeEvent('assistant.message.started', { messageId: 'm1' }),
     makeEvent('assistant.message.delta', { messageId: 'm1', content: 'Hello' }),
     makeEvent('assistant.message.completed', { messageId: 'm1', finalContent: 'Hello world' }),
@@ -148,7 +150,7 @@ describe('RuntimeEvent discrimination', () => {
   ];
 
   it('covers all 36 event types', () => {
-    expect(events).toHaveLength(36);
+    expect(events).toHaveLength(37);
   });
 
   it.each(events.map((e) => [e.type, e] as const))('narrows %s', (_type, event) => {

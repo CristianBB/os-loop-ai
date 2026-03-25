@@ -72,6 +72,7 @@ export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
   userMessage: string;
   abortSignal?: AbortSignal;
+  retriedFromRunId?: UUIDv7;
 }
 
 export interface ChatRuntimeResumeInput {
@@ -79,6 +80,8 @@ export interface ChatRuntimeResumeInput {
   interruptedRunId: UUIDv7;
   checkpointId: UUIDv7;
   abortSignal?: AbortSignal;
+  trigger?: import('@/types').RunTrigger;
+  bypassApprovalToolCallIds?: Set<string>;
 }
 
 export interface ChatRuntimeRunner {
@@ -557,6 +560,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         details.messages,
         details.checkpoints,
         [],
+        input.retriedFromRunId,
       );
     },
 
@@ -801,6 +805,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         input.sessionId,
         checkpoint,
         input.interruptedRunId,
+        input.trigger ?? 'recovery',
+        input.bypassApprovalToolCallIds ?? new Set(),
       );
     },
   };

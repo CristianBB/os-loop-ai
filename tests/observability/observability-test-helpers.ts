@@ -44,6 +44,8 @@ export function makeAgentRun(overrides: Partial<AgentRun> = {}): AgentRun {
     completedAt: '2025-01-15T10:31:00.000Z' as IsoDateString,
     toolCallsExecuted: 3,
     error: null,
+    predecessorRunId: null,
+    retriedFromRunId: null,
     ...overrides,
   };
 }

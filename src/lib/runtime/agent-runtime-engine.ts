@@ -42,6 +42,19 @@ import type { RuntimeCapabilitySnapshot } from './runtime-capability-snapshot';
 import { evaluatePolicy } from './policy-engine';
 import { createApprovalRequest } from './approval-workflow-service';
 import { createThinkingSummaryEmitter } from './thinking-summary-emitter';
+import { validateCheckpointConsistency } from '@/lib/conversations/recovery-service';
+
+/**
+ * Validates that an AgentRun's lineage fields are mutually exclusive.
+ * A run cannot be both a resume (predecessorRunId) and a retry (retriedFromRunId).
+ */
+export function validateRunLineage(run: AgentRun): void {
+  if (run.predecessorRunId !== null && run.retriedFromRunId !== null) {
+    throw new Error(
+      `Invalid run lineage: run ${run.id} has both predecessorRunId (${run.predecessorRunId}) and retriedFromRunId (${run.retriedFromRunId}). These are mutually exclusive.`,
+    );
+  }
+}
 
 export interface AgentRuntimeEngineDeps {
   runRepo: AgentRunRepository;
@@ -82,6 +95,7 @@ export async function executeRun(
   recentMessages: ConversationMessage[],
   checkpointSummaries: ConversationCheckpointSummary[],
   retrievedMemories: Array<{ content: string; category: MemoryCategory; score: number }>,
+  retriedFromRunId?: UUIDv7,
 ): Promise<RunResult> {
   const {
     runRepo,
@@ -100,17 +114,23 @@ export async function executeRun(
   const startedAt = tsGen();
   const runPerfStart = performance.now();
 
+  // Determine effective trigger: if this is a retry, override trigger
+  const effectiveTrigger = retriedFromRunId ? 'retry' as const : trigger;
+
   // Create and persist the run
   const run: AgentRun = {
     id: runId,
     sessionId,
-    trigger,
+    trigger: effectiveTrigger,
     status: 'running',
     startedAt,
     completedAt: null,
     toolCallsExecuted: 0,
     error: null,
+    predecessorRunId: null,
+    retriedFromRunId: retriedFromRunId ?? null,
   };
+  validateRunLineage(run);
   await runRepo.put(run);
 
   // Emit run.created
@@ -119,13 +139,18 @@ export async function executeRun(
     runId,
     timestamp: tsGen(),
     type: 'run.created',
-    payload: { sessionId, trigger },
+    payload: {
+      sessionId,
+      trigger: effectiveTrigger,
+      ...(retriedFromRunId ? { retriedFromRunId } : {}),
+    },
   });
 
   const steps: AgentRunStep[] = [];
   let stepNumber = 0;
   let paused = false;
   let pauseReason: string | undefined;
+  const allCompletedToolCallIds = new Set<string>();
 
   // Build sensitive patterns for thinking sanitization
   const sensitivePatterns: string[] = [];
@@ -178,6 +203,7 @@ export async function executeRun(
       lastAssistantMessageId: lastAssistantMsgId,
       pendingToolCalls,
       completedToolResults,
+      completedToolCallIds: [...allCompletedToolCallIds],
       accumulatedRunMessages: [...runMessages],
       systemPrompt,
       activeObjective,
@@ -303,6 +329,20 @@ export async function executeRun(
       for (const toolCall of completedCalls) {
         if (paused) break;
 
+        // Replay guard: skip tool calls already completed in a prior iteration or predecessor run
+        if (allCompletedToolCallIds.has(toolCall.id)) {
+          const skipMsg = `Replay protection: tool call ${toolCall.id} already executed, skipping`;
+          toolResults.push({ callId: toolCall.id, content: skipMsg, isError: false });
+          eventBus.emit({
+            eventId: idGen(),
+            runId,
+            timestamp: tsGen(),
+            type: 'tool.completed',
+            payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 },
+          });
+          continue;
+        }
+
         const registration = toolRegistry.resolveByName(toolCall.name);
 
         if (!registration) {
@@ -378,7 +418,7 @@ export async function executeRun(
               approvalAction,
               policyResult.reason,
               ['approve', 'deny'],
-              null,
+              { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
             );
             requestId = approvalRequest.id;
           }
@@ -459,6 +499,7 @@ export async function executeRun(
           };
           steps.push(step);
           await runStepRepo.put(step);
+          allCompletedToolCallIds.add(toolCall.id);
 
           // Checkpoint: post-tool-result
           await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
@@ -499,6 +540,7 @@ export async function executeRun(
           };
           steps.push(step);
           await runStepRepo.put(step);
+          allCompletedToolCallIds.add(toolCall.id);
 
           // Checkpoint: post-tool-result (error case)
           await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
@@ -612,7 +654,15 @@ export async function executeRunFromCheckpoint(
   sessionId: UUIDv7,
   checkpoint: RunCheckpoint,
   predecessorRunId: UUIDv7,
+  trigger: RunTrigger = 'recovery',
+  bypassApprovalToolCallIds: Set<string> = new Set(),
 ): Promise<RunResult> {
+  // Validate checkpoint consistency before proceeding
+  const validation = validateCheckpointConsistency(checkpoint);
+  if (!validation.valid) {
+    throw new Error(`Checkpoint consistency violation: ${validation.reason}`);
+  }
+
   const {
     runRepo,
     runStepRepo,
@@ -630,17 +680,20 @@ export async function executeRunFromCheckpoint(
   const startedAt = tsGen();
   const runPerfStart = performance.now();
 
-  // Create and persist a new recovery run
+  // Create and persist a new recovery/approval-response run
   const run: AgentRun = {
     id: runId,
     sessionId,
-    trigger: 'recovery',
+    trigger,
     status: 'running',
     startedAt,
     completedAt: null,
     toolCallsExecuted: 0,
     error: null,
+    predecessorRunId,
+    retriedFromRunId: null,
   };
+  validateRunLineage(run);
   await runRepo.put(run);
 
   // Emit run.created with predecessor link
@@ -649,13 +702,15 @@ export async function executeRunFromCheckpoint(
     runId,
     timestamp: tsGen(),
     type: 'run.created',
-    payload: { sessionId, trigger: 'recovery' as const, predecessorRunId },
+    payload: { sessionId, trigger, predecessorRunId },
   });
 
   const steps: AgentRunStep[] = [];
   let stepNumber = 0;
   let paused = false;
   let pauseReason: string | undefined;
+  // Seed completed tool call IDs from predecessor checkpoint for audit trail
+  const allCompletedToolCallIds = new Set<string>(checkpoint.completedToolCallIds ?? []);
 
   // Build sensitive patterns for thinking sanitization
   const sensitivePatterns: string[] = [];
@@ -699,6 +754,7 @@ export async function executeRunFromCheckpoint(
       lastAssistantMessageId: lastAssistantMsgId,
       pendingToolCalls,
       completedToolResults,
+      completedToolCallIds: [...allCompletedToolCallIds],
       accumulatedRunMessages: [...runMessages],
       systemPrompt,
       activeObjective,
@@ -717,6 +773,15 @@ export async function executeRunFromCheckpoint(
   // Start from the checkpoint's iteration
   const startIteration = checkpoint.iteration;
 
+  // If resuming from post_tool_calls_received (e.g. after approval), skip the LLM call
+  // on the first iteration and go directly to tool execution with the pending tool calls.
+  let skipLlmOnFirstIteration = false;
+  let restoredToolCalls: ToolCallRequest[] = [];
+  if (checkpoint.phase === 'post_tool_calls_received' && checkpoint.pendingToolCalls.length > 0) {
+    skipLlmOnFirstIteration = true;
+    restoredToolCalls = [...checkpoint.pendingToolCalls];
+  }
+
   try {
     for (let iteration = startIteration; iteration < maxIterations; iteration++) {
       if (deps.abortSignal?.aborted) {
@@ -724,6 +789,119 @@ export async function executeRunFromCheckpoint(
         run.status = 'cancelled';
         run.error = 'Run cancelled';
         break;
+      }
+
+      // When resuming from post_tool_calls_received, skip the LLM call on the first iteration
+      // and jump directly to tool execution with the restored pending tool calls.
+      if (skipLlmOnFirstIteration) {
+        skipLlmOnFirstIteration = false;
+
+        const completedCalls = restoredToolCalls;
+        restoredToolCalls = [];
+
+        await writeCheckpoint('post_tool_calls_received', iteration, completedCalls, [], null);
+
+        const toolResults: ToolCallResult[] = [];
+
+        for (const toolCall of completedCalls) {
+          if (paused) break;
+
+          if (allCompletedToolCallIds.has(toolCall.id)) {
+            const skipMsg = `Replay protection: tool call ${toolCall.id} already executed, skipping`;
+            toolResults.push({ callId: toolCall.id, content: skipMsg, isError: false });
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 } });
+            continue;
+          }
+
+          const registration = toolRegistry.resolveByName(toolCall.name);
+          if (!registration) {
+            toolResults.push({ callId: toolCall.id, content: `Tool "${toolCall.name}" not found`, isError: true });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: `Tool "${toolCall.name}" not found`, isError: true, startedAt: tsGen(), completedAt: tsGen() };
+            steps.push(step);
+            await runStepRepo.put(step);
+            continue;
+          }
+
+          const policyResult = evaluatePolicy(agentState.policySet ?? null, { name: toolCall.name, args: toolCall.args });
+          if (!policyResult.allowed) {
+            const denyMsg = `Policy denied: ${policyResult.reason}`;
+            toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen() };
+            steps.push(step);
+            await runStepRepo.put(step);
+            continue;
+          }
+
+          if (policyResult.requiresApproval && !bypassApprovalToolCallIds.has(toolCall.id)) {
+            const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
+            let requestId = idGen();
+            if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+              const approvalRequest = await createApprovalRequest(
+                { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
+                runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'],
+                { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
+              );
+              requestId = approvalRequest.id;
+            }
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyResult.reason, options: ['approve', 'deny'] } });
+            paused = true;
+            pauseReason = approvalAction;
+            run.status = 'waiting_approval';
+            await runRepo.put(run);
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
+            break;
+          }
+
+          const toolStartedAt = tsGen();
+          const toolPerfStart = performance.now();
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
+
+          try {
+            const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
+            const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) } });
+            toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: resultStr, isError: false, startedAt: toolStartedAt, completedAt: tsGen() };
+            steps.push(step);
+            await runStepRepo.put(step);
+            allCompletedToolCallIds.add(toolCall.id);
+            await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, null);
+            if (deps.abortSignal?.aborted) { exitReason = 'cancelled'; run.status = 'cancelled'; run.error = 'Run cancelled'; break; }
+          } catch (err) {
+            const errorMsg = err instanceof Error ? err.message : String(err);
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
+            toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: errorMsg, isError: true, startedAt: toolStartedAt, completedAt: tsGen() };
+            steps.push(step);
+            await runStepRepo.put(step);
+            allCompletedToolCallIds.add(toolCall.id);
+            await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, null);
+          }
+        }
+
+        if (run.status === 'cancelled') break;
+        if (paused) { exitReason = 'paused'; break; }
+
+        // Feed tool results back to LLM for next iteration
+        runMessages.push({
+          role: 'assistant',
+          content: '',
+          toolCalls: completedCalls.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args })),
+        });
+        runMessages.push({
+          role: 'tool_result',
+          content: '',
+          toolResults: toolResults.map((tr) => ({ callId: tr.callId, content: tr.content })),
+        });
+        continue;
       }
 
       await writeCheckpoint('pre_llm_call', iteration, [], [], null);
@@ -820,6 +998,20 @@ export async function executeRunFromCheckpoint(
       for (const toolCall of completedCalls) {
         if (paused) break;
 
+        // Replay guard: skip tool calls already completed in a prior iteration or predecessor run
+        if (allCompletedToolCallIds.has(toolCall.id)) {
+          const skipMsg = `Replay protection: tool call ${toolCall.id} already executed, skipping`;
+          toolResults.push({ callId: toolCall.id, content: skipMsg, isError: false });
+          eventBus.emit({
+            eventId: idGen(),
+            runId,
+            timestamp: tsGen(),
+            type: 'tool.completed',
+            payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 },
+          });
+          continue;
+        }
+
         const registration = toolRegistry.resolveByName(toolCall.name);
 
         if (!registration) {
@@ -852,13 +1044,14 @@ export async function executeRunFromCheckpoint(
           continue;
         }
 
-        if (policyResult.requiresApproval) {
+        if (policyResult.requiresApproval && !bypassApprovalToolCallIds.has(toolCall.id)) {
           const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
           let requestId = idGen();
           if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
             const approvalRequest = await createApprovalRequest(
               { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
-              runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'], null,
+              runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'],
+              { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
             );
             requestId = approvalRequest.id;
           }
@@ -876,7 +1069,7 @@ export async function executeRunFromCheckpoint(
         eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
 
         try {
-          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null });
+          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
           eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) } });
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
@@ -888,6 +1081,7 @@ export async function executeRunFromCheckpoint(
           };
           steps.push(step);
           await runStepRepo.put(step);
+          allCompletedToolCallIds.add(toolCall.id);
           await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
           if (deps.abortSignal?.aborted) {
             exitReason = 'cancelled';
@@ -907,6 +1101,7 @@ export async function executeRunFromCheckpoint(
           };
           steps.push(step);
           await runStepRepo.put(step);
+          allCompletedToolCallIds.add(toolCall.id);
           await writeCheckpoint('post_tool_result', iteration, completedCalls, toolResults, streamedMsgId);
         }
       }

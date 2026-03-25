@@ -71,6 +71,7 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'approval.created': return 'approval.created';
     case 'approval.requested': return 'approval.requested';
     case 'approval.resolved': return 'approval.resolved';
+    case 'approval.consumed': return 'approval.consumed';
     case 'assistant.message.started': return 'assistant.message.started';
     case 'assistant.message.delta': return 'assistant.message.delta';
     case 'assistant.message.completed': return 'assistant.message.completed';
@@ -143,6 +144,7 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('approval.created', { requestId: '', runId: '', action: '', reason: '' }),
     makeEvent('approval.requested', { requestId: '', action: '', reason: '', options: [] }),
     makeEvent('approval.resolved', { decision: 'approved', resolvedBy: 'user' }),
+    makeEvent('approval.consumed', { requestId: '', runId: '', decision: 'approved', success: true }),
     makeEvent('document.changed', { changeLogId: '', documentType: '', documentId: '', initiatedBy: 'agent' }),
     makeEvent('document.rolledback', { changeLogId: '', documentType: '', documentId: '' }),
     makeEvent('assistant.message.started', { messageId: '' }),
@@ -154,7 +156,7 @@ describe('Exhaustive runtime event handling', () => {
   ];
 
   it('handles all 40 event types without throwing', () => {
-    expect(events).toHaveLength(40);
+    expect(events).toHaveLength(41);
     for (const e of events) {
       expect(() => handleRuntimeEvent(e)).not.toThrow();
     }

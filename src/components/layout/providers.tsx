@@ -74,6 +74,8 @@ import { ObservabilityStoreContext } from '@/stores/observability-store-context'
 import { createOnboardingStore } from '@/stores/onboarding-store';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
+import { resumeRun } from '@/lib/runtime/run-resume-service';
+import { createCheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -167,6 +169,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
+    const checkpointGc = createCheckpointGarbageCollector({
+      runRepo,
+      checkpointRepo: runCheckpointRepo,
+      tsGen: generateTimestamp,
+    });
+
     const chat = createChatStore({
       sessionRepo,
       messageRepo,
@@ -174,6 +182,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventBus: bus,
       runtimeRunner,
       runRuntimeManager,
+      checkpointGc,
       agentId: DEFAULT_AGENT_ID,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -212,6 +221,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       approvalRequestRepo,
       approvalDecisionRepo,
       runRepo,
+      checkpointRepo: runCheckpointRepo,
+      runRuntimeManager,
       eventBus: bus,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -297,10 +308,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       vaultStore: vault,
       eventBus: bus,
       runRuntimeManager,
+      checkpointGc,
       messageRepo,
       runRepo,
       runCheckpointRepo,
       approvalRequestRepo,
+      approvalDecisionRepo,
+      eventBus: bus,
     };
   }, []);
 
@@ -308,7 +322,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore, eventBus,
-    runRuntimeManager, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo,
+    runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
+    approvalRequestRepo, approvalDecisionRepo,
   } = stores;
 
   useEffect(() => {
@@ -316,7 +331,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runLoaders = () => {
       if (loaded) return;
       loaded = true;
-      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo).then((recoverySummary) => {
+      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo, (approvalRequestId) => resumeRun({
+        runRepo, approvalRequestRepo, approvalDecisionRepo,
+        checkpointRepo: runCheckpointRepo, runRuntimeManager,
+        eventBus, idGen: generateId, tsGen: generateTimestamp,
+      }, approvalRequestId)).then(async (recoverySummary) => {
         // Map enriched details to InterruptedRunInfo for the store
         if (recoverySummary.interruptedRuns.length > 0) {
           const mappedRuns = recoverySummary.interruptedRuns.map((detail) => ({
@@ -332,6 +351,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
           // from interruptedRunsBySession when the user navigates to a session,
           // ensuring the banner only appears for the correct active session.
         }
+
+        // GC stale checkpoints from previously interrupted runs (>24h old)
+        await checkpointGc.collectStaleCheckpoints();
+
         chatStore.getState().loadSessions();
         skillStore.getState().loadPackages();
         skillStore.getState().loadInstalledRecords();
@@ -362,7 +385,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>

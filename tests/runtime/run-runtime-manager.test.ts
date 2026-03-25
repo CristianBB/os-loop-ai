@@ -206,6 +206,7 @@ describe('RunRuntimeManager', () => {
       lastAssistantMessageId: null,
       pendingToolCalls: [],
       completedToolResults: [],
+      completedToolCallIds: [],
       accumulatedRunMessages: [],
       systemPrompt: '',
       activeObjective: '',
@@ -243,6 +244,7 @@ describe('RunRuntimeManager', () => {
       lastAssistantMessageId: null,
       pendingToolCalls: [],
       completedToolResults: [],
+      completedToolCallIds: [],
       accumulatedRunMessages: [],
       systemPrompt: '',
       activeObjective: '',
@@ -272,6 +274,8 @@ describe('RunRuntimeManager', () => {
       completedAt: null,
       toolCallsExecuted: 0,
       error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
     });
 
     await manager.cancelRun(runId);
@@ -447,12 +451,14 @@ describe('RunRuntimeManager', () => {
     expect(handle!.status).toBe('queued');
   });
 
-  it('retryRun delegates to startRun with the last user message', async () => {
-    await manager.retryRun(sessionId, 'What is the weather?');
+  it('retryRun creates a run with retriedFromRunId', async () => {
+    const failedRunId = '01942e8f-8e3a-7000-8000-000000009999' as UUIDv7;
+    await manager.retryRun(sessionId, failedRunId, 'What is the weather?');
 
     expect(runnerCalls).toHaveLength(1);
     expect(runnerCalls[0].sessionId).toBe(sessionId);
     expect(runnerCalls[0].userMessage).toBe('What is the weather?');
+    expect(runnerCalls[0].retriedFromRunId).toBe(failedRunId);
 
     const handle = manager.getActiveRun(sessionId);
     expect(handle).not.toBeNull();

@@ -6,7 +6,7 @@ import type {
 } from './conversation';
 import type { NormalizedMessage, ToolCallRequest, ToolCallResult } from './providers';
 
-export type RunTrigger = 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery';
+export type RunTrigger = 'user_message' | 'system' | 'scheduler' | 'approval_response' | 'recovery' | 'retry';
 export type RunStatus =
   | 'queued'
   | 'running'
@@ -26,6 +26,8 @@ export interface AgentRun {
   completedAt: IsoDateString | null;
   toolCallsExecuted: number;
   error: string | null;
+  predecessorRunId: UUIDv7 | null;
+  retriedFromRunId: UUIDv7 | null;
 }
 
 export interface AgentRunStep {
@@ -60,6 +62,7 @@ export interface RunCheckpoint {
   pendingToolCalls: ToolCallRequest[];
   completedToolResults: ToolCallResult[];
   accumulatedRunMessages: NormalizedMessage[];
+  completedToolCallIds: string[];
   systemPrompt: string;
   activeObjective: string;
   createdAt: IsoDateString;
@@ -69,7 +72,7 @@ export interface RunCheckpoint {
 
 export type RecoverabilityClassification =
   | { kind: 'resumable'; checkpointId: UUIDv7; checkpointPhase: CheckpointPhase; iteration: number }
-  | { kind: 'retryable'; lastUserMessageText: string; lastUserMessageId: UUIDv7 }
+  | { kind: 'retryable'; lastUserMessageText: string; lastUserMessageId: UUIDv7; downgradedFromCheckpoint?: { checkpointId: UUIDv7; unsafePhase: CheckpointPhase } }
   | { kind: 'blocked_on_approval'; approvalRequestId: UUIDv7 }
   | { kind: 'unrecoverable'; reason: string };
 

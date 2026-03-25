@@ -33,6 +33,41 @@ export interface RecoverySummary {
   interruptedRuns: InterruptedRunDetail[];
 }
 
+// --- Checkpoint consistency validation ---
+
+export function validateCheckpointConsistency(
+  checkpoint: RunCheckpoint,
+): { valid: boolean; reason?: string } {
+  if (checkpoint.phase === 'pre_llm_call') {
+    if (checkpoint.pendingToolCalls.length > 0) {
+      return { valid: false, reason: 'pre_llm_call checkpoint must have empty pendingToolCalls' };
+    }
+    if (checkpoint.completedToolResults.length > 0) {
+      return { valid: false, reason: 'pre_llm_call checkpoint must have empty completedToolResults' };
+    }
+  }
+
+  if (checkpoint.phase === 'post_tool_result') {
+    const pendingIds = new Set(checkpoint.pendingToolCalls.map((tc) => tc.id));
+    for (const result of checkpoint.completedToolResults) {
+      if (!pendingIds.has(result.callId)) {
+        return {
+          valid: false,
+          reason: `completedToolResult callId "${result.callId}" not found in pendingToolCalls`,
+        };
+      }
+    }
+    if (checkpoint.completedToolResults.length > checkpoint.pendingToolCalls.length) {
+      return {
+        valid: false,
+        reason: 'completedToolResults count exceeds pendingToolCalls count',
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
 // --- Checkpoint validation for safe resume ---
 
 const SAFE_RESUME_PHASES: ReadonlySet<CheckpointPhase> = new Set([
@@ -40,10 +75,12 @@ const SAFE_RESUME_PHASES: ReadonlySet<CheckpointPhase> = new Set([
   'post_tool_result',
 ]);
 
-function isCheckpointValidForResume(checkpoint: RunCheckpoint): boolean {
+export function isCheckpointValidForResume(checkpoint: RunCheckpoint): boolean {
   if (!SAFE_RESUME_PHASES.has(checkpoint.phase)) return false;
   if (!checkpoint.systemPrompt || checkpoint.systemPrompt.length === 0) return false;
   if (!checkpoint.accumulatedRunMessages || checkpoint.accumulatedRunMessages.length === 0) return false;
+  const consistency = validateCheckpointConsistency(checkpoint);
+  if (!consistency.valid) return false;
   return true;
 }
 
@@ -66,8 +103,9 @@ export function classifyInterruptedRun(
   lastUserMessage: ConversationMessage | null,
   pendingApproval: ApprovalRequest | null,
 ): RecoverabilityClassification {
-  // 1. Blocked on approval?
-  if (originalStatus === 'waiting_approval' && pendingApproval && pendingApproval.status === 'pending') {
+  // 1. Blocked on approval? Includes unconsumed 'approved' state (crash between resolve and consume)
+  if (originalStatus === 'waiting_approval' && pendingApproval &&
+      (pendingApproval.status === 'pending' || pendingApproval.status === 'approved')) {
     return { kind: 'blocked_on_approval', approvalRequestId: pendingApproval.id };
   }
 
@@ -82,6 +120,11 @@ export function classifyInterruptedRun(
   }
 
   // 3. Retryable from last user message?
+  // If checkpoint exists but was not valid for resume, attach downgrade metadata
+  const downgradedFromCheckpoint = latestCheckpoint && !isCheckpointValidForResume(latestCheckpoint)
+    ? { checkpointId: latestCheckpoint.id, unsafePhase: latestCheckpoint.phase }
+    : undefined;
+
   if (lastUserMessage) {
     const text = extractUserMessageText(lastUserMessage);
     if (text) {
@@ -89,6 +132,7 @@ export function classifyInterruptedRun(
         kind: 'retryable',
         lastUserMessageText: text,
         lastUserMessageId: lastUserMessage.id,
+        downgradedFromCheckpoint,
       };
     }
   }
@@ -112,6 +156,7 @@ export async function recoverOrphanedState(
   tsGen: () => IsoDateString,
   checkpointRepo?: RunCheckpointRepository,
   approvalRequestRepo?: ApprovalRequestRepository,
+  resumeRunFn?: (approvalRequestId: UUIDv7) => Promise<{ success: boolean; error?: string }>,
 ): Promise<RecoverySummary> {
   const summary: RecoverySummary = {
     interruptedMessages: 0,
@@ -177,11 +222,11 @@ export async function recoverOrphanedState(
     const userMessages = sessionMessages.filter((m) => m.role === 'user');
     const lastUserMessage = userMessages.length > 0 ? userMessages[userMessages.length - 1] : null;
 
-    // Check for pending approval
+    // Check for pending or unconsumed approved approval
     let pendingApproval: ApprovalRequest | null = null;
     if (approvalRequestRepo) {
       const approvals = await approvalRequestRepo.getByRunId(runId);
-      pendingApproval = approvals.find((a) => a.status === 'pending') ?? null;
+      pendingApproval = approvals.find((a) => a.status === 'pending' || a.status === 'approved') ?? null;
     }
 
     const classification = classifyInterruptedRun(
@@ -240,9 +285,38 @@ export async function recoverOrphanedState(
   // These runs are still waiting for a user decision; the approval request is intact
   const waitingApprovalRuns = await runRepo.getByStatus('waiting_approval');
   for (const run of waitingApprovalRuns) {
+    // Attempt auto-resume for approved (unconsumed) approvals — crash between resolve and consume
+    if (approvalRequestRepo && resumeRunFn) {
+      const approvals = await approvalRequestRepo.getByRunId(run.id);
+      const approvedRequest = approvals.find(a => a.status === 'approved');
+      if (approvedRequest) {
+        try {
+          const result = await resumeRunFn(approvedRequest.id);
+          if (result.success) {
+            continue; // Auto-resume succeeded; no need to surface to user
+          }
+        } catch {
+          // Fall through to normal classification
+        }
+      }
+    }
+
     summary.interruptedRuns.push(
       await buildInterruptedDetail(run.id, run.sessionId, 'waiting_approval', run.toolCallsExecuted),
     );
+  }
+
+  // Surface failed runs that have resume_failed approvals — offer retry path
+  if (approvalRequestRepo) {
+    const resumeFailedApprovals = await approvalRequestRepo.getByStatus('resume_failed');
+    for (const approval of resumeFailedApprovals) {
+      const run = await runRepo.get(approval.runId);
+      if (!run || run.status !== 'failed') continue;
+      if (summary.interruptedRuns.some(d => d.runId === run.id)) continue;
+      summary.interruptedRuns.push(
+        await buildInterruptedDetail(run.id, run.sessionId, 'failed', run.toolCallsExecuted),
+      );
+    }
   }
 
   return summary;
