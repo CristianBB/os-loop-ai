@@ -3,8 +3,8 @@ import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
 import type { SkillUpdateDeps } from '@/lib/skills/skill-update-service';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import type { SkillDraft, SkillPackage, UUIDv7, IsoDateString, LlmProvider, LlmResponse } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackage, UUIDv7, IsoDateString, LlmProvider, LlmResponse } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import { makeSkillId, makeSkillPackage, makeSkillManifest, resetSkillIdCounter } from './skill-test-helpers';
 
 function createInMemoryRepo<T extends { id: string }>() {
@@ -20,21 +20,13 @@ function createInMemoryRepo<T extends { id: string }>() {
   };
 }
 
-function createDraftRepo(): SkillDraftRepository {
-  const base = createInMemoryRepo<SkillDraft>();
-  return {
-    ...base,
-    async getBySourceType() { return []; },
-    async getByAuthorshipOrigin() { return []; },
-  };
-}
-
 function createPackageRepo(): SkillPackageRepository {
   const base = createInMemoryRepo<SkillPackage>();
   return {
     ...base,
     async getByLifecycleState() { return []; },
     async getBySourceType() { return []; },
+    async getByAuthorshipOrigin() { return []; },
   };
 }
 
@@ -70,14 +62,12 @@ function createMockLlmProvider(textContent: string | null = UPDATED_SKILL_JSON):
 
 describe('SkillUpdateService', () => {
   let deps: SkillUpdateDeps;
-  let draftRepo: SkillDraftRepository;
   let packageRepo: SkillPackageRepository;
   let mockLlm: LlmProvider;
   let existingPkg: SkillPackage;
 
   beforeEach(async () => {
     resetSkillIdCounter();
-    draftRepo = createDraftRepo();
     packageRepo = createPackageRepo();
     mockLlm = createMockLlmProvider();
 
@@ -96,7 +86,6 @@ describe('SkillUpdateService', () => {
     deps = {
       llmProvider: mockLlm,
       packageRepo,
-      draftRepo,
       skillRegistry,
       toolRegistry: createToolRegistry(),
       idGen: () => makeSkillId(),
@@ -161,11 +150,14 @@ describe('SkillUpdateService', () => {
     ).rejects.toThrow(/empty response/);
   });
 
-  it('creates draft with agent authorship', async () => {
+  it('creates new package with agent authorship', async () => {
     await updateSkillWithLlm(deps, existingPkg.id, {});
 
-    const drafts = await draftRepo.getAll();
-    expect(drafts.length).toBe(1);
-    expect(drafts[0].authorship.origin).toBe('agent');
+    const allPackages = await packageRepo.getAll();
+    // Original (disabled) + new activated package
+    expect(allPackages.length).toBe(2);
+    const newPkg = allPackages.find((p) => p.id !== existingPkg.id);
+    expect(newPkg).toBeDefined();
+    expect(newPkg!.authorship.origin).toBe('agent');
   });
 });

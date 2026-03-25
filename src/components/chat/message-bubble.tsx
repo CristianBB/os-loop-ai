@@ -2,7 +2,16 @@
 
 import type { ConversationMessage } from '@/types';
 import { cn } from '@/lib/ui/cn';
-import Markdown from 'react-markdown';
+import Markdown, { type Components } from 'react-markdown';
+
+const markdownComponents: Components = {
+  a: ({ children, ...props }) => (
+    <a {...props} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+};
+import { SkillSetupCard } from './skill-setup-card';
 
 export function MessageBubble({
   message,
@@ -28,6 +37,7 @@ export function MessageBubble({
           isUser
             ? 'bg-primary text-primary-foreground'
             : 'bg-muted text-foreground',
+          message.status === 'interrupted' && 'border-l-2 border-amber-500/50',
         )}
       >
         {message.contentBlocks.map((block, i) => {
@@ -35,7 +45,7 @@ export function MessageBubble({
             case 'text':
               return isUser
                 ? <p key={i}>{block.text}</p>
-                : <div key={i} className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown>{block.text}</Markdown></div>;
+                : <div key={i} className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown components={markdownComponents}>{block.text}</Markdown></div>;
             case 'tool_activity_reference':
               return (
                 <span
@@ -86,6 +96,19 @@ export function MessageBubble({
                   Voice transcript
                 </span>
               );
+            case 'skill_setup_reference':
+              return (
+                <div key={i} className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                  <SkillSetupCard
+                    payload={{
+                      skillId: block.skillId,
+                      skillName: block.skillName,
+                      requiredBindings: block.requiredBindings,
+                      oauthProviders: block.oauthProviders,
+                    }}
+                  />
+                </div>
+              );
             default:
               return null;
           }
@@ -119,7 +142,7 @@ export function StreamingBubble({
   return (
     <div data-role="assistant" className={cn('flex w-full justify-start', className)}>
       <div className="max-w-[80%] rounded-2xl bg-muted px-4 py-2.5 text-sm text-foreground">
-        <div className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown>{text}</Markdown></div>
+        <div className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown components={markdownComponents}>{text}</Markdown></div>
         <span className="inline-block h-4 w-1 animate-pulse bg-foreground/50" />
       </div>
     </div>

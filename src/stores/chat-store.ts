@@ -20,7 +20,8 @@ import {
   renameSession,
   archiveSession,
 } from '@/lib/conversations/session-service';
-import { persistUserMessage } from '@/lib/conversations/message-service';
+import { persistUserMessage, appendContentBlock } from '@/lib/conversations/message-service';
+import type { SkillSetupReferenceBlock } from '@/types';
 import { maybeGenerateTitle } from '@/lib/conversations/title-service';
 import type { ChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 
@@ -45,6 +46,7 @@ export interface ChatStoreState {
   activeRunId: UUIDv7 | null;
   runSessionById: Record<string, UUIDv7>;
   activeEvents: RuntimeEvent[];
+  pendingSetupBlocks: SkillSetupReferenceBlock[];
 
   loadSessions: () => Promise<void>;
   createChat: () => Promise<UUIDv7>;
@@ -60,6 +62,7 @@ export interface ChatStoreState {
   failRun: (error: string) => void;
   pushEvent: (event: RuntimeEvent) => void;
   clearEvents: () => void;
+  queueSetupReferenceBlock: (block: SkillSetupReferenceBlock) => void;
 }
 
 export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
@@ -76,6 +79,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
     activeRunId: null,
     runSessionById: {},
     activeEvents: [],
+    pendingSetupBlocks: [],
 
     async loadSessions() {
       const sessions = await listSessions(sessionRepo, 'active');
@@ -105,12 +109,14 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         checkpointRepo,
         sessionId,
       );
+      const messages = details?.messages ?? [];
+      const hasInterrupted = messages.some((m) => m.status === 'interrupted');
       set({
         activeSessionId: sessionId,
-        messages: details?.messages ?? [],
+        messages,
         pendingAssistantText: '',
-        runStatus: 'idle',
-        runError: null,
+        runStatus: hasInterrupted ? 'failed' : 'idle',
+        runError: hasInterrupted ? 'Previous run was interrupted' : null,
         activeRunId: null,
         runSessionById: {},
         activeEvents: [],
@@ -172,16 +178,32 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
     },
 
     async reloadActiveSessionHistory() {
-      const { activeSessionId } = get();
+      const { activeSessionId, pendingSetupBlocks } = get();
       if (!activeSessionId) return;
-      const details = await getSessionWithDetails(
-        sessionRepo,
-        messageRepo,
-        checkpointRepo,
-        activeSessionId,
+
+      // Drain pending setup blocks by appending them to the latest assistant message
+      if (pendingSetupBlocks.length > 0) {
+        set({ pendingSetupBlocks: [] });
+        const details = await getSessionWithDetails(
+          sessionRepo, messageRepo, checkpointRepo, activeSessionId,
+        );
+        if (details) {
+          const assistantMessages = details.messages
+            .filter((m) => m.role === 'assistant');
+          const latestAssistant = assistantMessages[assistantMessages.length - 1];
+          if (latestAssistant) {
+            for (const block of pendingSetupBlocks) {
+              await appendContentBlock(messageRepo, latestAssistant.id, block, tsGen);
+            }
+          }
+        }
+      }
+
+      const refreshed = await getSessionWithDetails(
+        sessionRepo, messageRepo, checkpointRepo, activeSessionId,
       );
-      if (!details) return;
-      set({ messages: details.messages });
+      if (!refreshed) return;
+      set({ messages: refreshed.messages, pendingAssistantText: '' });
     },
 
     async maybeAutoTitleActiveSession() {
@@ -238,6 +260,12 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
 
     clearEvents() {
       set({ activeEvents: [] });
+    },
+
+    queueSetupReferenceBlock(block: SkillSetupReferenceBlock) {
+      set((state) => ({
+        pendingSetupBlocks: [...state.pendingSetupBlocks, block],
+      }));
     },
   }));
 }

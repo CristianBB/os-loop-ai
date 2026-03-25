@@ -38,8 +38,8 @@ describe('CreateDraftDialog', () => {
     await user.type(screen.getByLabelText(/description/i), 'Does something cool');
     await user.click(screen.getByRole('button', { name: /create/i }));
 
-    expect(store.getState().drafts).toHaveLength(1);
-    expect(store.getState().drafts[0].name).toBe('my-new-skill');
+    expect(store.getState().packages).toHaveLength(1);
+    expect(store.getState().packages[0].name).toBe('my-new-skill');
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -51,7 +51,7 @@ describe('CreateDraftDialog', () => {
     await user.click(screen.getByRole('button', { name: /create/i }));
 
     expect(screen.getByText(/name is required/i)).toBeInTheDocument();
-    expect(store.getState().drafts).toHaveLength(0);
+    expect(store.getState().packages).toHaveLength(0);
   });
 
   it('does not render when not open', () => {

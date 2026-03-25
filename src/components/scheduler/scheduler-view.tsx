@@ -14,10 +14,15 @@ export function SchedulerView() {
   const deleteTask = useSchedulerStore((s) => s.deleteTask);
   const selectTask = useSchedulerStore((s) => s.selectTask);
 
+  const loadTasks = useSchedulerStore((s) => s.loadTasks);
   const [showForm, setShowForm] = useState(false);
   const [editMode, setEditMode] = useState(false);
 
   const selectedTask = tasks.find((t) => t.id === selectedTaskId);
+
+  useEffect(() => {
+    void loadTasks();
+  }, [loadTasks]);
 
   useEffect(() => {
     if (selectedTaskId) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useVaultStore } from '@/stores/vault-store-context';
 import { SecretList } from './secret-list';
 import { AddSecretDialog } from './add-secret-dialog';
@@ -11,6 +11,13 @@ export function VaultView() {
   const secrets = useVaultStore((s) => s.secrets);
   const bindings = useVaultStore((s) => s.bindings);
   const loading = useVaultStore((s) => s.loading);
+  const loadSecrets = useVaultStore((s) => s.loadSecrets);
+  const loadBindings = useVaultStore((s) => s.loadBindings);
+
+  useEffect(() => {
+    void loadSecrets();
+    void loadBindings();
+  }, [loadSecrets, loadBindings]);
   const error = useVaultStore((s) => s.error);
   const deleteSecret = useVaultStore((s) => s.deleteSecret);
   const updateSecret = useVaultStore((s) => s.updateSecret);

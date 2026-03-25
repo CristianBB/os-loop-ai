@@ -20,15 +20,15 @@ beforeEach(() => {
 });
 
 describe('skill-store', () => {
-  describe('loadDrafts', () => {
-    it('populates drafts from repository', async () => {
+  describe('loadPackages (drafts)', () => {
+    it('populates packages from repository', async () => {
       const draft = makeSkillDraft();
-      await deps.draftRepo.put(draft);
+      await deps.packageRepo.put(draft);
 
-      await store.getState().loadDrafts();
+      await store.getState().loadPackages();
 
-      expect(store.getState().drafts).toHaveLength(1);
-      expect(store.getState().drafts[0].id).toBe(draft.id);
+      expect(store.getState().packages).toHaveLength(1);
+      expect(store.getState().packages[0].id).toBe(draft.id);
     });
   });
 
@@ -55,62 +55,89 @@ describe('skill-store', () => {
       });
 
       expect(draft.name).toBe('new-skill');
-      expect(store.getState().drafts).toHaveLength(1);
-      expect(store.getState().activeDraftId).toBe(draft.id);
+      expect(store.getState().packages).toHaveLength(1);
+      expect(store.getState().activeSkillId).toBe(draft.id);
     });
   });
 
   describe('updateDraft', () => {
     it('modifies draft fields and refreshes', async () => {
       const draft = makeSkillDraft();
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       await store.getState().updateDraft(draft.id, { name: 'updated-name' });
 
-      expect(store.getState().drafts[0].name).toBe('updated-name');
+      expect(store.getState().packages[0].name).toBe('updated-name');
     });
   });
 
   describe('deleteDraft', () => {
     it('removes draft from list', async () => {
       const draft = makeSkillDraft();
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
-      store.getState().selectDraft(draft.id);
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
+      store.getState().selectSkill(draft.id);
 
       await store.getState().deleteDraft(draft.id);
 
-      expect(store.getState().drafts).toHaveLength(0);
-      expect(store.getState().activeDraftId).toBeNull();
+      expect(store.getState().packages).toHaveLength(0);
+      expect(store.getState().activeSkillId).toBeNull();
     });
   });
 
-  describe('selectDraft', () => {
-    it('sets activeDraftId and clears activePackageId', () => {
+  describe('deleteSkill', () => {
+    it('removes an installed skill and clears selection', async () => {
+      const pkg = makeSkillPackage();
+      await deps.packageRepo.put(pkg);
+      await store.getState().loadPackages();
+      store.getState().selectSkill(pkg.id);
+
+      await store.getState().deleteSkill(pkg.id);
+
+      expect(store.getState().packages).toHaveLength(0);
+      expect(store.getState().activeSkillId).toBeNull();
+      expect(store.getState().detailMode).toBe('none');
+    });
+
+    it('does not clear selection if deleting a different skill', async () => {
+      const pkg1 = makeSkillPackage();
+      const pkg2 = makeSkillPackage();
+      await deps.packageRepo.put(pkg1);
+      await deps.packageRepo.put(pkg2);
+      await store.getState().loadPackages();
+      store.getState().selectSkill(pkg1.id);
+
+      await store.getState().deleteSkill(pkg2.id);
+
+      expect(store.getState().packages).toHaveLength(1);
+      expect(store.getState().activeSkillId).toBe(pkg1.id);
+    });
+  });
+
+  describe('selectSkill', () => {
+    it('sets activeSkillId', () => {
       const id = '01942e8f-9000-7000-8000-000000000001' as import('@/types').UUIDv7;
-      store.getState().selectDraft(id);
+      store.getState().selectSkill(id);
 
-      expect(store.getState().activeDraftId).toBe(id);
-      expect(store.getState().activePackageId).toBeNull();
+      expect(store.getState().activeSkillId).toBe(id);
     });
   });
 
-  describe('selectPackage', () => {
-    it('sets activePackageId and clears activeDraftId', () => {
+  describe('selectSkill (package)', () => {
+    it('sets activeSkillId', () => {
       const id = '01942e8f-9000-7000-8000-000000000002' as import('@/types').UUIDv7;
-      store.getState().selectPackage(id);
+      store.getState().selectSkill(id);
 
-      expect(store.getState().activePackageId).toBe(id);
-      expect(store.getState().activeDraftId).toBeNull();
+      expect(store.getState().activeSkillId).toBe(id);
     });
   });
 
   describe('validateDraft', () => {
     it('sets validationResult with errors for invalid draft', async () => {
       const draft = makeSkillDraft({ name: '', description: '' });
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       store.getState().validateDraft(draft.id);
 
@@ -126,8 +153,8 @@ describe('skill-store', () => {
         description: 'Valid',
         manifest: makeSkillManifest(),
       });
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       store.getState().validateDraft(draft.id);
 
@@ -143,8 +170,8 @@ describe('skill-store', () => {
       const draft = makeSkillDraft({
         moduleSource: 'exports.execute = async function(ctx) { return "hello"; };',
       });
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       await store.getState().executeDraft(draft.id, {});
 
@@ -164,25 +191,25 @@ describe('skill-store', () => {
         description: 'Test',
         manifest: makeSkillManifest(),
       });
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       await store.getState().activateDraft(draft.id);
 
-      expect(store.getState().packages).toHaveLength(1);
-      expect(store.getState().packages[0].lifecycleState).toBe('ready');
-      expect(store.getState().packages[0].name).toBe('activatable');
+      const readyPkgs = store.getState().packages.filter((p) => p.lifecycleState === 'ready');
+      expect(readyPkgs).toHaveLength(1);
+      expect(readyPkgs[0].lifecycleState).toBe('ready');
+      expect(readyPkgs[0].name).toBe('activatable');
     });
 
     it('sets error for invalid draft', async () => {
       const draft = makeSkillDraft({ name: '', description: '' });
-      await deps.draftRepo.put(draft);
-      await store.getState().loadDrafts();
+      await deps.packageRepo.put(draft);
+      await store.getState().loadPackages();
 
       await store.getState().activateDraft(draft.id);
 
       expect(store.getState().error).not.toBeNull();
-      expect(store.getState().packages).toHaveLength(0);
     });
   });
 
@@ -232,8 +259,9 @@ describe('skill-store', () => {
 
       await store.getState().importSkill(json);
 
-      expect(store.getState().drafts).toHaveLength(1);
-      expect(store.getState().drafts[0].name).toBe('imported-skill');
+      const drafts = store.getState().packages.filter((p) => p.lifecycleState === 'draft');
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].name).toBe('imported-skill');
     });
 
     it('sets error for invalid JSON', async () => {
@@ -273,10 +301,11 @@ describe('skill-store', () => {
 
       await store.getState().forkSkill(pkg.id);
 
-      expect(store.getState().drafts).toHaveLength(1);
-      expect(store.getState().drafts[0].name).toBe('forkable-skill');
-      expect(store.getState().drafts[0].sourceType).toBe('local');
-      expect(store.getState().activeDraftId).toBe(store.getState().drafts[0].id);
+      const drafts = store.getState().packages.filter((p) => p.lifecycleState === 'draft');
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].name).toBe('forkable-skill');
+      expect(drafts[0].sourceType).toBe('local');
+      expect(store.getState().activeSkillId).toBe(drafts[0].id);
     });
   });
 

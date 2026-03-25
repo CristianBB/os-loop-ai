@@ -1,7 +1,6 @@
 import type {
   UUIDv7,
   IsoDateString,
-  SkillDraft,
   SkillPackage,
   SkillManifest,
   SkillAuthorshipMeta,
@@ -44,21 +43,27 @@ export function makeSkillManifest(overrides: Partial<SkillManifest> = {}): Skill
   };
 }
 
-export function makeSkillDraft(overrides: Partial<SkillDraft> = {}): SkillDraft {
+export function makeSkillDraft(overrides: Partial<SkillPackage> = {}): SkillPackage {
   return {
     id: makeSkillId(),
     name: 'test-skill',
     description: 'A test skill',
     version: '0.1.0',
     sourceType: 'local' as SkillSourceType,
+    lifecycleState: 'draft' as SkillLifecycleState,
+    sourceRepositoryUrl: null,
     author: 'test-user',
     authorship: { origin: 'user' } as SkillAuthorshipMeta,
     moduleSource: DEFAULT_MODULE_SOURCE,
     manifest: makeSkillManifest(),
+    compiledModule: null,
+    config: null,
     configSchema: null,
     runtimeDependencies: [],
     requiredTools: [],
     docs: null,
+    trustMetadata: null,
+    installedAt: null,
     forkedFrom: null,
     createdAt: skillTs,
     updatedAt: skillTs,
@@ -87,6 +92,7 @@ export function makeSkillPackage(overrides: Partial<SkillPackage> = {}): SkillPa
     docs: null,
     trustMetadata: null,
     installedAt: skillTs,
+    forkedFrom: null,
     createdAt: skillTs,
     updatedAt: skillTs,
     ...overrides,

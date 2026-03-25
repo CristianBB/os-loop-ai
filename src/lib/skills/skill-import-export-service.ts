@@ -1,14 +1,14 @@
 import type {
-  SkillDraft,
+  SkillPackage,
   SkillExportPackage,
   SkillDistributionMeta,
   UUIDv7,
   IsoDateString,
 } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import { assertFullManifest } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 
 export interface SkillImportExportDeps {
-  draftRepo: SkillDraftRepository;
   packageRepo: SkillPackageRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -35,6 +35,8 @@ export async function exportSkill(
   if (pkg.sourceType === 'private') {
     throw new Error('Cannot export private skills');
   }
+
+  assertFullManifest(pkg.manifest);
 
   const contentForChecksum = JSON.stringify({
     name: pkg.name,
@@ -70,37 +72,43 @@ export async function exportSkill(
 export async function importSkill(
   deps: SkillImportExportDeps,
   exportPkg: SkillExportPackage,
-): Promise<SkillDraft> {
+): Promise<SkillPackage> {
   if (exportPkg.formatVersion !== '2.0') {
     throw new Error(`Unsupported format version: ${exportPkg.formatVersion}`);
   }
 
   const now = deps.tsGen();
-  const draft: SkillDraft = {
+  const pkg: SkillPackage = {
     id: deps.idGen(),
     name: exportPkg.name,
     description: exportPkg.description,
     version: exportPkg.version,
     sourceType: 'local',
+    lifecycleState: 'draft',
+    sourceRepositoryUrl: null,
     author: exportPkg.author,
     authorship: { origin: 'user' },
     moduleSource: exportPkg.moduleSource,
     manifest: exportPkg.manifest,
+    compiledModule: null,
+    config: null,
     configSchema: exportPkg.configSchema,
     runtimeDependencies: exportPkg.runtimeDependencies,
     requiredTools: exportPkg.requiredTools,
     docs: exportPkg.docs,
+    trustMetadata: null,
+    installedAt: null,
     forkedFrom: null,
     createdAt: now,
     updatedAt: now,
   };
 
-  await deps.draftRepo.put(draft);
-  return draft;
+  await deps.packageRepo.put(pkg);
+  return pkg;
 }
 
 export function serializeExportPackage(pkg: SkillExportPackage): string {
-  return JSON.stringify(pkg, Object.keys(pkg).sort(), 2);
+  return JSON.stringify(pkg, null, 2);
 }
 
 export function deserializeExportPackage(json: string): SkillExportPackage {
@@ -108,7 +116,7 @@ export function deserializeExportPackage(json: string): SkillExportPackage {
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw new Error('Invalid JSON');
+    throw new Error('Invalid JSON syntax. Please paste or upload a valid .json file.');
   }
 
   if (
@@ -117,8 +125,58 @@ export function deserializeExportPackage(json: string): SkillExportPackage {
     !('formatVersion' in parsed) ||
     (parsed as Record<string, unknown>).formatVersion !== '2.0'
   ) {
-    throw new Error('Invalid or missing format version');
+    throw new Error('This file is not a valid skill export package. Expected formatVersion \'2.0\'.');
+  }
+
+  const errors = validateExportPackageStructure(parsed);
+  if (errors.length > 0) {
+    throw new Error(`Incomplete skill package: ${errors.join('; ')}`);
   }
 
   return parsed as SkillExportPackage;
+}
+
+const REQUIRED_TOP_LEVEL_FIELDS = [
+  'name', 'description', 'version', 'author',
+  'manifest', 'moduleSource', 'distributionMeta',
+] as const;
+
+const REQUIRED_MANIFEST_FIELDS = [
+  'schemaVersion', 'capabilities', 'sandbox',
+] as const;
+
+export function validateExportPackageStructure(data: unknown): string[] {
+  const errors: string[] = [];
+
+  if (!data || typeof data !== 'object') {
+    errors.push('Package must be a JSON object');
+    return errors;
+  }
+
+  const record = data as Record<string, unknown>;
+
+  for (const field of REQUIRED_TOP_LEVEL_FIELDS) {
+    if (record[field] === undefined || record[field] === null) {
+      errors.push(`missing required field '${field}'`);
+    }
+  }
+
+  if (typeof record.name === 'string' && record.name.trim() === '') {
+    errors.push("'name' must not be empty");
+  }
+
+  if (typeof record.moduleSource === 'string' && record.moduleSource.trim() === '') {
+    errors.push("'moduleSource' must not be empty");
+  }
+
+  if (record.manifest && typeof record.manifest === 'object') {
+    const manifest = record.manifest as Record<string, unknown>;
+    for (const field of REQUIRED_MANIFEST_FIELDS) {
+      if (manifest[field] === undefined || manifest[field] === null) {
+        errors.push(`missing manifest field '${field}'`);
+      }
+    }
+  }
+
+  return errors;
 }

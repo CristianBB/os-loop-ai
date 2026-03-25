@@ -22,7 +22,6 @@ import type {
   ToolExecutionRequest,
   ToolExecutionResult,
   SkillPackage,
-  SkillDraft,
   SkillValidationResult,
   MemoryEntry,
   MemorySourceRef,
@@ -245,6 +244,64 @@ describe('Conversation contract serialization', () => {
     expect(result.contentBlocks[1].type).toBe('tool_activity_reference');
   });
 
+  it('ConversationMessage with skill_setup_reference block round-trips', () => {
+    const msg: ConversationMessage = {
+      id,
+      sessionId: id2,
+      role: 'assistant',
+      contentBlocks: [
+        { type: 'text', text: 'Skill created!' },
+        {
+          type: 'skill_setup_reference',
+          skillId: 'skill-1',
+          skillName: 'Gmail Manager',
+          requiredBindings: [
+            { name: 'Google Client ID', scope: 'google_client_id', description: 'OAuth client ID for Google', required: true },
+            { name: 'Google Client Secret', scope: 'google_client_secret', description: 'OAuth client secret for Google', required: true },
+          ],
+        },
+      ],
+      status: 'completed',
+      toolCalls: null,
+      toolResults: null,
+      createdAt: ts,
+      updatedAt: ts,
+      linkedRunId: null,
+    };
+    const result = roundTrip(msg);
+    expect(result.contentBlocks).toHaveLength(2);
+    const setupBlock = result.contentBlocks[1];
+    expect(setupBlock.type).toBe('skill_setup_reference');
+    if (setupBlock.type === 'skill_setup_reference') {
+      expect(setupBlock.skillId).toBe('skill-1');
+      expect(setupBlock.skillName).toBe('Gmail Manager');
+      expect(setupBlock.requiredBindings).toHaveLength(2);
+      expect(setupBlock.requiredBindings[0].scope).toBe('google_client_id');
+    }
+  });
+
+  it('ConversationMessage with interrupted status round-trips', () => {
+    const msg: ConversationMessage = {
+      id,
+      sessionId: id2,
+      role: 'assistant',
+      contentBlocks: [
+        { type: 'text', text: 'Partial response...' },
+        { type: 'system_note', note: 'This response was interrupted by a page reload.', severity: 'warning' },
+      ],
+      status: 'interrupted',
+      toolCalls: null,
+      toolResults: null,
+      createdAt: ts,
+      updatedAt: ts,
+      linkedRunId: null,
+    };
+    const result = roundTrip(msg);
+    expect(result.status).toBe('interrupted');
+    expect(result.contentBlocks).toHaveLength(2);
+    expect(result.contentBlocks[1].type).toBe('system_note');
+  });
+
   it('ConversationCheckpointSummary round-trips', () => {
     const cp: ConversationCheckpointSummary = {
       id,
@@ -386,27 +443,34 @@ describe('Skill contract serialization', () => {
       docs: null,
       trustMetadata: null,
       installedAt: ts,
+      forkedFrom: null,
       createdAt: ts,
       updatedAt: ts,
     };
     expect(roundTrip(pkg).moduleSource).toContain('execute');
   });
 
-  it('SkillDraft round-trips', () => {
-    const draft: SkillDraft = {
+  it('SkillPackage draft round-trips', () => {
+    const draft: SkillPackage = {
       id,
       name: 'new-skill',
       description: 'A draft skill',
       version: '0.1.0',
       sourceType: 'local',
+      lifecycleState: 'draft',
+      sourceRepositoryUrl: null,
       author: 'user',
       authorship: { origin: 'user' },
       moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       manifest: { capabilities: ['test'] },
+      compiledModule: null,
+      config: null,
       configSchema: null,
       runtimeDependencies: [],
       requiredTools: [],
       docs: null,
+      trustMetadata: null,
+      installedAt: null,
       forkedFrom: null,
       createdAt: ts,
       updatedAt: ts,

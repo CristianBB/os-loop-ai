@@ -9,7 +9,6 @@ import type {
   AgentRunStep,
   RuntimeEventLogRecord,
   SkillPackage,
-  SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
   MarketplaceRepositorySkillRef,
@@ -40,7 +39,6 @@ export class AppDatabase extends Dexie {
   agentRunSteps!: Table<AgentRunStep, string>;
   runtimeEventLogs!: Table<RuntimeEventLogRecord, string>;
   skillPackages!: Table<SkillPackage, string>;
-  skillDrafts!: Table<SkillDraft, string>;
   installedSkillRecords!: Table<InstalledSkillRecord, string>;
   skillUpdateRecords!: Table<SkillUpdateRecord, string>;
   marketplaceCachedMeta!: Table<MarketplaceRepositorySkillRef, string>;

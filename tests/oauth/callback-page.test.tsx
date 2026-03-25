@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mockUseSearchParams(),
 }));
 
-import OAuthCallbackPage from '@/app/oauth/callback/page';
+import OAuthCallbackPage from '@/app/oauth/callback/[[...slug]]/page';
 
 describe('OAuthCallbackPage', () => {
   const originalOpener = window.opener;

@@ -156,26 +156,33 @@ describe('createHostOAuth', () => {
     expect(accessToken).toBe('access-token-123');
   });
 
-  it('getToken throws when no token stored', async () => {
+  it('getToken auto-authorizes when no token stored', async () => {
     const oauth = createHostOAuth(deps);
-    await expect(oauth.getToken('github')).rejects.toThrow(
-      'No token found for OAuth provider "github". Call authorize() first.',
+    const accessToken = await oauth.getToken('github');
+
+    expect(accessToken).toBe('access-token-123');
+    expect(flowInitiator.startFlow).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'github' }),
     );
   });
 
-  it('getToken throws for expired token without refresh token', async () => {
+  it('getToken auto-authorizes for expired token without refresh token', async () => {
     const expiredToken = makeTokenResult({
       expiresAt: '2020-01-01T00:00:00.000Z' as IsoDateString,
       refreshToken: undefined,
     });
-    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValue(expiredToken);
+    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(expiredToken);
 
     const oauth = createHostOAuth(deps);
     await oauth.authorize('github');
 
-    await expect(oauth.getToken('github')).rejects.toThrow(
-      'Token for OAuth provider "github" has expired',
-    );
+    // Reset mock to return a fresh valid token on re-authorize
+    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(makeTokenResult());
+
+    const accessToken = await oauth.getToken('github');
+    expect(accessToken).toBe('access-token-123');
+    // startFlow called twice: once for initial authorize, once for auto-reauthorize
+    expect(flowInitiator.startFlow).toHaveBeenCalledTimes(2);
   });
 
   it('getToken auto-refreshes when expired but refresh token exists', async () => {
@@ -194,19 +201,33 @@ describe('createHostOAuth', () => {
     expect(fetchFn).toHaveBeenCalledOnce();
   });
 
-  it('getToken throws when auto-refresh fails', async () => {
+  it('getToken re-authorizes when auto-refresh fails', async () => {
     const expiredToken = makeTokenResult({
       expiresAt: '2020-01-01T00:00:00.000Z' as IsoDateString,
     });
-    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValue(expiredToken);
+    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(expiredToken);
 
     fetchFn.mockResolvedValue(new Response('Unauthorized', { status: 401 }));
 
     const oauth = createHostOAuth(deps);
     await oauth.authorize('github');
 
+    // Reset mock to return a fresh valid token on re-authorize
+    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(makeTokenResult());
+
+    const accessToken = await oauth.getToken('github');
+    expect(accessToken).toBe('access-token-123');
+    expect(flowInitiator.startFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('getToken propagates flowInitiator errors when auto-authorize fails', async () => {
+    (flowInitiator.startFlow as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('OAuth popup was blocked by the browser'),
+    );
+
+    const oauth = createHostOAuth(deps);
     await expect(oauth.getToken('github')).rejects.toThrow(
-      'Token for OAuth provider "github" has expired',
+      'OAuth popup was blocked by the browser',
     );
   });
 

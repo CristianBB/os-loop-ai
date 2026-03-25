@@ -24,9 +24,9 @@ beforeEach(() => {
 describe('ExecutionPanel', () => {
   it('shows Test Run button', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /test run/i })).toBeInTheDocument();
@@ -34,9 +34,9 @@ describe('ExecutionPanel', () => {
 
   it('shows args input', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     expect(screen.getByLabelText(/arguments/i)).toBeInTheDocument();
@@ -44,9 +44,9 @@ describe('ExecutionPanel', () => {
 
   it('after execution shows overall status', async () => {
     const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();
@@ -59,9 +59,9 @@ describe('ExecutionPanel', () => {
 
   it('shows execution results', async () => {
     const draft = makeSkillDraft({ moduleSource: 'exports.execute = async function(ctx) { return "hello"; };' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<ExecutionPanel />, { wrapper: Wrapper });
     const user = userEvent.setup();

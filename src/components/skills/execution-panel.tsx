@@ -12,13 +12,13 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
 };
 
 export function ExecutionPanel() {
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
   const executionResult = useSkillStore((s) => s.executionResult);
   const executionLoading = useSkillStore((s) => s.executionLoading);
   const storeApi = useSkillStoreApi();
   const [argsText, setArgsText] = useState('{}');
 
-  if (!activeDraftId) return null;
+  if (!activeSkillId) return null;
 
   async function handleRun() {
     let args: Record<string, unknown> = {};
@@ -27,7 +27,7 @@ export function ExecutionPanel() {
     } catch {
       return;
     }
-    await storeApi.getState().executeDraft(activeDraftId!, args);
+    await storeApi.getState().executeDraft(activeSkillId!, args);
   }
 
   const statusConfig = executionResult ? STATUS_BADGE[executionResult.status] : null;

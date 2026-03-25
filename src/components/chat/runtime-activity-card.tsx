@@ -2,6 +2,7 @@
 
 import type { RuntimeEvent } from '@/types';
 import { cn } from '@/lib/ui/cn';
+import { SkillSetupCard } from './skill-setup-card';
 
 export interface RuntimeActivityCardProps {
   event: RuntimeEvent;
@@ -173,6 +174,9 @@ function renderContent(
           <span>Generated {event.payload.skillName}</span>
         </div>
       );
+
+    case 'skill.setup.required':
+      return <SkillSetupCard payload={event.payload} />;
 
     case 'approval.requested': {
       const actionLabel = formatApprovalAction(event.payload.action);

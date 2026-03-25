@@ -112,9 +112,14 @@ export function createBrowserOAuthFlowInitiator(deps: BrowserOAuthFlowDeps): OAu
       });
 
       if (!response.ok) {
+        let detail = '';
+        try {
+          const errBody = await response.text();
+          detail = ` — ${errBody}`;
+        } catch { /* ignore */ }
         cleanupFlow(state);
         pending.reject(
-          new Error(`Token exchange failed: HTTP ${response.status}`),
+          new Error(`Token exchange failed: HTTP ${response.status}${detail}`),
         );
         return;
       }

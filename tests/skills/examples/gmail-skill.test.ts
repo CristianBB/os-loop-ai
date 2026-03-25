@@ -107,7 +107,7 @@ function makeGmailManifest() {
       scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
       pkceRequired: true,
       clientIdBinding: 'google-client-id',
-      redirectPath: '/oauth/callback/google',
+      redirectPath: '/oauth/callback',
     }],
     llmUsage: [{
       purposeId: 'email-summarize',

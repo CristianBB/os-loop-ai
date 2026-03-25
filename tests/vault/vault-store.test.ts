@@ -11,9 +11,10 @@ const tsGen = () => '2025-01-01T00:00:00.000Z' as IsoDateString;
 vi.mock('@/lib/vault/vault-unlock-service', () => ({
   getDerivedKey: () => new Uint8Array(32),
   setupVault: vi.fn(),
-  unlockVault: vi.fn(),
+  unlockVault: vi.fn().mockResolvedValue(true),
   lockVault: vi.fn(),
   isVaultInitialized: vi.fn().mockResolvedValue(false),
+  isVaultUnlocked: vi.fn().mockReturnValue(true),
 }));
 
 vi.mock('@/lib/vault/vault-encryption-service', () => ({
@@ -149,10 +150,12 @@ describe('Vault Store', () => {
     expect(store.getState().bindings).toHaveLength(1);
   });
 
-  it('addSecret creates a new secret', async () => {
+  it('addSecret creates a new secret and returns id and name', async () => {
     const store = makeStore();
-    await store.getState().addSecret('my_key', 'secret-value');
+    const result = await store.getState().addSecret('my_key', 'secret-value');
 
+    expect(result.id).toBeDefined();
+    expect(result.name).toBe('my_key');
     expect(store.getState().secrets).toHaveLength(1);
     expect(store.getState().secrets[0].name).toBe('my_key');
     expect(secretRepo.records).toHaveLength(1);

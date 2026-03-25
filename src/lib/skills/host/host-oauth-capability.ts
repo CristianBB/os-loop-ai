@@ -153,9 +153,9 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
 
     const stored = await deps.tokenStore.getToken(providerId);
     if (!stored) {
-      throw new Error(
-        `No token found for OAuth provider "${providerId}". Call authorize() first.`,
-      );
+      // No token exists — auto-trigger authorization flow
+      const result = await authorize(providerId);
+      return result.accessToken;
     }
 
     const expiresAt = new Date(stored.expiresAt).getTime();
@@ -169,13 +169,13 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
         const refreshed = await refresh(providerId);
         return refreshed.accessToken;
       } catch {
-        // Refresh failed — fall through to error
+        // Refresh failed — fall through to re-authorize
       }
     }
 
-    throw new Error(
-      `Token for OAuth provider "${providerId}" has expired. Call authorize() to re-authenticate.`,
-    );
+    // Expired without refresh token, or refresh failed — re-authorize
+    const result = await authorize(providerId);
+    return result.accessToken;
   }
 
   async function authStatus(providerId: string): Promise<OAuthAuthStatus> {

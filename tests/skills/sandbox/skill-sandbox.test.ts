@@ -38,7 +38,7 @@ function makeMockHost(): SkillHostCapabilities {
     storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn(), list: vi.fn() },
     events: { emitProgress: vi.fn(), emitCustom: vi.fn() },
     tools: { registerTool: vi.fn(), callTool: vi.fn() },
-    oauth: { authorize: vi.fn(), getToken: vi.fn() },
+    oauth: { authorize: vi.fn(), getToken: vi.fn(), refresh: vi.fn(), authStatus: vi.fn() },
     wasm: { instantiate: vi.fn() },
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     skillId: 'skill-1' as any,

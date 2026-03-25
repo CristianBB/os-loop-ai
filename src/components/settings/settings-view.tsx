@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { GeneralSettingsSection } from './general-settings-section';
 import { ProviderSettingsSection } from './provider-settings-section';
 import { CompactionSettingsSection } from './compaction-settings-section';
@@ -9,6 +9,7 @@ import { UiPreferencesSection } from './ui-preferences-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
 import { DangerZoneSection } from './danger-zone-section';
 import { AgentDocumentsSection } from './agent-documents-section';
+import { useSettingsStore } from '@/stores/settings-store-context';
 import { cn } from '@/lib/ui/cn';
 
 const TABS = [
@@ -25,7 +26,12 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 export function SettingsView() {
+  const loadSettings = useSettingsStore((s) => s.loadSettings);
   const [activeTab, setActiveTab] = useState<TabId>('general');
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
 
   return (
     <div className="flex h-full flex-col">

@@ -1,5 +1,5 @@
 import type {
-  SkillDraft,
+  SkillPackage,
   SkillValidationResult,
   SkillValidationIssue,
   SkillValidationSection,
@@ -14,7 +14,7 @@ export interface SkillValidationDeps {
 const VALID_SEMVER = /^\d+\.\d+\.\d+$/;
 
 export function validateSkillDraft(
-  draft: SkillDraft,
+  draft: SkillPackage,
   deps: SkillValidationDeps,
 ): SkillValidationResult {
   const issues: SkillValidationIssue[] = [];

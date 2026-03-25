@@ -24,9 +24,9 @@ beforeEach(() => {
 describe('SkillActionsBar', () => {
   it('shows validate button for draft', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<SkillActionsBar />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /validate/i })).toBeInTheDocument();
@@ -34,9 +34,9 @@ describe('SkillActionsBar', () => {
 
   it('shows activate button for draft', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<SkillActionsBar />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /activate/i })).toBeInTheDocument();
@@ -44,9 +44,9 @@ describe('SkillActionsBar', () => {
 
   it('activate button triggers activation for valid draft', async () => {
     const draft = makeSkillDraft({ name: 'valid-skill', description: 'Test', manifest: makeSkillManifest() });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<SkillActionsBar />, { wrapper: Wrapper });
     const user = userEvent.setup();
@@ -59,9 +59,9 @@ describe('SkillActionsBar', () => {
 
   it('shows delete button for draft', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<SkillActionsBar />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /delete/i })).toBeInTheDocument();
@@ -72,9 +72,35 @@ describe('SkillActionsBar', () => {
     await deps.packageRepo.put(pkg);
     deps.skillRegistry.register(pkg);
     await store.getState().loadPackages();
-    store.getState().selectPackage(pkg.id);
+    store.getState().selectSkill(pkg.id);
 
     render(<SkillActionsBar />, { wrapper: Wrapper });
     expect(screen.getByRole('button', { name: /disable/i })).toBeInTheDocument();
+  });
+
+  it('shows delete button for installed package', async () => {
+    const pkg = makeSkillPackage({ lifecycleState: 'installed' });
+    await deps.packageRepo.put(pkg);
+    deps.skillRegistry.register(pkg);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(pkg.id);
+
+    render(<SkillActionsBar />, { wrapper: Wrapper });
+    expect(screen.getByRole('button', { name: /delete/i })).toBeInTheDocument();
+  });
+
+  it('deletes installed package when delete is clicked', async () => {
+    const user = userEvent.setup();
+    const pkg = makeSkillPackage({ lifecycleState: 'installed' });
+    await deps.packageRepo.put(pkg);
+    deps.skillRegistry.register(pkg);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(pkg.id);
+
+    render(<SkillActionsBar />, { wrapper: Wrapper });
+    await user.click(screen.getByRole('button', { name: /delete/i }));
+
+    expect(store.getState().packages).toHaveLength(0);
+    expect(store.getState().activeSkillId).toBeNull();
   });
 });

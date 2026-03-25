@@ -20,7 +20,6 @@ import {
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
   createInMemorySkillPackageRepo,
-  createInMemorySkillDraftRepo,
 } from './marketplace-test-helpers';
 
 const ts = '2025-07-01T12:00:00.000Z' as IsoDateString;
@@ -179,7 +178,6 @@ describe('repository-based marketplace service', () => {
       updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
       cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
       packageRepo: createInMemorySkillPackageRepo(),
-      draftRepo: createInMemorySkillDraftRepo(),
       skillRegistry: createStubSkillRegistry() as never,
       toolRegistry: createStubToolRegistry() as never,
       idGen: makeId,

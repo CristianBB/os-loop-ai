@@ -5,6 +5,8 @@ import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createSkillStore, type SkillStoreDeps } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
+import { createVaultStore, type VaultStoreDeps } from '@/stores/vault-store';
+import { VaultStoreContext } from '@/stores/vault-store-context';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import type {
   SecretRecordRepository,
@@ -13,7 +15,6 @@ import type {
 } from '@/lib/db/repositories/interfaces';
 import type { SecretRecord, CredentialBinding, OAuthTokenRecord, LlmProvider } from '@/types';
 import {
-  createInMemorySkillDraftRepo,
   createInMemorySkillPackageRepo,
   createInMemoryInstalledSkillRepo,
   createInMemorySkillUpdateRecordRepo,
@@ -34,7 +35,6 @@ export {
 } from './skill-test-helpers';
 
 export {
-  createInMemorySkillDraftRepo,
   createInMemorySkillPackageRepo,
   createInMemoryInstalledSkillRepo,
   createInMemorySkillUpdateRecordRepo,
@@ -54,7 +54,7 @@ export function resetStoreIdCounter(): void {
   idCounter = 3000;
 }
 
-function createNoopSecretRepo(): SecretRecordRepository {
+export function createNoopSecretRepo(): SecretRecordRepository {
   const store = new Map<string, SecretRecord>();
   return {
     async get(id) { return store.get(id); },
@@ -68,7 +68,7 @@ function createNoopSecretRepo(): SecretRecordRepository {
   };
 }
 
-function createNoopBindingRepo(): CredentialBindingRepository {
+export function createNoopBindingRepo(): CredentialBindingRepository {
   const store = new Map<string, CredentialBinding>();
   return {
     async get(id) { return store.get(id); },
@@ -114,7 +114,6 @@ export function createTestSkillStoreDeps(
   const eventBus = overrides.eventBus ?? createRuntimeEventBus({ idGen, tsGen });
 
   return {
-    draftRepo: createInMemorySkillDraftRepo(),
     packageRepo: createInMemorySkillPackageRepo(),
     installedSkillRepo: createInMemoryInstalledSkillRepo(),
     updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
@@ -141,5 +140,40 @@ export function SkillTestProviders({ children, deps }: { children: React.ReactNo
     SkillStoreContext.Provider,
     { value: store },
     children,
+  );
+}
+
+export function createTestVaultStoreDeps(
+  overrides: Partial<VaultStoreDeps> = {},
+): VaultStoreDeps {
+  return {
+    secretRepo: createNoopSecretRepo(),
+    bindingRepo: createNoopBindingRepo(),
+    idGen,
+    tsGen,
+    ...overrides,
+  };
+}
+
+export function SkillAndVaultTestProviders({
+  children,
+  skillDeps,
+  vaultDeps,
+}: {
+  children: React.ReactNode;
+  skillDeps?: Partial<SkillStoreDeps>;
+  vaultDeps?: Partial<VaultStoreDeps>;
+}) {
+  const skillStore = React.useMemo(() => createSkillStore(createTestSkillStoreDeps(skillDeps)), [skillDeps]);
+  const vaultStore = React.useMemo(() => createVaultStore(createTestVaultStoreDeps(vaultDeps)), [vaultDeps]);
+
+  return React.createElement(
+    SkillStoreContext.Provider,
+    { value: skillStore },
+    React.createElement(
+      VaultStoreContext.Provider,
+      { value: vaultStore },
+      children,
+    ),
   );
 }

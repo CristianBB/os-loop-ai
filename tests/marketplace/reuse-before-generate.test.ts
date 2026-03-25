@@ -14,7 +14,6 @@ import {
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
   createInMemorySkillPackageRepo,
-  createInMemorySkillDraftRepo,
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
@@ -169,7 +168,7 @@ describe('reuse-before-generate resolution policy', () => {
       updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
       cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
       packageRepo: createInMemorySkillPackageRepo(),
-      draftRepo: createInMemorySkillDraftRepo(),
+
       skillRegistry,
       toolRegistry: createToolRegistry(),
       idGen: mockIdGen,
@@ -203,7 +202,7 @@ describe('reuse-before-generate resolution policy', () => {
       updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
       cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
       packageRepo: createInMemorySkillPackageRepo(),
-      draftRepo: createInMemorySkillDraftRepo(),
+
       skillRegistry,
       toolRegistry: createToolRegistry(),
       idGen: mockIdGen,
@@ -231,7 +230,7 @@ describe('reuse-before-generate resolution policy', () => {
       updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
       cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
       packageRepo: createInMemorySkillPackageRepo(),
-      draftRepo: createInMemorySkillDraftRepo(),
+
       skillRegistry,
       toolRegistry: createToolRegistry(),
       idGen: mockIdGen,
@@ -271,7 +270,7 @@ describe('reuse-before-generate resolution policy', () => {
       updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
       cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
       packageRepo: createInMemorySkillPackageRepo(),
-      draftRepo: createInMemorySkillDraftRepo(),
+
       skillRegistry,
       toolRegistry: createToolRegistry(),
       idGen: mockIdGen,

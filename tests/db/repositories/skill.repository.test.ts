@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { uniqueDbName, ts, makeId } from '../db-test-helpers';
 import { AppDatabase } from '@/lib/db/database';
-import { DexieSkillPackageRepository, DexieSkillDraftRepository } from '@/lib/db/repositories/skill.repository';
-import type { SkillPackage, SkillDraft } from '@/types';
+import { DexieSkillPackageRepository } from '@/lib/db/repositories/skill.repository';
+import type { SkillPackage } from '@/types';
 
 describe('DexieSkillPackageRepository', () => {
   let db: AppDatabase;
@@ -53,6 +53,7 @@ describe('DexieSkillPackageRepository', () => {
     docs: null,
     trustMetadata: null,
     installedAt: ts,
+    forkedFrom: null,
     createdAt: ts,
     updatedAt: ts,
   };
@@ -79,13 +80,13 @@ describe('DexieSkillPackageRepository', () => {
   });
 });
 
-describe('DexieSkillDraftRepository', () => {
+describe('DexieSkillPackageRepository (draft lifecycle)', () => {
   let db: AppDatabase;
-  let repo: DexieSkillDraftRepository;
+  let repo: DexieSkillPackageRepository;
 
   beforeEach(() => {
     db = new AppDatabase(uniqueDbName());
-    repo = new DexieSkillDraftRepository(db.skillDrafts);
+    repo = new DexieSkillPackageRepository(db.skillPackages);
   });
 
   afterEach(async () => {
@@ -93,20 +94,26 @@ describe('DexieSkillDraftRepository', () => {
     await db.delete();
   });
 
-  const draft: SkillDraft = {
+  const draft: SkillPackage = {
     id: makeId(1),
     name: 'new-skill',
     description: 'A draft',
     version: '0.1.0',
     sourceType: 'local',
+    lifecycleState: 'draft',
+    sourceRepositoryUrl: null,
     author: 'user',
     authorship: { origin: 'user' },
     moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
     manifest: { capabilities: ['test'] },
+    compiledModule: null,
+    config: null,
     configSchema: null,
     runtimeDependencies: [],
     requiredTools: [],
     docs: null,
+    trustMetadata: null,
+    installedAt: null,
     forkedFrom: null,
     createdAt: ts,
     updatedAt: ts,

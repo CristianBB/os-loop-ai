@@ -13,6 +13,7 @@ import {
   startStreaming,
   appendChunk,
   finalizeMessage,
+  appendContentBlock,
 } from '@/lib/conversations/message-service';
 import type { IsoDateString, UUIDv7 } from '@/types';
 
@@ -196,6 +197,55 @@ describe('message-service', () => {
       const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
 
       await expect(finalizeMessage(messageRepo, msg.id, 'completed', tsGen)).rejects.toThrow();
+    });
+  });
+
+  describe('appendContentBlock', () => {
+    it('appends a content block to a completed message', async () => {
+      const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+      const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+      await startStreaming(messageRepo, msg.id, tsGen);
+      await appendChunk(messageRepo, msg.id, 'Skill created!', tsGen);
+      await finalizeMessage(messageRepo, msg.id, 'completed', tsGen);
+
+      const block = {
+        type: 'skill_setup_reference' as const,
+        skillId: 'skill-1',
+        skillName: 'Gmail',
+        requiredBindings: [{ name: 'Client ID', scope: 'google_client_id', description: 'OAuth client ID', required: true }],
+      };
+
+      const updated = await appendContentBlock(messageRepo, msg.id, block, () => ts2);
+      expect(updated.contentBlocks).toHaveLength(2);
+      expect(updated.contentBlocks[0].type).toBe('text');
+      expect(updated.contentBlocks[1]).toEqual(block);
+      expect(updated.updatedAt).toBe(ts2);
+    });
+
+    it('persists the appended block to the repository', async () => {
+      const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+      const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+      await startStreaming(messageRepo, msg.id, tsGen);
+      await appendChunk(messageRepo, msg.id, 'Done', tsGen);
+      await finalizeMessage(messageRepo, msg.id, 'completed', tsGen);
+
+      const block = {
+        type: 'skill_setup_reference' as const,
+        skillId: 'skill-2',
+        skillName: 'Slack',
+        requiredBindings: [],
+      };
+
+      await appendContentBlock(messageRepo, msg.id, block, tsGen);
+
+      const retrieved = await messageRepo.get(msg.id);
+      expect(retrieved!.contentBlocks).toHaveLength(2);
+      expect(retrieved!.contentBlocks[1].type).toBe('skill_setup_reference');
+    });
+
+    it('throws if message not found', async () => {
+      const block = { type: 'text' as const, text: 'test' };
+      await expect(appendContentBlock(messageRepo, makeId(999), block, tsGen)).rejects.toThrow();
     });
   });
 });

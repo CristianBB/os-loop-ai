@@ -30,6 +30,7 @@ export type {
   SystemNoteSeverity,
   SystemNoteBlock,
   VoiceTranscriptReferenceBlock,
+  SkillSetupReferenceBlock,
   ConversationMessageContentBlock,
   ContentBlockType,
   ToolCall,
@@ -81,6 +82,8 @@ export type {
   SkillOAuthRefreshedPayload,
   SkillOAuthRefreshFailedPayload,
   SkillToolRegisteredPayload,
+  SkillSetupRequiredPayload,
+  SkillSetupOAuthProvider,
   RunPausedPayload,
   RunResumedPayload,
   ApprovalCreatedPayload,
@@ -204,7 +207,6 @@ export type {
   SkillAuthorshipMeta,
   ForkOriginMetadata,
   SkillPackage,
-  SkillDraft,
   SkillExecutionDefinition,
   SkillValidationResult,
   SkillValidationIssue,
@@ -215,6 +217,7 @@ export type {
   SkillExecutionContext,
   SkillExecutionResult,
 } from './skill';
+export { assertFullManifest } from './skill';
 
 // Memory
 export type {

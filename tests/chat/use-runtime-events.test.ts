@@ -7,6 +7,8 @@ import { EventBusContext } from '@/stores/chat-store-context';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
+import { VaultStoreContext } from '@/stores/vault-store-context';
+import { createVaultStore, type VaultStoreDeps } from '@/stores/vault-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
@@ -59,11 +61,9 @@ function makeStubAgentDocumentStore(): StoreApi<AgentDocumentStoreState> {
 function makeStubSkillStore(): StoreApi<SkillStoreState> {
   return createStore<SkillStoreState>()(() => ({
     detailMode: 'none',
-    drafts: [],
     packages: [],
     installedRecords: [],
-    activeDraftId: null,
-    activePackageId: null,
+    activeSkillId: null,
     validationResult: null,
     validationLoading: false,
     executionResult: null,
@@ -78,8 +78,6 @@ function makeStubSkillStore(): StoreApi<SkillStoreState> {
     marketplaceInstallLoading: false,
     error: null,
     packageConfigErrors: [],
-    draftValidationStateById: {},
-    loadDrafts: async () => {},
     loadPackages: async () => {},
     loadInstalledRecords: async () => {},
     loadRepositorySources: async () => {},
@@ -90,8 +88,7 @@ function makeStubSkillStore(): StoreApi<SkillStoreState> {
     createDraft: async () => { throw new Error('stub'); },
     updateDraft: async () => {},
     deleteDraft: async () => {},
-    selectDraft: () => {},
-    selectPackage: () => {},
+    selectSkill: () => {},
     selectMarketplaceSkill: () => {},
     validateDraft: () => {},
     clearValidation: () => {},
@@ -125,10 +122,22 @@ function makeStubApprovalStore(): StoreApi<ApprovalStoreState> {
   }));
 }
 
+function makeStubVaultStore() {
+  const noopRepo = { get: async () => undefined, getAll: async () => [], put: async (x: { id: string }) => x.id, bulkPut: async (items: Array<{ id: string }>) => items.map((i) => i.id), delete: async () => {}, count: async () => 0, clear: async () => {} };
+  const deps: VaultStoreDeps = {
+    secretRepo: { ...noopRepo, getByName: async () => undefined } as VaultStoreDeps['secretRepo'],
+    bindingRepo: { ...noopRepo, getBySecretId: async () => [], getByTarget: async () => [], getActive: async () => [] } as VaultStoreDeps['bindingRepo'],
+    idGen: makeIdGen(),
+    tsGen: makeTsGen(),
+  };
+  return createVaultStore(deps);
+}
+
 function makeWrapper(store: StoreApi<ChatStoreState>, bus: RuntimeEventBus) {
   const agentDocStore = makeStubAgentDocumentStore();
   const skillStoreInstance = makeStubSkillStore();
   const approvalStoreInstance = makeStubApprovalStore();
+  const vaultStoreInstance = makeStubVaultStore();
   return ({ children }: { children: React.ReactNode }) =>
     createElement(
       AgentDocumentStoreContext.Provider,
@@ -140,9 +149,13 @@ function makeWrapper(store: StoreApi<ChatStoreState>, bus: RuntimeEventBus) {
           ApprovalStoreContext.Provider,
           { value: approvalStoreInstance },
           createElement(
-            ChatStoreContext.Provider,
-            { value: store },
-            createElement(EventBusContext.Provider, { value: bus }, children),
+            VaultStoreContext.Provider,
+            { value: vaultStoreInstance },
+            createElement(
+              ChatStoreContext.Provider,
+              { value: store },
+              createElement(EventBusContext.Provider, { value: bus }, children),
+            ),
           ),
         ),
       ),
@@ -241,6 +254,47 @@ describe('useRuntimeEvents', () => {
     // Delta events should NOT appear in activeEvents (they duplicate chat content)
     const deltaEvents = store.getState().activeEvents.filter((e) => e.type === 'assistant.message.delta');
     expect(deltaEvents).toHaveLength(0);
+  });
+
+  it('clears pendingAssistantText when assistant.message.completed triggers reload', async () => {
+    renderHook(() => useRuntimeEvents(), { wrapper: makeWrapper(store, bus) });
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+    const runId = '01942e8f-8e3a-7000-8000-000000000060' as UUIDv7;
+
+    bus.emit({
+      eventId: idGen(),
+      runId,
+      timestamp: '2025-01-15T10:29:59.000Z' as IsoDateString,
+      type: 'run.created',
+      payload: { sessionId, trigger: 'user_message' },
+    });
+
+    // Simulate streaming deltas
+    bus.emit({
+      eventId: idGen(),
+      runId,
+      timestamp: '2025-01-15T10:30:00.000Z' as IsoDateString,
+      type: 'assistant.message.delta',
+      payload: { messageId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7, content: 'Streamed text' },
+    });
+
+    expect(store.getState().pendingAssistantText).toBe('Streamed text');
+
+    // Simulate message completed — triggers reloadActiveSessionHistory
+    bus.emit({
+      eventId: idGen(),
+      runId,
+      timestamp: '2025-01-15T10:30:01.000Z' as IsoDateString,
+      type: 'assistant.message.completed',
+      payload: { messageId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7 },
+    });
+
+    // Wait for the async reload to complete
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // pendingAssistantText should be cleared after reload
+    expect(store.getState().pendingAssistantText).toBe('');
   });
 
   it('ignores run events for non-active sessions', async () => {

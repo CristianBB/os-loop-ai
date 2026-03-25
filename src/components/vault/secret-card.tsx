@@ -26,6 +26,8 @@ export function SecretCard({
   const [editValue, setEditValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [decrypting, setDecrypting] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [revealedValue, setRevealedValue] = useState('');
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -40,10 +42,29 @@ export function SecretCard({
       const plaintext = await onDecrypt(secret.id);
       setEditValue(plaintext);
       setEditing(true);
+      setRevealed(false);
+      setRevealedValue('');
     } catch {
-      // If decryption fails, start with empty value
       setEditValue('');
       setEditing(true);
+      setRevealed(false);
+      setRevealedValue('');
+    } finally {
+      setDecrypting(false);
+    }
+  };
+
+  const handleToggleReveal = async () => {
+    if (revealed) {
+      setRevealed(false);
+      setRevealedValue('');
+      return;
+    }
+    setDecrypting(true);
+    try {
+      const plaintext = await onDecrypt(secret.id);
+      setRevealedValue(plaintext);
+      setRevealed(true);
     } finally {
       setDecrypting(false);
     }
@@ -100,6 +121,16 @@ export function SecretCard({
               <Button
                 variant="ghost"
                 size="sm"
+                onClick={handleToggleReveal}
+                disabled={decrypting || editing}
+                className="text-muted-foreground hover:text-foreground h-7 w-7 p-0"
+                aria-label={revealed ? 'Hide secret' : 'Reveal secret'}
+              >
+                {revealed ? <EyeOffIcon className="h-3.5 w-3.5" /> : <EyeIcon className="h-3.5 w-3.5" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={handleStartEdit}
                 disabled={decrypting || editing}
                 className="text-muted-foreground hover:text-foreground h-7 w-7 p-0"
@@ -120,6 +151,13 @@ export function SecretCard({
           )}
         </div>
       </div>
+
+      {revealed && !editing && (
+        <div className="rounded-md border border-input bg-muted/50 px-3 py-2">
+          <p className="text-xs font-medium text-muted-foreground mb-1">Value</p>
+          <pre className="text-sm text-foreground whitespace-pre-wrap break-all font-mono">{revealedValue}</pre>
+        </div>
+      )}
 
       {editing && (
         <div className="space-y-2">
@@ -214,6 +252,26 @@ function PencilIcon({ className }: { className?: string }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+    </svg>
+  );
+}
+
+function EyeIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function EyeOffIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+      <path d="m2 2 20 20" />
     </svg>
   );
 }

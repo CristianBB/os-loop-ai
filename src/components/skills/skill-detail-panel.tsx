@@ -11,14 +11,21 @@ import { UpdateIndicator } from './update-indicator';
 import { CompatibilityIndicator } from './compatibility-indicator';
 import { SkillStateBadge } from './skill-state-badge';
 import { Button } from '@/components/ui/button';
+import { SourceCodeViewer } from './source-code-viewer';
+import { BindingSetupStatus } from './binding-setup-status';
 
 export function SkillDetailPanel() {
   const detailMode = useSkillStore((s) => s.detailMode);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const packages = useSkillStore((s) => s.packages);
 
-  if (detailMode === 'draft') {
-    return <DraftDetailView />;
-  }
-  if (detailMode === 'package') {
+  if (detailMode === 'skill') {
+    const selectedPackage = packages.find((pkg) => pkg.id === activeSkillId);
+    if (!selectedPackage) return null;
+
+    if (selectedPackage.lifecycleState === 'draft') {
+      return <DraftDetailView />;
+    }
     return <PackageDetailView />;
   }
   if (detailMode === 'marketplace') {
@@ -50,13 +57,13 @@ function DraftDetailView() {
 }
 
 function PackageDetailView() {
-  const activePackageId = useSkillStore((s) => s.activePackageId);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
   const packages = useSkillStore((s) => s.packages);
   const installedRecords = useSkillStore((s) => s.installedRecords);
   const packageConfigErrors = useSkillStore((s) => s.packageConfigErrors);
   const storeApi = useSkillStoreApi();
 
-  const selectedPackage = packages.find((pkg) => pkg.id === activePackageId);
+  const selectedPackage = packages.find((pkg) => pkg.id === activeSkillId);
   const installedRecord = selectedPackage
     ? installedRecords.find((record) => record.skillId === selectedPackage.id)
     : null;
@@ -67,6 +74,7 @@ function PackageDetailView() {
     return null;
   }
 
+  const manifest = selectedPackage.manifest;
   const compatibilityStatus = selectedPackage.lifecycleState === 'incompatible'
     ? 'incompatible'
     : 'compatible';
@@ -79,7 +87,7 @@ function PackageDetailView() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">{selectedPackage.name}</h2>
-            <p className="text-xs text-muted-foreground">v{selectedPackage.version}</p>
+            <p className="text-xs text-muted-foreground">v{selectedPackage.version} &middot; {selectedPackage.sourceType}</p>
           </div>
           <SkillStateBadge state={selectedPackage.lifecycleState} />
         </div>
@@ -100,6 +108,175 @@ function PackageDetailView() {
           <CompatibilityIndicator status={compatibilityStatus} />
         </div>
       </div>
+
+      {manifest?.requiredBindings && manifest.requiredBindings.length > 0 &&
+        ['ready', 'installed', 'configured', 'update_available'].includes(selectedPackage.lifecycleState) && (
+        <BindingSetupStatus
+          skillId={selectedPackage.id}
+          requiredBindings={manifest.requiredBindings}
+        />
+      )}
+
+      {manifest && (
+        <details open>
+          <summary className="cursor-pointer text-sm font-semibold">Manifest</summary>
+          <div className="mt-3 rounded-lg border p-4 space-y-4">
+            {manifest.capabilities && manifest.capabilities.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Capabilities</h4>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {manifest.capabilities.join(', ')}
+                </p>
+              </div>
+            )}
+
+            {manifest.permissions && manifest.permissions.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Permissions</h4>
+                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                  {manifest.permissions.map((perm, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{perm.kind}</span>
+                      {perm.scope ? ` (${perm.scope})` : ''} &mdash; {perm.description}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {manifest.oauth && manifest.oauth.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">OAuth Providers</h4>
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {manifest.oauth.map((o, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{o.displayName}</span> ({o.providerId})
+                      <br />
+                      <span className="text-muted-foreground/70">
+                        Grant: {o.grantType} &middot; Scopes: {o.scopes.join(', ') || 'none'}
+                        {o.pkceRequired ? ' &middot; PKCE' : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {manifest.llmUsage && manifest.llmUsage.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">LLM Usage</h4>
+                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                  {manifest.llmUsage.map((u, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{u.purposeId}</span> ({u.kind})
+                      {u.description ? ` — ${u.description}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {manifest.wasm && manifest.wasm.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">WASM Modules</h4>
+                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                  {manifest.wasm.map((w, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{w.moduleId}</span> ({w.sourceKind})
+                      &middot; Exports: {w.exports.join(', ')}
+                      &middot; Memory: {w.memoryLimitMB}MB
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {manifest.tools && manifest.tools.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Tools</h4>
+                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                  {manifest.tools.map((t, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{t.name}</span> — {t.description}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {manifest.lifecycleHooks && manifest.lifecycleHooks.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Lifecycle Hooks</h4>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {manifest.lifecycleHooks.join(', ')}
+                </p>
+              </div>
+            )}
+
+            {manifest.sandbox && (
+              <div>
+                <h4 className="text-xs font-medium">Sandbox</h4>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Isolation: {manifest.sandbox.isolation}
+                  &middot; Max execution: {manifest.sandbox.maxExecutionMs}ms
+                  &middot; Max memory: {manifest.sandbox.maxMemoryMB}MB
+                </p>
+                {manifest.sandbox.networkRules && manifest.sandbox.networkRules.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                    {manifest.sandbox.networkRules.map((r, i) => (
+                      <li key={i}>
+                        {r.methods.join(',')} {r.urlPattern} — {r.description}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {manifest.inputSchema && Object.keys(manifest.inputSchema).length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Input Schema</h4>
+                <pre className="mt-1 max-h-32 overflow-auto rounded border bg-muted/50 p-2 font-mono text-xs">
+                  {JSON.stringify(manifest.inputSchema, null, 2)}
+                </pre>
+              </div>
+            )}
+
+            {manifest.outputSchema && Object.keys(manifest.outputSchema).length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Output Schema</h4>
+                <pre className="mt-1 max-h-32 overflow-auto rounded border bg-muted/50 p-2 font-mono text-xs">
+                  {JSON.stringify(manifest.outputSchema, null, 2)}
+                </pre>
+              </div>
+            )}
+
+            {manifest.compatibilityRequirements && manifest.compatibilityRequirements.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium">Compatibility Requirements</h4>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {manifest.compatibilityRequirements.join(', ')}
+                </p>
+              </div>
+            )}
+          </div>
+        </details>
+      )}
+
+      {selectedPackage.moduleSource && (
+        <SourceCodeViewer source={selectedPackage.moduleSource} title="Module Source" />
+      )}
+
+      {selectedPackage.configSchema && (
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">Config Schema</summary>
+          <div className="mt-3">
+            <pre className="max-h-48 overflow-auto rounded-md border bg-muted/50 px-3 py-2 font-mono text-xs">
+              {JSON.stringify(selectedPackage.configSchema, null, 2)}
+            </pre>
+          </div>
+        </details>
+      )}
 
       {selectedPackage.configSchema && (
         <div className="rounded-lg border p-4">

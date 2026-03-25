@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/ui/cn';
 import { useChatStore } from '@/stores/chat-store-context';
@@ -12,6 +13,11 @@ export function ConversationList({ className }: { className?: string }) {
   const switchChat = useChatStore((s) => s.switchChat);
   const renameChat = useChatStore((s) => s.renameChat);
   const archiveChat = useChatStore((s) => s.archiveChat);
+  const loadSessions = useChatStore((s) => s.loadSessions);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
 
   if (sessions.length === 0) {
     return (
@@ -30,7 +36,7 @@ export function ConversationList({ className }: { className?: string }) {
           isActive={session.id === activeSessionId}
           onSelect={() => { switchChat(session.id); router.push(`/chat/${session.id}`); }}
           onRename={(title) => renameChat(session.id, title)}
-          onArchive={() => archiveChat(session.id)}
+          onArchive={() => { void archiveChat(session.id).then(() => { if (session.id === activeSessionId) router.push('/'); }); }}
         />
       ))}
     </div>

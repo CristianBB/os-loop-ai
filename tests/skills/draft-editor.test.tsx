@@ -29,9 +29,9 @@ describe('DraftEditor', () => {
 
   it('renders selected draft fields', async () => {
     const draft = makeSkillDraft({ name: 'test-skill', description: 'A test', manifest: makeSkillManifest() });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<DraftEditor />, { wrapper: Wrapper });
 
@@ -41,9 +41,9 @@ describe('DraftEditor', () => {
 
   it('editing name calls updateDraft', async () => {
     const draft = makeSkillDraft({ name: 'old-name' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<DraftEditor />, { wrapper: Wrapper });
     const user = userEvent.setup();
@@ -53,14 +53,14 @@ describe('DraftEditor', () => {
     await user.type(nameInput, 'new-name');
     await user.tab(); // blur to trigger save
 
-    expect(store.getState().drafts[0].name).toBe('new-name');
+    expect(store.getState().packages[0].name).toBe('new-name');
   });
 
   it('shows manifest section', async () => {
     const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<DraftEditor />, { wrapper: Wrapper });
 
@@ -69,9 +69,9 @@ describe('DraftEditor', () => {
 
   it('shows module source section', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<DraftEditor />, { wrapper: Wrapper });
 
@@ -80,9 +80,9 @@ describe('DraftEditor', () => {
 
   it('shows config schema section', async () => {
     const draft = makeSkillDraft();
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
-    store.getState().selectDraft(draft.id);
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
+    store.getState().selectSkill(draft.id);
 
     render(<DraftEditor />, { wrapper: Wrapper });
 

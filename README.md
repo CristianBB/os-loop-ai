@@ -341,8 +341,7 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `agentRuns` | `id` | Agent runtime execution runs |
 | `agentRunSteps` | `id` | Individual steps within runs |
 | `runtimeEventLogs` | `id` | Persisted runtime events |
-| `skillPackages` | `id` | Installed and local skills (indexed by `sourceRepositoryUrl`) |
-| `skillDrafts` | `id` | In-progress skill drafts |
+| `skillPackages` | `id` | All skills including drafts (indexed by `lifecycleState`, `sourceRepositoryUrl`) |
 | `installedSkillRecords` | `skillId` | Marketplace install tracking (`sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`) |
 | `skillUpdateRecords` | `id` | Skill version update records (indexed by `sourceRepositoryId`) |
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata with repository provenance |
@@ -642,7 +641,7 @@ The conversation system provides persistent multi-chat with streaming message su
 | Entity | Key Fields |
 |---|---|
 | `ConversationSession` | `id`, `agentId`, `title`, `titleSource` (manual/generated/fallback), `status` (active/archived), timestamps |
-| `ConversationMessage` | `id`, `sessionId`, `role` (user/assistant/system/tool), `contentBlocks`, `status` (pending/streaming/completed/failed), `linkedRunId` |
+| `ConversationMessage` | `id`, `sessionId`, `role` (user/assistant/system/tool), `contentBlocks`, `status` (pending/streaming/completed/failed/interrupted), `linkedRunId` |
 | `ConversationCheckpointSummary` | `id`, `sessionId`, `turnRangeStart`, `turnRangeEnd`, `summary`, `goals`, `unresolvedItems`, `learnedPreferences`, referenced tools/skills, memory candidates |
 
 ### Session Lifecycle
@@ -659,7 +658,9 @@ const details = await getSessionWithDetails(sessionRepo, messageRepo, checkpoint
 
 ### Streaming Message Lifecycle
 
-Messages follow a state machine: `pending` → `streaming` → `completed` | `failed`.
+Messages follow a state machine: `pending` → `streaming` → `completed` | `failed` | `interrupted`.
+
+The `interrupted` status is set by the recovery service when a page reload occurs mid-stream. Interrupted messages retain their partial content and receive a `system_note` warning block. On app boot, `recoverOrphanedState()` transitions orphaned `pending`/`streaming` messages and `running` AgentRun records to terminal states before stores load.
 
 ```typescript
 import { createStreamingMessage, startStreaming, appendChunk, finalizeMessage, persistUserMessage } from '@/lib/conversations';
@@ -850,7 +851,7 @@ Each `CredentialBinding` has:
 | `VaultEncryptionService` | `src/lib/vault/vault-encryption-service.ts` | PBKDF2 key derivation + AES-GCM encrypt/decrypt primitives |
 | `VaultUnlockService` | `src/lib/vault/vault-unlock-service.ts` | Vault setup, unlock, lock, status check |
 | `BindingValidationService` | `src/lib/vault/binding-validation-service.ts` | Validate bindings against tool requirements |
-| `VaultManagementService` | `src/lib/vault/vault-management-service.ts` | Secret/binding CRUD, safe listing, binding resolution |
+| `VaultManagementService` | `src/lib/vault/vault-management-service.ts` | Secret/binding CRUD, safe listing, binding resolution. `addSecret()` auto-deduplicates names (appends `-2`, `-3`, etc.) when a secret with the same name already exists. |
 
 ---
 
@@ -1580,11 +1581,12 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 Skills that declare OAuth providers in their manifest (`manifest.oauth[]`) can request authorization via `host.oauth.authorize(providerId)`. The flow works as follows:
 
 1. **Initiation**: `authorize()` validates the provider against the manifest, resolves the `clientId` from vault bindings via `resolveBinding()` (vault-management-service), generates a cryptographic `state` parameter and optional PKCE `code_verifier`/`code_challenge` (SHA-256/S256), then opens a popup window to the provider's authorization URL. If the popup is blocked by the browser, the flow fails immediately with a descriptive error.
-2. **Callback**: The provider redirects to `/oauth/callback` (a Next.js page) which reads the `code`/`state`/`error` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes.
+2. **Callback**: The provider redirects to `/oauth/callback[/provider]` (an optional catch-all Next.js route at `src/app/oauth/callback/[[...slug]]/page.tsx`) which reads the `code`/`state`/`error` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes.
 3. **Token exchange**: The initiator validates the `state`, sends a POST to the provider's `tokenUrl` with the authorization code, client credentials, and PKCE verifier, then returns the `SkillOAuthTokenResult` (`accessToken`, `refreshToken?`, `expiresAt`).
-4. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token or auto-refresh if expired. Tokens survive page reloads.
+4. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token, auto-refresh if expired with a refresh token, or auto-trigger `authorize()` if no token exists or the token is expired without a refresh token. Tokens survive page reloads.
 5. **Security**: PKCE (RFC 7636) is used when `pkceRequired: true` in the manifest. State parameters prevent CSRF. Popup close and 5-minute timeout prevent orphaned flows. Origin validation on `postMessage` prevents cross-origin attacks.
 6. **Binding resolution**: Both `ChatRuntimeRunner` and `SkillStore` resolve `clientIdBinding` and `clientSecretBinding` through `resolveBinding()` from `vault-management-service.ts`, which validates the credential binding against the vault, checks domain/tool allowlists, and decrypts the secret. The vault must be unlocked for OAuth to work.
+7. **UI authorization**: The `SkillSetupCard` (shown in chat when a skill requires bindings) includes an "Authorize [Provider]" button for each OAuth provider declared in the manifest. The button is disabled until the provider's credential bindings (client ID/secret) are configured, then enabled for the user to explicitly trigger the OAuth popup. The `skill.setup.required` event payload now includes `oauthProviders` alongside `requiredBindings`.
 
 The scheduler runtime uses a non-interactive fallback (`createPendingOAuthFlowInitiator`) that throws a descriptive error since popup OAuth is not possible without a browser window.
 
@@ -1822,6 +1824,8 @@ Lists installed packages with lifecycle state badges (`installed`, `configured`,
 - action bar (disable/enable, export, fork-to-local where supported)
 - trust metadata and compatibility status
 - update indicator when `latestVersion` differs
+- **vault binding setup status**: for skills with `requiredBindings`, shows per-binding status (configured/missing/optional) with color indicators. Missing required bindings display a warning. "Configure" button opens a dialog to create a new secret or bind an existing one directly from the skill detail panel.
+- **expandable module source viewer**: inline code preview with line numbers and an "Expand" button that opens a full-screen modal for easier code review
 - setup/configuration form when the package defines `configSchema`
 
 ### Local Drafts View
@@ -1883,7 +1887,7 @@ Embedded in the draft editor panel:
    - path targeting (for example `manifest.capabilities`, `steps[0].toolId`)
 4. **Activate**: "Activate" button calls `activateSkill`. Only succeeds for valid drafts. Creates a `SkillPackage` with `ready` state and registers in `SkillRegistry`.
 5. **Export**: Serializes activated package to JSON with copy-to-clipboard.
-6. **Import**: Paste JSON dialog, parses with format validation, creates new draft.
+6. **Import**: File upload (browse or drag-and-drop) or paste JSON. Shows a preview card (name, version, author, capabilities, bindings count) before importing. Structured validation error messages for invalid JSON, wrong format version, or missing fields.
 
 ### State Distinction
 

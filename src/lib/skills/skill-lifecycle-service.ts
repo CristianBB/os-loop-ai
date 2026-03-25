@@ -1,11 +1,10 @@
 import type { SkillPackage, SkillManifest, UUIDv7, IsoDateString } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { SkillRegistry } from './skill-registry';
 import { validateSkillDraft } from './skill-validation-service';
 
 export interface SkillLifecycleDeps {
-  draftRepo: SkillDraftRepository;
   packageRepo: SkillPackageRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
@@ -17,9 +16,13 @@ export async function activateSkill(
   deps: SkillLifecycleDeps,
   draftId: UUIDv7,
 ): Promise<SkillPackage> {
-  const draft = await deps.draftRepo.get(draftId);
+  const draft = await deps.packageRepo.get(draftId);
   if (!draft) {
     throw new Error(`Draft not found: ${draftId}`);
+  }
+
+  if (draft.lifecycleState !== 'draft') {
+    throw new Error(`Skill is not in draft state: ${draftId}`);
   }
 
   const validationResult = validateSkillDraft(draft, { toolRegistry: deps.toolRegistry });
@@ -28,34 +31,17 @@ export async function activateSkill(
   }
 
   const now = deps.tsGen();
-  const pkg: SkillPackage = {
-    id: deps.idGen(),
-    name: draft.name,
-    description: draft.description,
-    version: draft.version,
-    sourceType: draft.sourceType,
+  const activated: SkillPackage = {
+    ...draft,
     lifecycleState: 'ready',
-    sourceRepositoryUrl: null,
-    author: draft.author,
-    authorship: draft.authorship,
-    manifest: draft.manifest as SkillManifest,
-    moduleSource: draft.moduleSource,
-    compiledModule: null,
-    config: null,
-    configSchema: draft.configSchema,
-    runtimeDependencies: draft.runtimeDependencies,
-    requiredTools: draft.requiredTools,
-    docs: draft.docs,
-    trustMetadata: null,
     installedAt: now,
-    createdAt: now,
     updatedAt: now,
   };
 
-  await deps.packageRepo.put(pkg);
-  deps.skillRegistry.register(pkg);
+  await deps.packageRepo.put(activated);
+  deps.skillRegistry.register(activated);
 
-  return pkg;
+  return activated;
 }
 
 export async function disableSkill(

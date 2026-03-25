@@ -22,7 +22,6 @@ import {
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
   createInMemorySkillPackageRepo,
-  createInMemorySkillDraftRepo,
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
@@ -161,7 +160,6 @@ function createDeps(
     updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
     cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
     packageRepo: createInMemorySkillPackageRepo(),
-    draftRepo: createInMemorySkillDraftRepo(),
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
     idGen: mockIdGen,
@@ -629,10 +627,9 @@ describe('disableMarketplaceSkill', () => {
 // --- forkSkill ---
 
 describe('forkSkill', () => {
-  it('creates SkillDraft copy with sourceType local', async () => {
+  it('creates SkillPackage draft copy with sourceType local', async () => {
     const skillId = mockIdGen();
     const packageRepo = createInMemorySkillPackageRepo();
-    const draftRepo = createInMemorySkillDraftRepo();
 
     const pkg = makeSkillPackage({
       id: skillId,
@@ -645,7 +642,7 @@ describe('forkSkill', () => {
     });
     await packageRepo.put(pkg);
 
-    const deps = createDeps({ packageRepo, draftRepo });
+    const deps = createDeps({ packageRepo });
 
     const draft = await forkSkill(deps, skillId);
 
@@ -661,13 +658,12 @@ describe('forkSkill', () => {
   it('sets authorship origin to user', async () => {
     const skillId = mockIdGen();
     const packageRepo = createInMemorySkillPackageRepo();
-    const draftRepo = createInMemorySkillDraftRepo();
 
     await packageRepo.put(
       makeSkillPackage({ id: skillId, sourceType: 'marketplace', lifecycleState: 'installed' }),
     );
 
-    const deps = createDeps({ packageRepo, draftRepo });
+    const deps = createDeps({ packageRepo });
 
     const draft = await forkSkill(deps, skillId);
 

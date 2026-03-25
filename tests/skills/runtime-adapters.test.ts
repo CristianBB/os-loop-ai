@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { IsoDateString } from '@/types';
 import {
   createInMemorySkillStorage,
   createInMemoryOAuthTokenStore,
@@ -49,7 +50,7 @@ describe('createInMemoryOAuthTokenStore', () => {
     await store.storeToken('google', {
       accessToken: 'access-123',
       refreshToken: 'refresh-456',
-      expiresAt: '2026-12-31T00:00:00.000Z',
+      expiresAt: '2026-12-31T00:00:00.000Z' as IsoDateString,
     });
 
     const token = await store.getToken('google');
@@ -64,11 +65,11 @@ describe('createInMemoryOAuthTokenStore', () => {
     const store = createInMemoryOAuthTokenStore();
     await store.storeToken('google', {
       accessToken: 'old',
-      expiresAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: '2026-01-01T00:00:00.000Z' as IsoDateString,
     });
     await store.storeToken('google', {
       accessToken: 'new',
-      expiresAt: '2026-12-31T00:00:00.000Z',
+      expiresAt: '2026-12-31T00:00:00.000Z' as IsoDateString,
     });
 
     const token = await store.getToken('google');

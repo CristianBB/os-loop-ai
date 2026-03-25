@@ -9,6 +9,7 @@ import type {
   ConversationStatus,
   ConversationMessage,
   ConversationCheckpointSummary,
+  MessageStatus,
   MemoryEntry,
   MemoryCategory,
   AgentRun,
@@ -18,7 +19,6 @@ import type {
   SkillPackage,
   SkillSourceType,
   SkillLifecycleState,
-  SkillDraft,
   InstalledSkillRecord,
   SkillUpdateRecord,
   MarketplaceRepositorySource,
@@ -63,6 +63,7 @@ export interface ConversationMessageRepository extends Repository<ConversationMe
   getBySessionId(sessionId: UUIDv7): Promise<ConversationMessage[]>;
   getLatestBySessionId(sessionId: UUIDv7, limit: number): Promise<ConversationMessage[]>;
   getCountBySessionId(sessionId: UUIDv7): Promise<number>;
+  getByStatus(status: MessageStatus): Promise<ConversationMessage[]>;
 }
 
 export interface CheckpointSummaryRepository extends Repository<ConversationCheckpointSummary> {
@@ -95,11 +96,7 @@ export interface RuntimeEventLogRepository extends Repository<RuntimeEventLogRec
 export interface SkillPackageRepository extends Repository<SkillPackage> {
   getByLifecycleState(state: SkillLifecycleState): Promise<SkillPackage[]>;
   getBySourceType(type: SkillSourceType): Promise<SkillPackage[]>;
-}
-
-export interface SkillDraftRepository extends Repository<SkillDraft> {
-  getBySourceType(type: SkillSourceType): Promise<SkillDraft[]>;
-  getByAuthorshipOrigin(origin: 'user' | 'agent'): Promise<SkillDraft[]>;
+  getByAuthorshipOrigin(origin: 'user' | 'agent'): Promise<SkillPackage[]>;
 }
 
 export interface InstalledSkillRepository extends Repository<InstalledSkillRecord> {

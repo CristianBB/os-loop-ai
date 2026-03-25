@@ -29,8 +29,8 @@ describe('SkillList', () => {
 
   it('renders draft names with state badges', async () => {
     const draft = makeSkillDraft({ name: 'my-draft-skill' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
 
     render(<SkillList />, { wrapper: Wrapper });
     expect(screen.getByText('my-draft-skill')).toBeInTheDocument();
@@ -49,14 +49,14 @@ describe('SkillList', () => {
 
   it('clicking a draft selects it', async () => {
     const draft = makeSkillDraft({ name: 'clickable-draft' });
-    await deps.draftRepo.put(draft);
-    await store.getState().loadDrafts();
+    await deps.packageRepo.put(draft);
+    await store.getState().loadPackages();
 
     render(<SkillList />, { wrapper: Wrapper });
     const user = userEvent.setup();
     await user.click(screen.getByText('clickable-draft'));
 
-    expect(store.getState().activeDraftId).toBe(draft.id);
+    expect(store.getState().activeSkillId).toBe(draft.id);
   });
 
   it('shows Create Skill button', () => {
@@ -67,9 +67,9 @@ describe('SkillList', () => {
   it('filters to show only generated skills', async () => {
     const userDraft = makeSkillDraft({ name: 'user-skill', authorship: { origin: 'user' } });
     const agentDraft = makeSkillDraft({ name: 'agent-skill', authorship: { origin: 'agent' }, sourceType: 'generated' });
-    await deps.draftRepo.put(userDraft);
-    await deps.draftRepo.put(agentDraft);
-    await store.getState().loadDrafts();
+    await deps.packageRepo.put(userDraft);
+    await deps.packageRepo.put(agentDraft);
+    await store.getState().loadPackages();
 
     render(<SkillList />, { wrapper: Wrapper });
     const user = userEvent.setup();

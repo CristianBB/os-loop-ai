@@ -35,6 +35,19 @@ export const SKILL_GENERATE_LOCAL_MANIFEST: ToolManifest = {
       missingOAuthFields: { type: 'object' },
       questions: { type: 'array', items: { type: 'string' } },
       error: { type: 'string' },
+      requiredBindings: {
+        type: 'array',
+        description: 'Credential bindings the skill needs configured before it can run. Each binding must be set up in the vault.',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Human-readable binding name' },
+            scope: { type: 'string', description: 'Binding scope identifier' },
+            description: { type: 'string', description: 'What this binding is for' },
+            required: { type: 'boolean', description: 'Whether the binding is mandatory' },
+          },
+        },
+      },
     },
     required: ['status'],
   },
@@ -48,7 +61,12 @@ export function createSkillGenerateLocalHandler(deps: SkillGenerateLocalDeps): T
     manifest: SKILL_GENERATE_LOCAL_MANIFEST,
     async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
       const description = args.description as string;
-      const constraints = (args.constraints as string[]) ?? [];
+      const rawConstraints = args.constraints;
+      const constraints: string[] = Array.isArray(rawConstraints)
+        ? rawConstraints
+        : typeof rawConstraints === 'string'
+          ? rawConstraints.split('\n').map((l) => l.replace(/^[-*•]\s*/, '').trim()).filter(Boolean)
+          : [];
       const partialContext = args.partialContext as ParsedSkillOutput | undefined;
       const userProvidedOAuth = args.userProvidedOAuth as Record<string, Partial<SkillOAuthDefinition>> | undefined;
 

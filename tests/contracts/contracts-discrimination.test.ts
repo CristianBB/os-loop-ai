@@ -25,6 +25,8 @@ function narrowContentBlock(block: ConversationMessageContentBlock): string {
       return `note:${block.severity}:${block.note}`;
     case 'voice_transcript_reference':
       return `voice:${block.transcriptId}`;
+    case 'skill_setup_reference':
+      return `skill_setup:${block.skillId}:${block.requiredBindings.length}`;
   }
 }
 
@@ -55,7 +57,10 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.sandbox.failed': return `sandbox-fail:${e.payload.error}`;
     case 'skill.llm.called': return `llm-called:${e.payload.purposeId}`;
     case 'skill.oauth.initiated': return `oauth:${e.payload.providerId}`;
+    case 'skill.oauth.refreshed': return `oauth-refreshed:${e.payload.providerId}`;
+    case 'skill.oauth.refresh_failed': return `oauth-refresh-fail:${e.payload.error}`;
     case 'skill.tool.registered': return `tool-reg:${e.payload.toolName}`;
+    case 'skill.setup.required': return `setup:${e.payload.skillName}`;
     case 'approval.created': return `approval-created:${e.payload.requestId}`;
     case 'approval.requested': return `approval:${e.payload.action}`;
     case 'approval.resolved': return `resolved:${e.payload.decision}`;
@@ -82,6 +87,7 @@ describe('ConversationMessageContentBlock discrimination', () => {
     { type: 'marketplace_activity_reference', searchId: 's1' },
     { type: 'system_note', note: 'Warning', severity: 'warning' },
     { type: 'voice_transcript_reference', transcriptId: 't1' },
+    { type: 'skill_setup_reference', skillId: 's1', skillName: 'Gmail', requiredBindings: [{ name: 'Client ID', scope: 'google_client_id', description: 'OAuth client ID', required: true }] },
   ];
 
   it.each(blocks.map((b, i) => [b.type, b, i] as const))('narrows %s correctly', (_type, block) => {
@@ -126,6 +132,7 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('skill.llm.called', { skillId: 's1', purposeId: 'summarize', tokensUsed: { prompt: 100, completion: 50 } }),
     makeEvent('skill.oauth.initiated', { skillId: 's1', providerId: 'google' }),
     makeEvent('skill.tool.registered', { skillId: 's1', toolName: 'my-tool' }),
+    makeEvent('skill.setup.required', { skillId: 's1', skillName: 'gmail', requiredBindings: [{ name: 'key', scope: 'api', description: '', required: true }] }),
     makeEvent('approval.created', { requestId: id, runId: id, action: 'delete', reason: 'cleanup' }),
     makeEvent('approval.requested', { requestId: id, action: 'delete', reason: 'cleanup', options: ['yes'] }),
     makeEvent('approval.resolved', { decision: 'yes', resolvedBy: 'user' }),
@@ -137,8 +144,8 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'listening', metadata: null }),
   ];
 
-  it('covers all 35 event types', () => {
-    expect(events).toHaveLength(35);
+  it('covers all 36 event types', () => {
+    expect(events).toHaveLength(36);
   });
 
   it.each(events.map((e) => [e.type, e] as const))('narrows %s', (_type, event) => {

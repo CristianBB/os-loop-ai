@@ -37,7 +37,7 @@ export interface SkillModuleExecutorDeps {
 }
 
 export interface SkillModulePackage {
-  manifest: SkillManifest;
+  manifest: Partial<SkillManifest>;
   moduleSource: string;
   compiledModule: string | null;
   skillName: string;
@@ -83,7 +83,7 @@ export async function executeSkillModule(
     makeEvent(deps, definition.runId, 'skill.sandbox.started', {
       skillId: definition.skillId,
       skillName: pkg.skillName,
-      isolation: pkg.manifest.sandbox.isolation,
+      isolation: pkg.manifest.sandbox?.isolation ?? 'standard',
     }),
   );
 

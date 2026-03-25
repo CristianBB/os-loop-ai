@@ -19,7 +19,7 @@ export interface HostCapabilityFactoryDeps {
   llmProvider: LlmProvider;
   eventBus: RuntimeEventBus;
   toolRegistry: ToolRegistry;
-  manifest: SkillManifest;
+  manifest: Partial<SkillManifest>;
   skillId: UUIDv7;
   skillName: string;
   executionId: UUIDv7;
@@ -52,7 +52,7 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
   return {
     llm: createHostLlm({
       llmProvider: deps.llmProvider,
-      declaredUsage: deps.manifest.llmUsage,
+      declaredUsage: deps.manifest.llmUsage ?? [],
       eventBus: deps.eventBus,
       runId: deps.runId,
       skillId: deps.skillId,
@@ -61,11 +61,11 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
       onLlmCall: deps.onLlmCall,
     }),
     vault: createHostVault({
-      declaredBindings: deps.manifest.requiredBindings,
+      declaredBindings: deps.manifest.requiredBindings ?? [],
       resolveBindingFn: deps.resolveBindingFn,
     }),
     network: createHostNetwork({
-      networkRules: deps.manifest.sandbox.networkRules,
+      networkRules: deps.manifest.sandbox?.networkRules ?? [],
       fetchFn: deps.fetchFn,
     }),
     storage: createHostStorage({
@@ -94,7 +94,7 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
       onToolCall: deps.onToolCall,
     }),
     oauth: createHostOAuth({
-      declaredOAuth: deps.manifest.oauth,
+      declaredOAuth: deps.manifest.oauth ?? [],
       tokenStore: deps.oauthTokenStore,
       flowInitiator: deps.oauthFlowInitiator,
       fetchFn: deps.fetchFn,
@@ -106,7 +106,7 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
       tsGen: deps.tsGen,
     }),
     wasm: createHostWasm({
-      declaredWasm: deps.manifest.wasm,
+      declaredWasm: deps.manifest.wasm ?? [],
       moduleCache: deps.wasmModuleCache,
       fetchFn: deps.wasmFetchFn,
     }),

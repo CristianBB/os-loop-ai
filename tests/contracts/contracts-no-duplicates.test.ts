@@ -7,12 +7,14 @@ import type { RuntimeEventType } from '@/types';
  * static lists that must be updated when contracts change.
  */
 
-// All RuntimeEventType values (must match the 39 members of the union)
+// All RuntimeEventType values (must match the 42 members of the union)
 const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'run.created',
   'run.status',
   'run.completed',
   'run.failed',
+  'run.paused',
+  'run.resumed',
   'thinking.started',
   'thinking.updated',
   'thinking.completed',
@@ -34,9 +36,10 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'skill.sandbox.failed',
   'skill.llm.called',
   'skill.oauth.initiated',
+  'skill.oauth.refreshed',
+  'skill.oauth.refresh_failed',
   'skill.tool.registered',
-  'run.paused',
-  'run.resumed',
+  'skill.setup.required',
   'approval.created',
   'approval.requested',
   'approval.resolved',
@@ -74,6 +77,7 @@ const ALL_CONTENT_BLOCK_TYPES = [
   'marketplace_activity_reference',
   'system_note',
   'voice_transcript_reference',
+  'skill_setup_reference',
 ] as const;
 
 // All contract source files
@@ -97,8 +101,8 @@ const CONTRACT_FILES = [
 ] as const;
 
 describe('Contract completeness', () => {
-  it('has exactly 39 runtime event types', () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(39);
+  it('has exactly 42 runtime event types', () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(42);
   });
 
   it('has no duplicate event types', () => {
@@ -115,8 +119,8 @@ describe('Contract completeness', () => {
     expect(unique.size).toBe(ALL_TOOL_CAPABILITIES.length);
   });
 
-  it('has exactly 6 content block types', () => {
-    expect(ALL_CONTENT_BLOCK_TYPES).toHaveLength(6);
+  it('has exactly 7 content block types', () => {
+    expect(ALL_CONTENT_BLOCK_TYPES).toHaveLength(7);
   });
 
   it('has no duplicate content block types', () => {
@@ -137,7 +141,7 @@ describe('Contract completeness', () => {
 describe('Event type naming conventions', () => {
   it('all event types use dot-separated namespacing', () => {
     for (const type of ALL_EVENT_TYPES) {
-      expect(type).toMatch(/^[a-z]+(\.[a-z]+)+$/);
+      expect(type).toMatch(/^[a-z]+(\.[a-z][a-z_]*)+$/);
     }
   });
 

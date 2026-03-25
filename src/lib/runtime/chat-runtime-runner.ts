@@ -8,7 +8,6 @@ import type {
   CheckpointSummaryRepository,
   MemoryEntryRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
@@ -88,7 +87,6 @@ export interface ChatRuntimeRunnerDeps {
   checkpointRepo: CheckpointSummaryRepository;
   memoryRepo: MemoryEntryRepository;
   packageRepo: SkillPackageRepository;
-  draftRepo: SkillDraftRepository;
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
@@ -151,7 +149,6 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           updateRecordRepo: deps.updateRecordRepo,
           cachedMetaRepo: deps.cachedMetaRepo,
           packageRepo: deps.packageRepo,
-          draftRepo: deps.draftRepo,
           skillRegistry,
           toolRegistry,
           idGen: deps.idGen,
@@ -211,7 +208,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
           const skillOAuthFlowInitiator = createBrowserOAuthFlowInitiator({
             resolveBindingFn: skillResolveBindingFn,
-            fetchFn: fetch,
+            fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
           });
 
           const execResult = await executeSkillModule(
@@ -226,8 +223,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
               oauthTokenStore: skillOAuthTokenStore,
               oauthFlowInitiator: skillOAuthFlowInitiator,
               wasmModuleCache: skillWasmCache,
-              wasmFetchFn: fetch,
-              fetchFn: fetch,
+              wasmFetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
+              fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
             },
             {
               skillId: skillId as UUIDv7,
@@ -265,9 +262,47 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       }));
 
+      async function emitSetupRequiredIfNeeded(skillId: UUIDv7, skillName: string): Promise<Array<{ name: string; scope: string; description: string; required: boolean }>> {
+        const pkg = await deps.packageRepo.get(skillId);
+        const bindings = pkg?.manifest?.requiredBindings;
+        if (bindings && bindings.length > 0) {
+          const mapped = bindings.map((b) => ({
+            name: b.name,
+            scope: b.scope,
+            description: b.description,
+            required: b.required,
+          }));
+          const oauthProviders = (pkg?.manifest?.oauth ?? []).map((o) => ({
+            providerId: o.providerId,
+            displayName: o.displayName,
+            grantType: o.grantType,
+            authorizationUrl: o.authorizationUrl,
+            tokenUrl: o.tokenUrl,
+            scopes: o.scopes,
+            pkceRequired: o.pkceRequired,
+            clientIdBinding: o.clientIdBinding,
+            clientSecretBinding: o.clientSecretBinding,
+            redirectPath: o.redirectPath,
+          }));
+          deps.eventBus.emit({
+            eventId: deps.idGen(),
+            runId: deps.idGen(),
+            timestamp: deps.tsGen(),
+            type: 'skill.setup.required',
+            payload: {
+              skillId,
+              skillName,
+              requiredBindings: mapped,
+              oauthProviders: oauthProviders.length > 0 ? oauthProviders : undefined,
+            },
+          });
+          return mapped;
+        }
+        return [];
+      }
+
       const skillGenDeps = {
         llmProvider,
-        draftRepo: deps.draftRepo,
         packageRepo: deps.packageRepo,
         skillRegistry,
         toolRegistry,
@@ -293,6 +328,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
               type: 'skill.generate.completed',
               payload: { skillId: result.skillId, skillName: result.skillName },
             });
+            const requiredBindings = await emitSetupRequiredIfNeeded(result.skillId as UUIDv7, result.skillName);
+            return { ...result, requiredBindings };
           }
           return result;
         },
@@ -306,6 +343,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
               type: 'skill.generate.completed',
               payload: { skillId: result.skillId, skillName: result.skillName },
             });
+            const requiredBindings = await emitSetupRequiredIfNeeded(result.skillId as UUIDv7, result.skillName);
+            return { ...result, requiredBindings };
           }
           return result;
         },
@@ -317,7 +356,6 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             {
               llmProvider,
               packageRepo: deps.packageRepo,
-              draftRepo: deps.draftRepo,
               skillRegistry,
               toolRegistry,
               idGen: deps.idGen,

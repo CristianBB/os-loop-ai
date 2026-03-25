@@ -370,8 +370,7 @@ This order is **mandatory** and **not configurable**. It enforces reuse over gen
 
 | Table | Primary Key | Purpose |
 |---|---|---|
-| `skillPackages` | `id` | Installed and local skills |
-| `skillDrafts` | `id` | In-progress skill drafts |
+| `skillPackages` | `id` | All skills including drafts (indexed by `lifecycleState`, `sourceRepositoryUrl`) |
 | `installedSkillRecords` | `skillId` | Marketplace install tracking (includes `sourceRepositoryId`, `sourceRepositoryUrl`, `skillSlug`) |
 | `skillUpdateRecords` | `id` | Skill version update records (includes `sourceRepositoryId`, `sourceRepositoryUrl`) |
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata (`MarketplaceRepositorySkillRef`) |

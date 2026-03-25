@@ -10,7 +10,6 @@ export type {
   AgentRunStepRepository,
   RuntimeEventLogRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
@@ -42,7 +41,7 @@ export {
   DexieAgentRunStepRepository,
   DexieRuntimeEventLogRepository,
 } from './runtime.repository';
-export { DexieSkillPackageRepository, DexieSkillDraftRepository } from './skill.repository';
+export { DexieSkillPackageRepository } from './skill.repository';
 export {
   DexieInstalledSkillRepository,
   DexieMarketplaceCachedMetaRepository,

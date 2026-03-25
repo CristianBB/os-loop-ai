@@ -27,6 +27,7 @@ function handleContentBlock(block: ConversationMessageContentBlock): string {
     case 'marketplace_activity_reference': return 'marketplace_ref';
     case 'system_note': return 'note';
     case 'voice_transcript_reference': return 'voice_ref';
+    case 'skill_setup_reference': return 'skill_setup_ref';
     default: return assertNever(block);
   }
 }
@@ -58,7 +59,10 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'skill.sandbox.failed': return 'skill.sandbox.failed';
     case 'skill.llm.called': return 'skill.llm.called';
     case 'skill.oauth.initiated': return 'skill.oauth.initiated';
+    case 'skill.oauth.refreshed': return 'skill.oauth.refreshed';
+    case 'skill.oauth.refresh_failed': return 'skill.oauth.refresh_failed';
     case 'skill.tool.registered': return 'skill.tool.registered';
+    case 'skill.setup.required': return 'skill.setup.required';
     case 'run.paused': return 'run.paused';
     case 'run.resumed': return 'run.resumed';
     case 'approval.created': return 'approval.created';
@@ -86,9 +90,10 @@ describe('Exhaustive content block handling', () => {
     { type: 'marketplace_activity_reference', searchId: 's' },
     { type: 'system_note', note: 'n', severity: 'info' },
     { type: 'voice_transcript_reference', transcriptId: 't' },
+    { type: 'skill_setup_reference', skillId: 's', skillName: 'Gmail', requiredBindings: [{ name: 'Client ID', scope: 'google_client_id', description: 'OAuth client ID', required: true }] },
   ];
 
-  it('handles all 6 variants without throwing', () => {
+  it('handles all 7 variants without throwing', () => {
     for (const block of blocks) {
       expect(() => handleContentBlock(block)).not.toThrow();
     }
@@ -129,6 +134,7 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('skill.llm.called', { skillId: '', purposeId: '', tokensUsed: { prompt: 0, completion: 0 } }),
     makeEvent('skill.oauth.initiated', { skillId: '', providerId: '' }),
     makeEvent('skill.tool.registered', { skillId: '', toolName: '' }),
+    makeEvent('skill.setup.required', { skillId: '', skillName: '', requiredBindings: [] }),
     makeEvent('run.paused', { runId: '', reason: '' }),
     makeEvent('run.resumed', { runId: '', approvalRequestId: '' }),
     makeEvent('approval.created', { requestId: '', runId: '', action: '', reason: '' }),
@@ -144,8 +150,8 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('voice.state.changed', { voiceSessionId: 'vs-1', state: 'idle', metadata: null }),
   ];
 
-  it('handles all 39 event types without throwing', () => {
-    expect(events).toHaveLength(39);
+  it('handles all 40 event types without throwing', () => {
+    expect(events).toHaveLength(40);
     for (const e of events) {
       expect(() => handleRuntimeEvent(e)).not.toThrow();
     }

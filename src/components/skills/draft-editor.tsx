@@ -8,11 +8,11 @@ import { ConfigSchemaEditor } from './config-schema-editor';
 import type { SkillManifest } from '@/types';
 
 export function DraftEditor() {
-  const activeDraftId = useSkillStore((s) => s.activeDraftId);
-  const drafts = useSkillStore((s) => s.drafts);
+  const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const packages = useSkillStore((s) => s.packages);
   const storeApi = useSkillStoreApi();
 
-  const draft = drafts.find((d) => d.id === activeDraftId);
+  const draft = packages.find((p) => p.id === activeSkillId);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');

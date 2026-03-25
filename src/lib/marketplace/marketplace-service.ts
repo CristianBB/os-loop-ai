@@ -2,7 +2,6 @@ import type {
   UUIDv7,
   IsoDateString,
   SkillPackage,
-  SkillDraft,
   SkillManifest,
   ForkOriginMetadata,
   MarketplaceSearchResult,
@@ -24,7 +23,6 @@ import type {
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   RepositorySourceRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
@@ -40,7 +38,6 @@ export interface MarketplaceServiceDeps {
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
   packageRepo: SkillPackageRepository;
-  draftRepo: SkillDraftRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   idGen: () => UUIDv7;
@@ -444,6 +441,7 @@ export async function installFromRepository(
       isOfficial: source.isOfficial,
     },
     installedAt: now,
+    forkedFrom: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -553,7 +551,7 @@ export async function disableMarketplaceSkill(
 export async function forkSkill(
   deps: MarketplaceServiceDeps,
   skillId: UUIDv7,
-): Promise<SkillDraft> {
+): Promise<SkillPackage> {
   const pkg = await deps.packageRepo.get(skillId);
   if (!pkg) {
     throw new Error(`Skill package not found: ${skillId}`);
@@ -572,26 +570,32 @@ export async function forkSkill(
 
   const now = deps.tsGen();
 
-  const draft: SkillDraft = {
+  const draft: SkillPackage = {
     id: deps.idGen(),
     name: pkg.name,
     description: pkg.description,
     version: pkg.version,
     sourceType: 'local',
+    lifecycleState: 'draft',
+    sourceRepositoryUrl: null,
     author: pkg.author,
     authorship: { origin: 'user' },
     moduleSource: pkg.moduleSource,
     manifest: pkg.manifest,
+    compiledModule: null,
+    config: null,
     configSchema: pkg.configSchema,
     runtimeDependencies: [...pkg.runtimeDependencies],
     requiredTools: [...pkg.requiredTools],
     docs: pkg.docs,
+    trustMetadata: null,
+    installedAt: null,
     forkedFrom,
     createdAt: now,
     updatedAt: now,
   };
 
-  await deps.draftRepo.put(draft);
+  await deps.packageRepo.put(draft);
 
   return draft;
 }

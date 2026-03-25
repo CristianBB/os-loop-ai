@@ -53,7 +53,7 @@ export interface SkillPackage extends Timestamped {
   sourceRepositoryUrl: string | null;
   author: string;
   authorship: SkillAuthorshipMeta;
-  manifest: SkillManifest;
+  manifest: Partial<SkillManifest>;
   moduleSource: string;
   compiledModule: string | null;
   config: Record<string, unknown> | null;
@@ -63,25 +63,15 @@ export interface SkillPackage extends Timestamped {
   docs: string | null;
   trustMetadata: TrustMetadata | null;
   installedAt: IsoDateString | null;
+  forkedFrom: ForkOriginMetadata | null;
 }
 
-export interface SkillDraft {
-  readonly id: UUIDv7;
-  name: string;
-  description: string;
-  version: string;
-  sourceType: SkillSourceType;
-  author: string;
-  authorship: SkillAuthorshipMeta;
-  moduleSource: string;
-  manifest: Partial<SkillManifest>;
-  configSchema: Record<string, unknown> | null;
-  runtimeDependencies: string[];
-  requiredTools: string[];
-  docs: string | null;
-  forkedFrom: ForkOriginMetadata | null;
-  createdAt: IsoDateString;
-  updatedAt: IsoDateString;
+export function assertFullManifest(
+  manifest: Partial<SkillManifest>,
+): asserts manifest is SkillManifest {
+  if (!manifest.schemaVersion || !manifest.capabilities || !manifest.sandbox) {
+    throw new Error('Incomplete manifest: missing required fields (schemaVersion, capabilities, or sandbox)');
+  }
 }
 
 export interface SkillExecutionDefinition {

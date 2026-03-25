@@ -3,8 +3,8 @@ import { activateSkill, disableSkill, enableSkill } from '@/lib/skills/skill-lif
 import type { SkillLifecycleDeps } from '@/lib/skills/skill-lifecycle-service';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import type { SkillDraft, SkillPackage, UUIDv7, IsoDateString } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackage, UUIDv7, IsoDateString } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import { makeSkillDraft, makeSkillPackage, makeSkillId, makeSkillManifest, resetSkillIdCounter } from './skill-test-helpers';
 
 function createInMemoryRepo<T extends { id: string }>() {
@@ -20,35 +20,24 @@ function createInMemoryRepo<T extends { id: string }>() {
   };
 }
 
-function createDraftRepo(): SkillDraftRepository {
-  const base = createInMemoryRepo<SkillDraft>();
-  return {
-    ...base,
-    async getBySourceType() { return []; },
-    async getByAuthorshipOrigin() { return []; },
-  };
-}
-
 function createPackageRepo(): SkillPackageRepository {
   const base = createInMemoryRepo<SkillPackage>();
   return {
     ...base,
     async getByLifecycleState() { return []; },
     async getBySourceType() { return []; },
+    async getByAuthorshipOrigin() { return []; },
   };
 }
 
 describe('SkillLifecycleService', () => {
   let deps: SkillLifecycleDeps;
-  let draftRepo: SkillDraftRepository;
   let packageRepo: SkillPackageRepository;
 
   beforeEach(() => {
     resetSkillIdCounter();
-    draftRepo = createDraftRepo();
     packageRepo = createPackageRepo();
     deps = {
-      draftRepo,
       packageRepo,
       skillRegistry: createSkillRegistry(),
       toolRegistry: createToolRegistry(),
@@ -60,7 +49,7 @@ describe('SkillLifecycleService', () => {
   describe('activateSkill', () => {
     it('validates draft before activation', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       expect(pkg.lifecycleState).toBe('ready');
     });
@@ -70,13 +59,13 @@ describe('SkillLifecycleService', () => {
         name: '',
         manifest: { capabilities: [] },
       });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       await expect(activateSkill(deps, draft.id)).rejects.toThrow(/validation/i);
     });
 
     it('creates SkillPackage from valid draft', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       expect(pkg.name).toBe(draft.name);
       expect(pkg.version).toBe(draft.version);
@@ -85,14 +74,14 @@ describe('SkillLifecycleService', () => {
 
     it('sets lifecycleState to ready', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       expect(pkg.lifecycleState).toBe('ready');
     });
 
     it('persists package to repository', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       const stored = await packageRepo.get(pkg.id);
       expect(stored).toBeDefined();
@@ -100,7 +89,7 @@ describe('SkillLifecycleService', () => {
 
     it('registers package in SkillRegistry', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
-      await draftRepo.put(draft);
+      await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       const resolved = deps.skillRegistry.resolve(pkg.id);
       expect(resolved).toBeDefined();

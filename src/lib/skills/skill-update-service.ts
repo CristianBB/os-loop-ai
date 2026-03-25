@@ -3,7 +3,7 @@ import type {
   UUIDv7,
   IsoDateString,
 } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from './skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { createDraft } from './skill-authoring-service';
@@ -13,7 +13,6 @@ import { parseModuleFromLlm, validateGeneratedModule, buildGenerationSystemPromp
 export interface SkillUpdateDeps {
   llmProvider: LlmProvider;
   packageRepo: SkillPackageRepository;
-  draftRepo: SkillDraftRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   idGen: () => UUIDv7;
@@ -92,7 +91,7 @@ export async function updateSkillWithLlm(
   const newVersion = `${versionParts[0]}.${versionParts[1] + 1}.${versionParts[2]}`;
 
   const draft = await createDraft(
-    { draftRepo: deps.draftRepo, idGen: deps.idGen, tsGen: deps.tsGen },
+    { packageRepo: deps.packageRepo, idGen: deps.idGen, tsGen: deps.tsGen },
     {
       name: parsed.name,
       description: parsed.description,
@@ -119,36 +118,24 @@ export async function updateSkillWithLlm(
   );
 
   // Version the draft with the bumped version
-  const draftWithVersion = await deps.draftRepo.get(draft.id);
+  const draftWithVersion = await deps.packageRepo.get(draft.id);
   if (draftWithVersion) {
-    await deps.draftRepo.put({ ...draftWithVersion, version: newVersion });
+    await deps.packageRepo.put({ ...draftWithVersion, version: newVersion });
   }
 
-  const newPkg = await activateSkill(
-    {
-      draftRepo: deps.draftRepo,
-      packageRepo: deps.packageRepo,
-      skillRegistry: deps.skillRegistry,
-      toolRegistry: deps.toolRegistry,
-      idGen: deps.idGen,
-      tsGen: deps.tsGen,
-    },
-    draft.id,
-  );
+  const lifecycleDeps = {
+    packageRepo: deps.packageRepo,
+    skillRegistry: deps.skillRegistry,
+    toolRegistry: deps.toolRegistry,
+    idGen: deps.idGen,
+    tsGen: deps.tsGen,
+  };
+
+  const newPkg = await activateSkill(lifecycleDeps, draft.id);
 
   // Disable the old package
   try {
-    await disableSkill(
-      {
-        draftRepo: deps.draftRepo,
-        packageRepo: deps.packageRepo,
-        skillRegistry: deps.skillRegistry,
-        toolRegistry: deps.toolRegistry,
-        idGen: deps.idGen,
-        tsGen: deps.tsGen,
-      },
-      existing.id,
-    );
+    await disableSkill(lifecycleDeps, existing.id);
   } catch {
     // Old package may already be unregistered if names collided
   }

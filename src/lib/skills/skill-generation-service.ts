@@ -3,10 +3,11 @@ import type {
   NormalizedMessage,
   SkillManifest,
   SkillOAuthDefinition,
+  SkillRequiredBinding,
   UUIDv7,
   IsoDateString,
 } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from './skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { createDraft } from './skill-authoring-service';
@@ -15,7 +16,6 @@ import { enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-res
 
 export interface SkillGenerationDeps {
   llmProvider: LlmProvider;
-  draftRepo: SkillDraftRepository;
   packageRepo: SkillPackageRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
@@ -115,6 +115,7 @@ The JSON object in SKILL_META must have this structure:
     "llmUsage": [],
     "wasm": [],
     "permissions": [],
+    "requiredBindings": [],
     "sandbox": {
       "isolation": "standard",
       "maxExecutionMs": 30000,
@@ -137,7 +138,7 @@ oauth entry (when the skill needs OAuth):
   "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
   "pkceRequired": true,
   "clientIdBinding": "GOOGLE_CLIENT_ID",
-  "redirectPath": "/oauth/callback/google"
+  "redirectPath": "/oauth/callback"
 }
 
 llmUsage entry (when the skill calls host.llm.complete):
@@ -166,6 +167,16 @@ sandbox.networkRules entry (when the skill calls host.network.fetch):
   "description": "Read Gmail API"
 }
 
+requiredBindings entry (when the skill uses host.vault.resolveBinding or needs OAuth client credentials):
+{
+  "name": "Google Client ID",
+  "scope": "google_client_id",
+  "description": "OAuth Client ID for Google APIs",
+  "required": true
+}
+Every host.vault.resolveBinding(scope) call must have a matching requiredBindings entry with that scope.
+When using OAuth, include requiredBindings for client_id and client_secret (scope should match the clientIdBinding in the oauth entry, plus a corresponding client_secret binding).
+
 EXAMPLES:
 
 Example 1 — Simple skill (no OAuth, no LLM):
@@ -182,6 +193,7 @@ Example 1 — Simple skill (no OAuth, no LLM):
     "llmUsage": [],
     "wasm": [],
     "permissions": [{ "kind": "storage", "scope": "cache", "description": "Cache word counts" }],
+    "requiredBindings": [],
     "sandbox": { "isolation": "standard", "maxExecutionMs": 5000, "maxMemoryMB": 16, "allowedGlobals": [], "networkRules": [] }
   }
 }
@@ -214,7 +226,7 @@ Example 2 — OAuth + network + LLM skill:
       "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
       "pkceRequired": true,
       "clientIdBinding": "GOOGLE_CLIENT_ID",
-      "redirectPath": "/oauth/callback/google"
+      "redirectPath": "/oauth/callback"
     }],
     "llmUsage": [{
       "purposeId": "classify-email",
@@ -229,6 +241,10 @@ Example 2 — OAuth + network + LLM skill:
       { "kind": "network", "scope": "gmail-api", "description": "Access Gmail API" },
       { "kind": "llm", "scope": "classify", "description": "Classify emails using LLM" },
       { "kind": "vault", "scope": "google-creds", "description": "Read Google OAuth credentials" }
+    ],
+    "requiredBindings": [
+      { "name": "Google Client ID", "scope": "GOOGLE_CLIENT_ID", "description": "OAuth Client ID for Google APIs", "required": true },
+      { "name": "Google Client Secret", "scope": "GOOGLE_CLIENT_SECRET", "description": "OAuth Client Secret for Google APIs", "required": true }
     ],
     "sandbox": {
       "isolation": "standard",
@@ -296,6 +312,7 @@ Example 3 — LLM-only skill (no OAuth, no network):
     }],
     "wasm": [],
     "permissions": [{ "kind": "llm", "scope": "summarize", "description": "Use LLM for summarization" }],
+    "requiredBindings": [],
     "sandbox": { "isolation": "standard", "maxExecutionMs": 30000, "maxMemoryMB": 32, "allowedGlobals": [], "networkRules": [] }
   }
 }
@@ -318,7 +335,8 @@ CRITICAL RULES:
 - Every host.llm.complete() call must have a purposeId that matches a manifest.llmUsage entry
 - Every host.network.fetch() URL must match a manifest.sandbox.networkRules entry
 - Every host.oauth call must reference a manifest.oauth entry
-- No hardcoded secrets — use host.vault.resolveBinding() with declared bindings
+- No hardcoded secrets — use host.vault.resolveBinding(scope) and declare each scope in manifest.requiredBindings
+- When using OAuth, always declare requiredBindings for the OAuth client_id and client_secret
 - The module code goes in the SKILL_MODULE section as raw TypeScript, NOT as a JSON string
 
 OAUTH RULES:
@@ -521,8 +539,8 @@ function enrichParsedOAuth(parsed: ParsedSkillOutput): OAuthEnrichResult {
   };
 }
 
-function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<SkillManifest> {
-  return {
+export function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<SkillManifest> {
+  const manifest: Partial<SkillManifest> = {
     schemaVersion: '2.0',
     capabilities: parsed.capabilities,
     inputSchema: parsed.inputSchema ?? { type: 'object', properties: {}, required: [] },
@@ -545,6 +563,40 @@ function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<SkillManife
     },
     ...(parsed.manifest ?? {}),
   };
+
+  // Infer requiredBindings from OAuth definitions when the LLM didn't generate them
+  if (manifest.oauth && manifest.oauth.length > 0 && (!manifest.requiredBindings || manifest.requiredBindings.length === 0)) {
+    const inferred: SkillRequiredBinding[] = [];
+    const existingScopes = new Set((manifest.requiredBindings ?? []).map((b) => b.scope));
+
+    for (const oauth of manifest.oauth) {
+      const clientIdScope = oauth.clientIdBinding || `${oauth.providerId}_client_id`;
+      const clientSecretScope = `${oauth.providerId}_client_secret`;
+
+      if (!existingScopes.has(clientIdScope)) {
+        inferred.push({
+          name: `${oauth.displayName || oauth.providerId} Client ID`,
+          scope: clientIdScope,
+          description: `OAuth Client ID for ${oauth.displayName || oauth.providerId}`,
+          required: true,
+        });
+        existingScopes.add(clientIdScope);
+      }
+      if (!existingScopes.has(clientSecretScope)) {
+        inferred.push({
+          name: `${oauth.displayName || oauth.providerId} Client Secret`,
+          scope: clientSecretScope,
+          description: `OAuth Client Secret for ${oauth.displayName || oauth.providerId}`,
+          required: true,
+        });
+        existingScopes.add(clientSecretScope);
+      }
+    }
+
+    manifest.requiredBindings = [...(manifest.requiredBindings ?? []), ...inferred];
+  }
+
+  return manifest;
 }
 
 async function createAndActivateSkill(
@@ -556,7 +608,7 @@ async function createAndActivateSkill(
   const manifest = buildManifestFromParsed(parsed);
 
   const draft = await createDraft(
-    { draftRepo: deps.draftRepo, idGen: deps.idGen, tsGen: deps.tsGen },
+    { packageRepo: deps.packageRepo, idGen: deps.idGen, tsGen: deps.tsGen },
     {
       name: parsed.name,
       description: parsed.description,
@@ -569,7 +621,6 @@ async function createAndActivateSkill(
 
   const pkg = await activateSkill(
     {
-      draftRepo: deps.draftRepo,
       packageRepo: deps.packageRepo,
       skillRegistry: deps.skillRegistry,
       toolRegistry: deps.toolRegistry,

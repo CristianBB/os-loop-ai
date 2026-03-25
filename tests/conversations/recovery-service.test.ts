@@ -1,0 +1,223 @@
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { uniqueDbName, ts, ts2, makeId } from '../db/db-test-helpers';
+import { AppDatabase } from '@/lib/db/database';
+import {
+  DexieConversationSessionRepository,
+  DexieConversationMessageRepository,
+} from '@/lib/db/repositories/conversation.repository';
+import { DexieAgentRunRepository } from '@/lib/db/repositories/runtime.repository';
+import { createSession } from '@/lib/conversations/session-service';
+import {
+  createStreamingMessage,
+  startStreaming,
+  appendChunk,
+  persistUserMessage,
+} from '@/lib/conversations/message-service';
+import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
+import type { IsoDateString, UUIDv7, AgentRun } from '@/types';
+
+describe('recovery-service', () => {
+  let db: AppDatabase;
+  let sessionRepo: DexieConversationSessionRepository;
+  let messageRepo: DexieConversationMessageRepository;
+  let runRepo: DexieAgentRunRepository;
+
+  const agentId = makeId(100);
+  let idCounter = 0;
+  const idGen = (): UUIDv7 => makeId(++idCounter);
+  const tsGen = (): IsoDateString => ts;
+  const tsGen2 = (): IsoDateString => ts2;
+
+  beforeEach(() => {
+    db = new AppDatabase(uniqueDbName());
+    sessionRepo = new DexieConversationSessionRepository(db.conversationSessions);
+    messageRepo = new DexieConversationMessageRepository(db.conversationMessages);
+    runRepo = new DexieAgentRunRepository(db.agentRuns);
+    idCounter = 0;
+  });
+
+  afterEach(async () => {
+    db.close();
+    await db.delete();
+  });
+
+  it('transitions streaming message with text content to interrupted with system_note', async () => {
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+    const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, msg.id, tsGen);
+    await appendChunk(messageRepo, msg.id, 'Partial response...', tsGen);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.interruptedMessages).toBe(1);
+    expect(summary.failedMessages).toBe(0);
+    expect(summary.failedRuns).toBe(0);
+
+    const recovered = await messageRepo.get(msg.id);
+    expect(recovered!.status).toBe('interrupted');
+    expect(recovered!.updatedAt).toBe(ts2);
+
+    // Original text block is preserved
+    const textBlock = recovered!.contentBlocks.find((b) => b.type === 'text');
+    expect(textBlock).toBeDefined();
+    expect(textBlock!.type === 'text' && textBlock!.text).toBe('Partial response...');
+
+    // System note appended
+    const noteBlock = recovered!.contentBlocks.find((b) => b.type === 'system_note');
+    expect(noteBlock).toBeDefined();
+    expect(noteBlock!.type === 'system_note' && noteBlock!.severity).toBe('warning');
+    expect(noteBlock!.type === 'system_note' && noteBlock!.note).toBe(
+      'This response was interrupted by a page reload.',
+    );
+  });
+
+  it('transitions streaming message without content to failed', async () => {
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+    const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, msg.id, tsGen);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.interruptedMessages).toBe(0);
+    expect(summary.failedMessages).toBe(1);
+
+    const recovered = await messageRepo.get(msg.id);
+    expect(recovered!.status).toBe('failed');
+  });
+
+  it('transitions pending message to failed', async () => {
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+    const msg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    // message stays in 'pending' status (startStreaming never called)
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.failedMessages).toBe(1);
+
+    const recovered = await messageRepo.get(msg.id);
+    expect(recovered!.status).toBe('failed');
+    expect(recovered!.updatedAt).toBe(ts2);
+  });
+
+  it('transitions running AgentRun to failed with error message', async () => {
+    const runId = idGen();
+    const run: AgentRun = {
+      id: runId,
+      sessionId: makeId(200),
+      trigger: 'user_message',
+      status: 'running',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 0,
+      error: null,
+    };
+    await runRepo.put(run);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.failedRuns).toBe(1);
+
+    const recovered = await runRepo.get(runId);
+    expect(recovered!.status).toBe('failed');
+    expect(recovered!.error).toBe('Run interrupted by page reload');
+    expect(recovered!.completedAt).toBe(ts2);
+  });
+
+  it('returns all zeros when nothing to recover', async () => {
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen);
+
+    expect(summary.interruptedMessages).toBe(0);
+    expect(summary.failedMessages).toBe(0);
+    expect(summary.failedRuns).toBe(0);
+  });
+
+  it('does not touch completed or failed messages', async () => {
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+
+    // A completed user message
+    const userMsg = await persistUserMessage(
+      messageRepo, sessionRepo, session.id,
+      [{ type: 'text', text: 'Hello' }], idGen, tsGen,
+    );
+
+    // A completed streaming message
+    const assistantMsg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, assistantMsg.id, tsGen);
+    await appendChunk(messageRepo, assistantMsg.id, 'Full response', tsGen);
+    // Manually finalize via repo.put
+    const finalized = await messageRepo.get(assistantMsg.id);
+    await messageRepo.put({ ...finalized!, status: 'completed' });
+
+    // A failed message
+    const failedMsg = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, failedMsg.id, tsGen);
+    const failedRecord = await messageRepo.get(failedMsg.id);
+    await messageRepo.put({ ...failedRecord!, status: 'failed' });
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.interruptedMessages).toBe(0);
+    expect(summary.failedMessages).toBe(0);
+    expect(summary.failedRuns).toBe(0);
+
+    // Verify none were modified
+    const user = await messageRepo.get(userMsg.id);
+    expect(user!.status).toBe('completed');
+    expect(user!.updatedAt).toBe(ts); // unchanged
+
+    const assistant = await messageRepo.get(assistantMsg.id);
+    expect(assistant!.status).toBe('completed');
+
+    const failed = await messageRepo.get(failedMsg.id);
+    expect(failed!.status).toBe('failed');
+  });
+
+  it('recovers multiple orphaned records in one call', async () => {
+    const session = await createSession(sessionRepo, agentId, idGen, tsGen);
+
+    // Two streaming messages with content
+    const msg1 = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, msg1.id, tsGen);
+    await appendChunk(messageRepo, msg1.id, 'Partial 1', tsGen);
+
+    const msg2 = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+    await startStreaming(messageRepo, msg2.id, tsGen);
+    await appendChunk(messageRepo, msg2.id, 'Partial 2', tsGen);
+
+    // One pending message
+    const msg3 = await createStreamingMessage(messageRepo, session.id, idGen, tsGen);
+
+    // Two running agent runs
+    await runRepo.put({
+      id: idGen(),
+      sessionId: session.id,
+      trigger: 'user_message',
+      status: 'running',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 0,
+      error: null,
+    });
+    await runRepo.put({
+      id: idGen(),
+      sessionId: session.id,
+      trigger: 'user_message',
+      status: 'running',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 0,
+      error: null,
+    });
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.interruptedMessages).toBe(2);
+    expect(summary.failedMessages).toBe(1);
+    expect(summary.failedRuns).toBe(2);
+
+    expect((await messageRepo.get(msg1.id))!.status).toBe('interrupted');
+    expect((await messageRepo.get(msg2.id))!.status).toBe('interrupted');
+    expect((await messageRepo.get(msg3.id))!.status).toBe('failed');
+  });
+});

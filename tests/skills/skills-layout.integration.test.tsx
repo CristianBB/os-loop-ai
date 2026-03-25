@@ -24,7 +24,6 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 }
 
 async function seedStore() {
-  await store.getState().loadDrafts();
   await store.getState().loadPackages();
   await store.getState().loadInstalledRecords();
 }
@@ -36,8 +35,8 @@ beforeEach(() => {
 
 describe('SkillsLayout integration', () => {
   it('renders local drafts and generated drafts in My Skills view', async () => {
-    await deps.draftRepo.put(makeSkillDraft({ name: 'local-draft', authorship: { origin: 'user' } }));
-    await deps.draftRepo.put(
+    await deps.packageRepo.put(makeSkillDraft({ name: 'local-draft', authorship: { origin: 'user' } }));
+    await deps.packageRepo.put(
       makeSkillDraft({
         name: 'agent-generated',
         authorship: { origin: 'agent' },
@@ -93,7 +92,7 @@ describe('SkillsLayout integration', () => {
       description: 'manifest edit test',
       manifest: makeSkillManifest({ capabilities: ['search'] }),
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -105,7 +104,7 @@ describe('SkillsLayout integration', () => {
     await userEvent.tab();
 
     await waitFor(() => {
-      const updated = store.getState().drafts.find((d) => d.id === draft.id);
+      const updated = store.getState().packages.find((d: import('@/types').SkillPackage) => d.id === draft.id);
       expect(updated?.manifest.capabilities).toEqual(['search', 'summarize']);
     });
   });
@@ -117,7 +116,7 @@ describe('SkillsLayout integration', () => {
       manifest: { capabilities: [] },
       moduleSource: '',
     });
-    await deps.draftRepo.put(invalid);
+    await deps.packageRepo.put(invalid);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -140,7 +139,7 @@ describe('SkillsLayout integration', () => {
       manifest: makeSkillManifest(),
       moduleSource: 'exports.execute = async function(ctx) { return "done"; };',
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });
@@ -162,7 +161,7 @@ describe('SkillsLayout integration', () => {
       description: 'ready flow',
       manifest: makeSkillManifest(),
     });
-    await deps.draftRepo.put(draft);
+    await deps.packageRepo.put(draft);
     await seedStore();
 
     render(<SkillsLayout />, { wrapper: Wrapper });

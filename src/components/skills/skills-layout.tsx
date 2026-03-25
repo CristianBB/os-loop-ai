@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { SkillList } from './skill-list';
 import { InstalledList } from './installed-list';
 import { MarketplaceBrowser } from './marketplace-browser';
@@ -8,6 +8,7 @@ import { SkillDetailPanel } from './skill-detail-panel';
 import { CreateDraftDialog } from './create-draft-dialog';
 import { ImportDialog } from './import-dialog';
 import { useSkillStore } from '@/stores/skill-store-context';
+import { useSkillStoreApi } from '@/stores/skill-store-context';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/ui/cn';
 
@@ -15,6 +16,12 @@ type Tab = 'my-skills' | 'installed' | 'marketplace';
 
 export function SkillsLayout() {
   const [activeTab, setActiveTab] = useState<Tab>('my-skills');
+  const skillStoreApi = useSkillStoreApi();
+
+  useEffect(() => {
+    void skillStoreApi.getState().loadPackages();
+    void skillStoreApi.getState().loadInstalledRecords();
+  }, [skillStoreApi]);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const error = useSkillStore((s) => s.error);

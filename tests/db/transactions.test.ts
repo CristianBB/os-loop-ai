@@ -143,6 +143,7 @@ describe('Database transactions', () => {
         docs: null,
         trustMetadata: null,
         installedAt: ts,
+        forkedFrom: null,
         createdAt: ts,
         updatedAt: ts,
       };

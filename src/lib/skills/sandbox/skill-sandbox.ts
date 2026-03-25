@@ -3,7 +3,7 @@ import type { SkillManifest } from '@/types/skill-manifest';
 
 export interface SkillSandboxDeps {
   hostCapabilities: SkillHostCapabilities;
-  manifest: SkillManifest;
+  manifest: Partial<SkillManifest>;
   compiledModule: string;
   timeout: number;
 }
@@ -69,7 +69,7 @@ export function createSkillSandbox(deps: SkillSandboxDeps): SkillSandbox {
   // Build the set of allowed global names
   const allowedGlobals = new Set([
     ...DEFAULT_SAFE_GLOBALS,
-    ...(manifest.sandbox.allowedGlobals ?? []),
+    ...(manifest.sandbox?.allowedGlobals ?? []),
   ]);
 
   // Build the sandbox global scope

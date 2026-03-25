@@ -14,7 +14,6 @@ import {
   createInMemorySkillUpdateRecordRepo,
   createInMemoryMarketplaceCachedMetaRepo,
   createInMemorySkillPackageRepo,
-  createInMemorySkillDraftRepo,
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
@@ -132,7 +131,6 @@ function createDeps(
     updateRecordRepo: createInMemorySkillUpdateRecordRepo(),
     cachedMetaRepo: createInMemoryMarketplaceCachedMetaRepo(),
     packageRepo: createInMemorySkillPackageRepo(),
-    draftRepo: createInMemorySkillDraftRepo(),
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
     idGen: mockIdGen,

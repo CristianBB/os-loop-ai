@@ -11,10 +11,13 @@ import {
   updateSecretValue,
   decryptSecret as decryptSecretInVault,
   deleteSecret as deleteSecretFromVault,
+  createBinding as createBindingInVault,
   listActiveBindings,
   listBindingsForSecret,
   revokeBinding as revokeBindingInVault,
 } from '@/lib/vault/vault-management-service';
+import { isVaultUnlocked, unlockVault } from '@/lib/vault/vault-unlock-service';
+import { VAULT_DEFAULT_PASSPHRASE } from '@/lib/onboarding/onboarding-bootstrap-service';
 
 export interface SecretSummary {
   id: UUIDv7;
@@ -38,16 +41,23 @@ export interface VaultStoreState {
 
   loadSecrets: () => Promise<void>;
   loadBindings: () => Promise<void>;
-  addSecret: (name: string, plaintext: string) => Promise<void>;
+  addSecret: (name: string, plaintext: string) => Promise<{ id: UUIDv7; name: string }>;
   updateSecret: (id: UUIDv7, plaintext: string) => Promise<void>;
   decryptSecret: (id: UUIDv7) => Promise<string>;
   deleteSecret: (id: UUIDv7) => Promise<void>;
+  createBinding: (fields: Omit<CredentialBinding, 'id' | 'createdAt' | 'revokedAt'>) => Promise<void>;
   revokeBinding: (id: UUIDv7) => Promise<void>;
   getBindingsForSecret: (id: UUIDv7) => Promise<CredentialBinding[]>;
 }
 
 export function createVaultStore(deps: VaultStoreDeps): StoreApi<VaultStoreState> {
   const { secretRepo, bindingRepo, idGen, tsGen } = deps;
+
+  async function ensureUnlocked() {
+    if (!isVaultUnlocked()) {
+      await unlockVault(VAULT_DEFAULT_PASSPHRASE, secretRepo);
+    }
+  }
 
   return createStore<VaultStoreState>((set) => ({
     secrets: [],
@@ -77,17 +87,21 @@ export function createVaultStore(deps: VaultStoreDeps): StoreApi<VaultStoreState
     async addSecret(name, plaintext) {
       set({ error: null });
       try {
-        await addSecretToVault(name, plaintext, secretRepo, idGen, tsGen);
+        await ensureUnlocked();
+        const record = await addSecretToVault(name, plaintext, secretRepo, idGen, tsGen);
         const secrets = await listSecrets(secretRepo);
         set({ secrets });
+        return { id: record.id, name: record.name };
       } catch (err) {
         set({ error: err instanceof Error ? err.message : 'Failed to add secret' });
+        throw err;
       }
     },
 
     async updateSecret(id, plaintext) {
       set({ error: null });
       try {
+        await ensureUnlocked();
         await updateSecretValue(id, plaintext, secretRepo, tsGen);
         const secrets = await listSecrets(secretRepo);
         set({ secrets });
@@ -97,6 +111,7 @@ export function createVaultStore(deps: VaultStoreDeps): StoreApi<VaultStoreState
     },
 
     async decryptSecret(id) {
+      await ensureUnlocked();
       return decryptSecretInVault(id, secretRepo);
     },
 
@@ -110,6 +125,17 @@ export function createVaultStore(deps: VaultStoreDeps): StoreApi<VaultStoreState
         }));
       } catch (err) {
         set({ error: err instanceof Error ? err.message : 'Failed to delete secret' });
+      }
+    },
+
+    async createBinding(fields) {
+      set({ error: null });
+      try {
+        await createBindingInVault(fields, bindingRepo, secretRepo, idGen, tsGen);
+        const bindings = await listActiveBindings(bindingRepo);
+        set({ bindings });
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : 'Failed to create binding' });
       }
     },
 

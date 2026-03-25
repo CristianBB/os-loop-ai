@@ -12,11 +12,16 @@ export default function ChatSessionPage() {
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const switchChat = useChatStore((s) => s.switchChat);
 
+  const sessions = useChatStore((s) => s.sessions);
+
   useEffect(() => {
-    if (sessionId && sessionId !== activeSessionId) {
+    if (!sessionId || sessionId === activeSessionId) return;
+    // Only switch if the session is still in the active sessions list
+    const exists = sessions.some((s) => s.id === sessionId);
+    if (exists) {
       void switchChat(sessionId as UUIDv7);
     }
-  }, [sessionId, activeSessionId, switchChat]);
+  }, [sessionId, activeSessionId, switchChat, sessions]);
 
   return (
     <div className="grid h-full grid-cols-[1fr_320px]">

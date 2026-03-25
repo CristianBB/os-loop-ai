@@ -13,7 +13,6 @@ import type {
   CheckpointSummaryRepository,
   MemoryEntryRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
@@ -74,7 +73,6 @@ export interface SchedulerRuntimeRunnerDeps {
   checkpointRepo: CheckpointSummaryRepository;
   memoryRepo: MemoryEntryRepository;
   packageRepo: SkillPackageRepository;
-  draftRepo: SkillDraftRepository;
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
@@ -134,7 +132,6 @@ export function createSchedulerRuntimeRunner(
         updateRecordRepo: deps.updateRecordRepo,
         cachedMetaRepo: deps.cachedMetaRepo,
         packageRepo: deps.packageRepo,
-        draftRepo: deps.draftRepo,
         skillRegistry,
         toolRegistry,
         idGen: deps.idGen,
@@ -198,8 +195,8 @@ export function createSchedulerRuntimeRunner(
             oauthTokenStore: skillOAuthTokenStore,
             oauthFlowInitiator: skillOAuthFlowInitiator,
             wasmModuleCache: skillWasmCache,
-            wasmFetchFn: fetch,
-            fetchFn: fetch,
+            wasmFetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
+            fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
           },
           {
             skillId: skillId as UUIDv7,
@@ -239,7 +236,6 @@ export function createSchedulerRuntimeRunner(
 
     const skillGenDeps = {
       llmProvider,
-      draftRepo: deps.draftRepo,
       packageRepo: deps.packageRepo,
       skillRegistry,
       toolRegistry,
@@ -289,7 +285,6 @@ export function createSchedulerRuntimeRunner(
           {
             llmProvider,
             packageRepo: deps.packageRepo,
-            draftRepo: deps.draftRepo,
             skillRegistry,
             toolRegistry,
             idGen: deps.idGen,

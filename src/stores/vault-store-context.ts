@@ -14,3 +14,11 @@ export function useVaultStore<T>(selector: (state: VaultStoreState) => T): T {
   }
   return useStore(store, selector);
 }
+
+export function useVaultStoreApi(): StoreApi<VaultStoreState> {
+  const store = useContext(VaultStoreContext);
+  if (!store) {
+    throw new Error('useVaultStoreApi must be used within a VaultStoreContext.Provider');
+  }
+  return store;
+}

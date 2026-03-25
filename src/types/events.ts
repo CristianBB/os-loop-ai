@@ -34,6 +34,7 @@ export type RuntimeEventType =
   | 'skill.oauth.refreshed'
   | 'skill.oauth.refresh_failed'
   | 'skill.tool.registered'
+  | 'skill.setup.required'
   | 'approval.created'
   | 'approval.requested'
   | 'approval.resolved'
@@ -200,6 +201,31 @@ export interface SkillToolRegisteredPayload {
   toolName: string;
 }
 
+export interface SkillSetupOAuthProvider {
+  providerId: string;
+  displayName: string;
+  grantType: 'authorization_code' | 'client_credentials';
+  authorizationUrl: string;
+  tokenUrl: string;
+  scopes: string[];
+  pkceRequired: boolean;
+  clientIdBinding: string;
+  clientSecretBinding?: string;
+  redirectPath: string;
+}
+
+export interface SkillSetupRequiredPayload {
+  skillId: string;
+  skillName: string;
+  requiredBindings: Array<{
+    name: string;
+    scope: string;
+    description: string;
+    required: boolean;
+  }>;
+  oauthProviders?: SkillSetupOAuthProvider[];
+}
+
 export interface ApprovalRequestedPayload {
   requestId: string;
   action: string;
@@ -306,6 +332,7 @@ export interface RuntimeEventPayloadMap {
   'skill.oauth.refreshed': SkillOAuthRefreshedPayload;
   'skill.oauth.refresh_failed': SkillOAuthRefreshFailedPayload;
   'skill.tool.registered': SkillToolRegisteredPayload;
+  'skill.setup.required': SkillSetupRequiredPayload;
   'approval.created': ApprovalCreatedPayload;
   'approval.requested': ApprovalRequestedPayload;
   'approval.resolved': ApprovalResolvedPayload;
@@ -367,6 +394,7 @@ export type SkillOAuthInitiatedEvent = RuntimeEventOf<'skill.oauth.initiated'>;
 export type SkillOAuthRefreshedEvent = RuntimeEventOf<'skill.oauth.refreshed'>;
 export type SkillOAuthRefreshFailedEvent = RuntimeEventOf<'skill.oauth.refresh_failed'>;
 export type SkillToolRegisteredEvent = RuntimeEventOf<'skill.tool.registered'>;
+export type SkillSetupRequiredEvent = RuntimeEventOf<'skill.setup.required'>;
 export type ApprovalCreatedEvent = RuntimeEventOf<'approval.created'>;
 export type ApprovalRequestedEvent = RuntimeEventOf<'approval.requested'>;
 export type ApprovalResolvedEvent = RuntimeEventOf<'approval.resolved'>;

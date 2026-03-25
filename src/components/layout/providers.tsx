@@ -15,7 +15,6 @@ import {
   DexieRuntimeEventLogRepository,
 } from '@/lib/db/repositories/runtime.repository';
 import {
-  DexieSkillDraftRepository,
   DexieSkillPackageRepository,
 } from '@/lib/db/repositories/skill.repository';
 import {
@@ -70,6 +69,7 @@ import { createObservabilityStore } from '@/stores/observability-store';
 import { ObservabilityStoreContext } from '@/stores/observability-store-context';
 import { createOnboardingStore } from '@/stores/onboarding-store';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
+import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -100,7 +100,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runStepRepo = new DexieAgentRunStepRepository(db.agentRunSteps);
     const eventLogRepo = new DexieRuntimeEventLogRepository(db.runtimeEventLogs);
 
-    const draftRepo = new DexieSkillDraftRepository(db.skillDrafts);
     const packageRepo = new DexieSkillPackageRepository(db.skillPackages);
     const installedSkillRepo = new DexieInstalledSkillRepository(db.installedSkillRecords);
     const updateRecordRepo = new DexieSkillUpdateRecordRepository(db.skillUpdateRecords);
@@ -135,7 +134,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo,
       memoryRepo,
       packageRepo,
-      draftRepo,
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
@@ -164,7 +162,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
     });
 
     const skill = createSkillStore({
-      draftRepo,
       packageRepo,
       installedSkillRepo,
       updateRecordRepo,
@@ -216,7 +213,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo,
       memoryRepo,
       packageRepo,
-      draftRepo,
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
@@ -282,6 +278,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       agentDocumentStore: agentDocument,
       vaultStore: vault,
       eventBus: bus,
+      messageRepo,
+      runRepo,
     };
   }, []);
 
@@ -289,6 +287,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore, eventBus,
+    messageRepo, runRepo,
   } = stores;
 
   useEffect(() => {
@@ -296,19 +295,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runLoaders = () => {
       if (loaded) return;
       loaded = true;
-      chatStore.getState().loadSessions();
-      skillStore.getState().loadDrafts();
-      skillStore.getState().loadPackages();
-      skillStore.getState().loadInstalledRecords();
-      skillStore.getState().loadRepositorySources();
-      settingsStore.getState().loadSettings();
-      approvalStore.getState().loadPendingApprovals();
-      schedulerStore.getState().loadTasks();
-      schedulerStore.getState().startReconciler();
-      memoryStore.getState().loadEntries();
-      vaultStore.getState().loadSecrets();
-      vaultStore.getState().loadBindings();
-      agentDocumentStore.getState().loadAll();
+      recoverOrphanedState(messageRepo, runRepo, generateTimestamp).then(() => {
+        chatStore.getState().loadSessions();
+        skillStore.getState().loadPackages();
+        skillStore.getState().loadInstalledRecords();
+        skillStore.getState().loadRepositorySources();
+        settingsStore.getState().loadSettings();
+        approvalStore.getState().loadPendingApprovals();
+        schedulerStore.getState().loadTasks();
+        schedulerStore.getState().startReconciler();
+        memoryStore.getState().loadEntries();
+        vaultStore.getState().loadSecrets();
+        vaultStore.getState().loadBindings();
+        agentDocumentStore.getState().loadAll();
+      });
     };
 
     if (onboardingStore.getState().stage === 'onboarding_complete') {
@@ -326,7 +326,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>

@@ -7,12 +7,13 @@ import {
   validateGeneratedModule,
   validateParsedOutput,
   buildGenerationSystemPrompt,
+  buildManifestFromParsed,
 } from '@/lib/skills/skill-generation-service';
 import type { SkillGenerationDeps, ParsedSkillOutput, SkillGenerationResult } from '@/lib/skills/skill-generation-service';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
-import type { SkillDraft, SkillPackage, UUIDv7, IsoDateString, LlmProvider, LlmResponse } from '@/types';
-import type { SkillDraftRepository, SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackage, UUIDv7, IsoDateString, LlmProvider, LlmResponse } from '@/types';
+import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
 import { makeSkillId, resetSkillIdCounter } from './skill-test-helpers';
 
 function createInMemoryRepo<T extends { id: string }>() {
@@ -28,21 +29,13 @@ function createInMemoryRepo<T extends { id: string }>() {
   };
 }
 
-function createDraftRepo(): SkillDraftRepository {
-  const base = createInMemoryRepo<SkillDraft>();
-  return {
-    ...base,
-    async getBySourceType() { return []; },
-    async getByAuthorshipOrigin() { return []; },
-  };
-}
-
 function createPackageRepo(): SkillPackageRepository {
   const base = createInMemoryRepo<SkillPackage>();
   return {
     ...base,
     async getByLifecycleState() { return []; },
     async getBySourceType() { return []; },
+    async getByAuthorshipOrigin() { return []; },
   };
 }
 
@@ -98,7 +91,7 @@ const VALID_DELIMITED_OAUTH = `---SKILL_META---
       "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
       "pkceRequired": true,
       "clientIdBinding": "GOOGLE_CLIENT_ID",
-      "redirectPath": "/oauth/callback/google"
+      "redirectPath": "/oauth/callback"
     }],
     "llmUsage": [{
       "purposeId": "classify-email",
@@ -320,18 +313,15 @@ function assertSuccess(result: SkillGenerationResult): asserts result is { statu
 
 describe('SkillGenerationService', () => {
   let deps: SkillGenerationDeps;
-  let draftRepo: SkillDraftRepository;
   let packageRepo: SkillPackageRepository;
   let mockLlm: LlmProvider;
 
   beforeEach(() => {
     resetSkillIdCounter();
-    draftRepo = createDraftRepo();
     packageRepo = createPackageRepo();
     mockLlm = createMockLlmProvider();
     deps = {
       llmProvider: mockLlm,
-      draftRepo,
       packageRepo,
       skillRegistry: createSkillRegistry(),
       toolRegistry: createToolRegistry(),
@@ -601,7 +591,7 @@ export async function execute(args, host) { return {}; }
       expect(result.skillId).toBeTruthy();
       expect(result.skillName).toBe('gmail-reader');
 
-      const drafts = await draftRepo.getAll();
+      const drafts = await packageRepo.getAll();
       expect(drafts.length).toBe(1);
       expect(drafts[0].sourceType).toBe('generated');
       expect(drafts[0].authorship.origin).toBe('agent');
@@ -641,19 +631,19 @@ export async function execute(args, host) { return {}; }
 
       const manifest = pkg.manifest;
       expect(manifest.oauth).toHaveLength(1);
-      expect(manifest.oauth[0].providerId).toBe('google');
-      expect(manifest.oauth[0].grantType).toBe('authorization_code');
-      expect(manifest.oauth[0].pkceRequired).toBe(true);
-      expect(manifest.oauth[0].scopes).toContain('https://www.googleapis.com/auth/gmail.readonly');
+      expect(manifest.oauth![0].providerId).toBe('google');
+      expect(manifest.oauth![0].grantType).toBe('authorization_code');
+      expect(manifest.oauth![0].pkceRequired).toBe(true);
+      expect(manifest.oauth![0].scopes).toContain('https://www.googleapis.com/auth/gmail.readonly');
 
       expect(manifest.llmUsage).toHaveLength(1);
-      expect(manifest.llmUsage[0].purposeId).toBe('classify-email');
-      expect(manifest.llmUsage[0].kind).toBe('classification');
+      expect(manifest.llmUsage![0].purposeId).toBe('classify-email');
+      expect(manifest.llmUsage![0].kind).toBe('classification');
 
       expect(manifest.permissions).toHaveLength(3);
 
-      expect(manifest.sandbox.networkRules).toHaveLength(1);
-      expect(manifest.sandbox.networkRules[0].urlPattern).toBe('https://gmail.googleapis.com/*');
+      expect(manifest.sandbox!.networkRules).toHaveLength(1);
+      expect(manifest.sandbox!.networkRules[0].urlPattern).toBe('https://gmail.googleapis.com/*');
 
       const resolved = deps.skillRegistry.resolve(result.skillId);
       expect(resolved).toBeTruthy();
@@ -668,8 +658,8 @@ export async function execute(args, host) { return {}; }
       const packages = await packageRepo.getAll();
       const pkg = packages[0];
       expect(pkg.manifest.permissions).toHaveLength(2);
-      expect(pkg.manifest.permissions[0].kind).toBe('storage');
-      expect(pkg.manifest.permissions[1].kind).toBe('vault');
+      expect(pkg.manifest.permissions![0].kind).toBe('storage');
+      expect(pkg.manifest.permissions![1].kind).toBe('vault');
       expect(result.skillName).toBe('secure-notes');
     });
 
@@ -846,12 +836,12 @@ export async function execute(args, host) { return {}; }
       const packages = await packageRepo.getAll();
       const pkg = packages[0];
       expect(pkg.manifest.oauth).toHaveLength(1);
-      expect(pkg.manifest.oauth[0].providerId).toBe('github');
-      expect(pkg.manifest.oauth[0].authorizationUrl).toBe('https://github.com/login/oauth/authorize');
-      expect(pkg.manifest.oauth[0].tokenUrl).toBe('https://github.com/login/oauth/access_token');
-      expect(pkg.manifest.oauth[0].scopes).toEqual(['repo']);
-      expect(pkg.manifest.oauth[0].clientIdBinding).toBeTruthy();
-      expect(pkg.manifest.oauth[0].redirectPath).toBeTruthy();
+      expect(pkg.manifest.oauth![0].providerId).toBe('github');
+      expect(pkg.manifest.oauth![0].authorizationUrl).toBe('https://github.com/login/oauth/authorize');
+      expect(pkg.manifest.oauth![0].tokenUrl).toBe('https://github.com/login/oauth/access_token');
+      expect(pkg.manifest.oauth![0].scopes).toEqual(['repo']);
+      expect(pkg.manifest.oauth![0].clientIdBinding).toBeTruthy();
+      expect(pkg.manifest.oauth![0].redirectPath).toBeTruthy();
     });
 
     it('returns needs_user_input when provider is unknown and OAuth is incomplete', async () => {
@@ -947,9 +937,9 @@ export async function execute(args, host) { return {}; }
 
       const packages = await packageRepo.getAll();
       const pkg = packages[0];
-      expect(pkg.manifest.oauth[0].authorizationUrl).toBe('https://auth.acme.com/authorize');
-      expect(pkg.manifest.oauth[0].tokenUrl).toBe('https://auth.acme.com/token');
-      expect(pkg.manifest.oauth[0].scopes).toEqual(['read:data']);
+      expect(pkg.manifest.oauth![0].authorizationUrl).toBe('https://auth.acme.com/authorize');
+      expect(pkg.manifest.oauth![0].tokenUrl).toBe('https://auth.acme.com/token');
+      expect(pkg.manifest.oauth![0].scopes).toEqual(['read:data']);
     });
 
     it('returns error when user data is still insufficient', async () => {
@@ -1021,6 +1011,42 @@ export async function execute(args, host) { return {}; }
       const oauthRulesSection = prompt.split('OAUTH RULES:')[1]?.split('`')[0] ?? '';
       expect(oauthRulesSection).not.toContain('accounts.google.com');
       expect(oauthRulesSection).not.toContain('github.com/login');
+    });
+  });
+
+  describe('buildManifestFromParsed', () => {
+    it('infers requiredBindings from OAuth when LLM omits them', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_OAUTH)!;
+      // Clear any requiredBindings the LLM might have set
+      parsed.manifest.requiredBindings = undefined as unknown as [];
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.requiredBindings).toBeDefined();
+      expect(manifest.requiredBindings!.length).toBeGreaterThanOrEqual(2);
+      const scopes = manifest.requiredBindings!.map((b) => b.scope);
+      expect(scopes.some((s) => s.includes('client_id') || s.includes('CLIENT_ID'))).toBe(true);
+      expect(scopes.some((s) => s.includes('client_secret') || s.includes('CLIENT_SECRET'))).toBe(true);
+    });
+
+    it('preserves LLM-generated requiredBindings when present', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_OAUTH)!;
+      parsed.manifest.requiredBindings = [
+        { name: 'My Key', scope: 'my_api_key', description: 'API key', required: true },
+      ];
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.requiredBindings).toHaveLength(1);
+      expect(manifest.requiredBindings![0].scope).toBe('my_api_key');
+    });
+
+    it('does not infer bindings when no OAuth is present', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_SIMPLE)!;
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.requiredBindings).toEqual([]);
+    });
+
+    it('prompt includes requiredBindings documentation', () => {
+      const prompt = buildGenerationSystemPrompt([], []);
+      expect(prompt).toContain('requiredBindings');
+      expect(prompt).toContain('host.vault.resolveBinding');
     });
   });
 });

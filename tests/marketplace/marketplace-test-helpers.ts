@@ -19,7 +19,6 @@ import type {
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   SkillPackageRepository,
-  SkillDraftRepository,
   RepositorySourceRepository,
 } from '@/lib/db/repositories/interfaces';
 import { makeSkillManifest } from '../skills/skill-test-helpers';
@@ -319,43 +318,8 @@ export function createInMemorySkillPackageRepo(): SkillPackageRepository {
     async getBySourceType(type: import('@/types').SkillSourceType) {
       return [...store.values()].filter((p) => p.sourceType === type);
     },
-  };
-}
-
-export function createInMemorySkillDraftRepo(): SkillDraftRepository {
-  const store = new Map<string, import('@/types').SkillDraft>();
-
-  return {
-    async get(id: string) {
-      return store.get(id);
-    },
-    async getAll() {
-      return [...store.values()];
-    },
-    async put(entity: import('@/types').SkillDraft) {
-      store.set(entity.id, entity);
-      return entity.id;
-    },
-    async bulkPut(entities: import('@/types').SkillDraft[]) {
-      return entities.map((e) => {
-        store.set(e.id, e);
-        return e.id;
-      });
-    },
-    async delete(id: string) {
-      store.delete(id);
-    },
-    async count() {
-      return store.size;
-    },
-    async clear() {
-      store.clear();
-    },
-    async getBySourceType(type: import('@/types').SkillSourceType) {
-      return [...store.values()].filter((d) => d.sourceType === type);
-    },
     async getByAuthorshipOrigin(origin: 'user' | 'agent') {
-      return [...store.values()].filter((d) => d.authorship.origin === origin);
+      return [...store.values()].filter((p) => p.authorship.origin === origin);
     },
   };
 }

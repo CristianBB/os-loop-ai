@@ -70,6 +70,23 @@ describe('vault-management-service', () => {
         addSecret('Key', 'value', secretRepo, idGen, tsGen),
       ).rejects.toThrow('Vault is locked');
     });
+
+    it('auto-suffixes name when duplicate exists', async () => {
+      await addSecret('api_key', 'val-1', secretRepo, idGen, tsGen);
+      const second = await addSecret('api_key', 'val-2', secretRepo, idGen, tsGen);
+      expect(second.name).toBe('api_key-2');
+      // Both are retrievable
+      const list = await listSecrets(secretRepo);
+      const names = list.map((s) => s.name).sort();
+      expect(names).toEqual(['api_key', 'api_key-2']);
+    });
+
+    it('increments suffix until unique', async () => {
+      await addSecret('token', 'v1', secretRepo, idGen, tsGen);
+      await addSecret('token', 'v2', secretRepo, idGen, tsGen); // → token-2
+      const third = await addSecret('token', 'v3', secretRepo, idGen, tsGen);
+      expect(third.name).toBe('token-3');
+    });
   });
 
   describe('updateSecretValue', () => {
