@@ -43,6 +43,8 @@ import type {
   VoiceSession,
   VoiceSessionState,
   FilesystemHandleRecord,
+  McpServerConfig,
+  McpCapabilityCacheRecord,
 } from '@/types';
 import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/skill-definition';
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
@@ -281,4 +283,14 @@ export interface SkillNormalizationAuditRepository extends Repository<SkillNorma
 export interface SkillReadRepository {
   listSkillFamilies(workspaceId: string): Promise<SkillFamilyListItem[]>;
   getSkillFamilyDetail(workspaceId: string, definitionId: UUIDv7): Promise<SkillFamilyDetailView | null>;
+}
+
+export interface McpServerConfigRepository extends Repository<McpServerConfig> {
+  getByName(name: string): Promise<McpServerConfig | undefined>;
+  getEnabled(): Promise<McpServerConfig[]>;
+}
+
+export interface McpCapabilityCacheRepository extends Repository<McpCapabilityCacheRecord> {
+  getByServerId(serverId: UUIDv7): Promise<McpCapabilityCacheRecord | undefined>;
+  deleteByServerId(serverId: UUIDv7): Promise<void>;
 }

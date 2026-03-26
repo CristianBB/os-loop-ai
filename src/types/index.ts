@@ -166,6 +166,16 @@ export type {
   WakeLockReleasedEvent,
   WakeLockRejectedEvent,
   WakeLockReacquiredEvent,
+  McpServerConnectedPayload,
+  McpServerDisconnectedPayload,
+  McpServerErrorPayload,
+  McpToolCalledPayload,
+  McpCapabilitiesDiscoveredPayload,
+  McpServerConnectedEvent,
+  McpServerDisconnectedEvent,
+  McpServerErrorEvent,
+  McpToolCalledEvent,
+  McpCapabilitiesDiscoveredEvent,
 } from './events';
 
 // Tools
@@ -201,6 +211,8 @@ export type {
   SkillToolDeclaration,
   SkillRequiredBinding,
   SkillManifest,
+  SkillRequiredMcpServer,
+  SkillRequiredMcpTool,
 } from './skill-manifest';
 
 // Skill module
@@ -414,6 +426,20 @@ export type {
   RuntimeEventLogRecord,
   StepInspectionRecord,
 } from './observability';
+
+// MCP
+export type {
+  McpTransportType,
+  McpServerConnectionStatus,
+  McpReconnectPolicy,
+  McpServerConfig,
+  McpDiscoveredTool,
+  McpDiscoveredResource,
+  McpDiscoveredPrompt,
+  McpServerCapabilities,
+  McpCapabilityCacheRecord,
+  McpToolCallAuditEntry,
+} from './mcp';
 
 // Filesystem
 export type {

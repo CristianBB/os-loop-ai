@@ -7,12 +7,14 @@ import { MemorySettingsSection } from './memory-settings-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
 import { DangerZoneSection } from './danger-zone-section';
 import { AgentDocumentsSection } from './agent-documents-section';
+import { McpServersSection } from './mcp-servers-section';
 import { useSettingsStore } from '@/stores/settings-store-context';
 import { cn } from '@/lib/ui/cn';
 
 const TABS = [
   { id: 'general', label: 'General' },
   { id: 'agent-documents', label: 'Agent Documents' },
+  { id: 'mcp-servers', label: 'MCP Servers' },
   { id: 'compaction', label: 'Compaction' },
   { id: 'memory', label: 'Memory' },
   { id: 'sync', label: 'Sync' },
@@ -56,6 +58,7 @@ export function SettingsView() {
       <div className="flex-1 overflow-auto p-6">
         {activeTab === 'general' && <GeneralSettingsSection />}
         {activeTab === 'agent-documents' && <AgentDocumentsSection />}
+        {activeTab === 'mcp-servers' && <McpServersSection />}
         {activeTab === 'compaction' && <CompactionSettingsSection />}
         {activeTab === 'memory' && <MemorySettingsSection />}
         {activeTab === 'sync' && <SyncPreferencesSection />}

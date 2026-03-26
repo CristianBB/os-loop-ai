@@ -82,6 +82,10 @@ import type { CompactionConfig, Summarizer } from '@/lib/conversations/compactio
 import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
 import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
 import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
+import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
+import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
+import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
+import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -135,6 +139,7 @@ export interface ChatRuntimeRunnerDeps {
   secretBindingRepo?: SecretBindingRepository;
   filesystemHandleRepo?: FilesystemHandleRepository;
   wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
+  mcpConnectionManager?: McpConnectionManager;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -193,6 +198,37 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Register built-in tools
       registerDefaultTools(toolRegistry, deps);
+
+      // Register MCP tools from connected servers
+      if (deps.mcpConnectionManager) {
+        registerMcpTools(toolRegistry, deps.mcpConnectionManager, {
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        });
+        const mcpCM = deps.mcpConnectionManager;
+        toolRegistry.register(createMcpListToolsHandler({
+          listConnectedServers: () => {
+            const caps = mcpCM.getAllConnectedCapabilities();
+            return [...caps.entries()].map(([id, { serverName }]) => ({
+              serverId: id,
+              name: serverName,
+              status: mcpCM.getStatus(id),
+            }));
+          },
+          listToolsForServer: (serverId) => {
+            const caps = mcpCM.getCapabilities(serverId as UUIDv7);
+            if (!caps) return [];
+            const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+            const serverName = entry?.serverName ?? serverId;
+            return caps.tools.map(t => ({
+              name: t.name,
+              description: t.description,
+              registeredAs: mcpToolName(serverName, t.name),
+            }));
+          },
+        }));
+      }
 
       // Register runtime tool handlers
       toolRegistry.register(createSelfModifyDocumentHandler({
@@ -693,6 +729,37 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Register all tools (same as run)
       registerDefaultTools(toolRegistry, deps);
+
+      // Register MCP tools from connected servers (resume path)
+      if (deps.mcpConnectionManager) {
+        registerMcpTools(toolRegistry, deps.mcpConnectionManager, {
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        });
+        const mcpCM = deps.mcpConnectionManager;
+        toolRegistry.register(createMcpListToolsHandler({
+          listConnectedServers: () => {
+            const caps = mcpCM.getAllConnectedCapabilities();
+            return [...caps.entries()].map(([id, { serverName }]) => ({
+              serverId: id,
+              name: serverName,
+              status: mcpCM.getStatus(id),
+            }));
+          },
+          listToolsForServer: (serverId) => {
+            const caps = mcpCM.getCapabilities(serverId as UUIDv7);
+            if (!caps) return [];
+            const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+            const serverName = entry?.serverName ?? serverId;
+            return caps.tools.map(t => ({
+              name: t.name,
+              description: t.description,
+              registeredAs: mcpToolName(serverName, t.name),
+            }));
+          },
+        }));
+      }
 
       toolRegistry.register(createSelfModifyDocumentHandler({
         applyPatch: async (documentType, patch) => {

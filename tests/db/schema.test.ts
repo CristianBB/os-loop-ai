@@ -7,8 +7,19 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has six versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6']);
+  it('has seven versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+  });
+
+  it('version 7 adds MCP tables', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[7]);
+    expect(tables).toContain('mcpServerConfigs');
+    expect(tables).toContain('mcpCapabilityCache');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('&id');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('name');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('enabled');
+    expect(SCHEMA_VERSIONS[7].mcpCapabilityCache).toContain('&id');
+    expect(SCHEMA_VERSIONS[7].mcpCapabilityCache).toContain('serverId');
   });
 
   it('version 5 adds skill domain tables', () => {

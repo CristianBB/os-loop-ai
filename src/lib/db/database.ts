@@ -27,6 +27,8 @@ import type {
   SyncChangeRecord,
   OAuthTokenRecord,
   FilesystemHandleRecord,
+  McpServerConfig,
+  McpCapabilityCacheRecord,
 } from '@/types';
 import type {
   SkillDefinitionRecord,
@@ -71,6 +73,8 @@ export class AppDatabase extends Dexie {
   secretBindings!: Table<SecretBindingRecord, string>;
   skillNormalizationAudits!: Table<SkillNormalizationAuditRecordRow, string>;
   filesystemHandles!: Table<FilesystemHandleRecord, string>;
+  mcpServerConfigs!: Table<McpServerConfig, string>;
+  mcpCapabilityCache!: Table<McpCapabilityCacheRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

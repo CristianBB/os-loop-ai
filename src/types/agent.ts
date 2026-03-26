@@ -54,6 +54,8 @@ export interface PolicySet extends Timestamped, Versioned {
   toolApprovalRequirements: Record<string, unknown>;
   dataSensitivityClassifications: Record<string, string>;
   autonomyLimits: Record<string, unknown>;
+  mcpServerAllowlist?: Record<string, string[]>;
+  mcpToolApprovalRequirements?: Record<string, boolean>;
 }
 
 export interface AgentSettings extends Timestamped, Versioned {

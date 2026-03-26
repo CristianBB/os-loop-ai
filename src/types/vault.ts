@@ -14,7 +14,7 @@ export interface SecretRecord extends Timestamped {
 export interface CredentialBinding {
   readonly id: UUIDv7;
   readonly secretId: UUIDv7;
-  targetType: 'tool' | 'skill';
+  targetType: 'tool' | 'skill' | 'mcp_server';
   targetId: string;
   scope: string;
   allowedDomains: string[];

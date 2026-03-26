@@ -146,6 +146,18 @@ export interface SkillRequiredBinding {
 
 // --- The expanded manifest ---
 
+export interface SkillRequiredMcpServer {
+  name: string;
+  description: string;
+  urlPattern?: string;
+}
+
+export interface SkillRequiredMcpTool {
+  serverName: string;
+  toolName: string;
+  description: string;
+}
+
 export interface SkillManifest {
   schemaVersion: '2.0';
   capabilities: string[];
@@ -161,4 +173,6 @@ export interface SkillManifest {
   tools: SkillToolDeclaration[];
   lifecycleHooks: SkillLifecycleHook[];
   sandbox: SkillSandboxRequirements;
+  requiredMcpServers?: SkillRequiredMcpServer[];
+  requiredMcpTools?: SkillRequiredMcpTool[];
 }

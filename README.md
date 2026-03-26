@@ -332,7 +332,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v6 — 33 tables)
+### Schema (v7 — 35 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -350,7 +350,7 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata with repository provenance |
 | `repositorySources` | `id` | Marketplace repository source configuration (official + custom) |
 | `secretRecords` | `id` | Encrypted secrets (ArrayBuffer + Uint8Array) |
-| `credentialBindings` | `id` | Secret-to-tool/skill bindings |
+| `credentialBindings` | `id` | Secret-to-tool/skill/mcp_server bindings |
 | `approvalRequests` | `id` | Pending approval requests |
 | `approvalDecisions` | `id` | Resolved approval decisions |
 | `scheduledTasks` | `id` | Scheduled task definitions |
@@ -368,6 +368,8 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `secretBindings` | `id` | Instance-scoped secret bindings |
 | `skillNormalizationAudits` | `id` | Skill normalization audit trail |
 | `filesystemHandles` | `id` | File System Access API handle storage (structured clone) |
+| `mcpServerConfigs` | `id` | MCP server connection configurations |
+| `mcpCapabilityCache` | `id` | Cached MCP server capabilities (tools, resources, prompts) |
 
 ### Repository Pattern
 
@@ -2150,6 +2152,71 @@ The filesystem capability enables the agent and skills to read/write files on th
 | `src/lib/tools/handlers/runtime/filesystem-*.ts` | 4 agent tool handlers |
 | `src/lib/skills/host/host-filesystem-capability.ts` | Skill host capability |
 | `src/lib/db/repositories/filesystem-handle.repository.ts` | Dexie repository |
+
+---
+
+## MCP (Model Context Protocol) Client
+
+Full MCP client support allows the agent to dynamically discover and invoke tools exposed by external MCP servers via browser-compatible transports (Streamable HTTP and SSE).
+
+### Architecture
+
+```
+Settings UI → McpRegistry → McpConnectionManager → MCP SDK Client
+                                    ↓
+                         McpToolBridge → ToolRegistry
+                                    ↓
+                         Agent Runtime (tool calls)
+                                    ↓
+                         Policy Engine + Audit (event bus)
+```
+
+### Key Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `McpRegistry` | `src/lib/mcp/registry/mcp-registry.ts` | Server config CRUD (persisted to IndexedDB) |
+| `McpConnectionManager` | `src/lib/mcp/connection-manager/mcp-connection-manager.ts` | Connection lifecycle, capability discovery, reconnection |
+| `McpTransportFactory` | `src/lib/mcp/connection-manager/mcp-transport-factory.ts` | Creates StreamableHTTP or SSE transports |
+| `McpToolManifestConverter` | `src/lib/mcp/bridge/mcp-tool-manifest-converter.ts` | Converts MCP tools to `ToolManifest` |
+| `McpToolHandlerFactory` | `src/lib/mcp/bridge/mcp-tool-handler-factory.ts` | Creates `ToolHandler` wrapping MCP `callTool` |
+| `McpToolRegistrar` | `src/lib/mcp/bridge/mcp-tool-registrar.ts` | Bulk registers MCP tools into `ToolRegistry` |
+| `McpPolicyRules` | `src/lib/mcp/policy/mcp-policy-rules.ts` | Server allowlist + tool approval rules |
+| `McpCapabilityResolver` | `src/lib/mcp/resolver/mcp-capability-resolver.ts` | Resolves skill MCP requirements |
+| `McpAuditService` | `src/lib/mcp/audit/mcp-audit-service.ts` | Arg sanitization + result summarization |
+| `McpListToolsHandler` | `src/lib/tools/handlers/runtime/mcp-list-tools.ts` | Agent discovery tool (`mcp_list_tools`) |
+
+### Tool Naming Convention
+
+MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.g., `mcp_github_list_prs`. Names are sanitized to match `^[a-z][a-z0-9_]*$`.
+
+### Connection Flow
+
+1. User adds MCP server via Settings > MCP Servers tab
+2. On connect: SDK Client connects via transport, discovers tools/resources/prompts
+3. Capabilities are cached in `mcpCapabilityCache` table
+4. At each agent run, MCP tools are registered into the per-run `ToolRegistry`
+5. Agent can call `mcp_list_tools` to discover available tools
+6. Tool calls flow through the standard policy engine + event bus
+
+### Policy Integration
+
+- `mcpServerAllowlist` in `PolicySet`: restricts which MCP servers the agent can use
+- `mcpToolApprovalRequirements` in `PolicySet`: requires user approval for specific tool patterns
+
+### Events
+
+5 MCP-specific event types: `mcp.server.connected`, `mcp.server.disconnected`, `mcp.server.error`, `mcp.tool.called`, `mcp.capabilities.discovered`
+
+### Vault Integration
+
+MCP server credentials are managed through existing `CredentialBinding` with `targetType: 'mcp_server'`. Auth headers are resolved from vault bindings at connection time.
+
+### Skill Manifest Extensions
+
+Skills can declare MCP requirements:
+- `requiredMcpServers`: servers that must be connected
+- `requiredMcpTools`: specific tools that must be available
 
 ---
 

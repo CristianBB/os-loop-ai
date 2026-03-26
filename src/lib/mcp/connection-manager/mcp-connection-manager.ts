@@ -1,0 +1,312 @@
+import type {
+  UUIDv7,
+  IsoDateString,
+  McpServerConfig,
+  McpServerConnectionStatus,
+  McpServerCapabilities,
+  McpDiscoveredTool,
+  McpDiscoveredResource,
+  McpDiscoveredPrompt,
+} from '@/types';
+import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import type { McpCapabilityCacheRepository } from '@/lib/db/repositories/interfaces';
+import type { McpRegistry } from '../registry/mcp-registry';
+import type { McpTransport } from './mcp-transport-factory';
+
+export interface McpClient {
+  connect(transport: McpTransport): Promise<void>;
+  close(): Promise<void>;
+  listTools(): Promise<{ tools: McpDiscoveredTool[] }>;
+  listResources(): Promise<{ resources: McpDiscoveredResource[] }>;
+  listPrompts(): Promise<{ prompts: McpDiscoveredPrompt[] }>;
+  callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<{
+    content: Array<{ type: string; text?: string; [key: string]: unknown }>;
+    isError?: boolean;
+  }>;
+}
+
+export interface McpConnectionManagerDeps {
+  registry: McpRegistry;
+  capabilityCacheRepo: McpCapabilityCacheRepository;
+  eventBus: RuntimeEventBus;
+  resolveCredential: (bindingId: UUIDv7) => Promise<string | null>;
+  createClient: (name: string) => McpClient;
+  createTransport: (config: McpServerConfig, resolvedHeaders: Record<string, string>) => McpTransport;
+  idGen: () => UUIDv7;
+  tsGen: () => IsoDateString;
+}
+
+interface ServerConnection {
+  client: McpClient;
+  transport: McpTransport;
+  config: McpServerConfig;
+  status: McpServerConnectionStatus;
+  capabilities: McpServerCapabilities | null;
+  retryCount: number;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface McpConnectionManager {
+  connect(serverId: UUIDv7): Promise<McpServerCapabilities>;
+  disconnect(serverId: UUIDv7): Promise<void>;
+  disconnectAll(): Promise<void>;
+  getStatus(serverId: UUIDv7): McpServerConnectionStatus;
+  getCapabilities(serverId: UUIDv7): McpServerCapabilities | null;
+  getAllConnectedCapabilities(): Map<UUIDv7, { serverName: string; capabilities: McpServerCapabilities }>;
+  connectEnabledServers(): Promise<void>;
+  callTool(serverId: UUIDv7, toolName: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpConnectionManager {
+  const connections = new Map<string, ServerConnection>();
+
+  async function resolveHeaders(config: McpServerConfig): Promise<Record<string, string>> {
+    const resolved: Record<string, string> = {};
+    for (const bindingId of config.credentialBindingIds) {
+      const value = await deps.resolveCredential(bindingId);
+      if (value) {
+        resolved['Authorization'] = `Bearer ${value}`;
+      }
+    }
+    return resolved;
+  }
+
+  async function discoverCapabilities(client: McpClient): Promise<McpServerCapabilities> {
+    const [toolsResult, resourcesResult, promptsResult] = await Promise.all([
+      client.listTools().catch(() => ({ tools: [] as McpDiscoveredTool[] })),
+      client.listResources().catch(() => ({ resources: [] as McpDiscoveredResource[] })),
+      client.listPrompts().catch(() => ({ prompts: [] as McpDiscoveredPrompt[] })),
+    ]);
+
+    return {
+      tools: toolsResult.tools,
+      resources: resourcesResult.resources,
+      prompts: promptsResult.prompts,
+    };
+  }
+
+  async function connect(serverId: UUIDv7): Promise<McpServerCapabilities> {
+    const config = await deps.registry.getServer(serverId);
+    if (!config) {
+      throw new Error(`MCP server not found: ${serverId}`);
+    }
+
+    // Clean up existing connection if any
+    const existing = connections.get(serverId);
+    if (existing) {
+      if (existing.retryTimer) clearTimeout(existing.retryTimer);
+      try { await existing.client.close(); } catch { /* ignore */ }
+    }
+
+    const conn: ServerConnection = {
+      client: deps.createClient(config.name),
+      transport: null as unknown as McpTransport,
+      config,
+      status: 'connecting',
+      capabilities: null,
+      retryCount: 0,
+      retryTimer: null,
+    };
+    connections.set(serverId, conn);
+
+    try {
+      const resolvedHeaders = await resolveHeaders(config);
+      conn.transport = deps.createTransport(config, resolvedHeaders);
+      await conn.client.connect(conn.transport);
+      conn.status = 'connected';
+
+      const capabilities = await discoverCapabilities(conn.client);
+      conn.capabilities = capabilities;
+
+      // Cache capabilities
+      await deps.capabilityCacheRepo.deleteByServerId(serverId);
+      await deps.capabilityCacheRepo.put({
+        id: deps.idGen(),
+        serverId,
+        capabilities,
+        discoveredAt: deps.tsGen(),
+      });
+
+      // Emit events
+      const runId = deps.idGen();
+      deps.eventBus.emit({
+        eventId: deps.idGen(),
+        runId,
+        timestamp: deps.tsGen(),
+        type: 'mcp.server.connected',
+        payload: {
+          serverId,
+          serverName: config.name,
+          toolCount: capabilities.tools.length,
+          resourceCount: capabilities.resources.length,
+          promptCount: capabilities.prompts.length,
+        },
+      });
+
+      deps.eventBus.emit({
+        eventId: deps.idGen(),
+        runId,
+        timestamp: deps.tsGen(),
+        type: 'mcp.capabilities.discovered',
+        payload: {
+          serverId,
+          serverName: config.name,
+          toolCount: capabilities.tools.length,
+          resourceCount: capabilities.resources.length,
+          promptCount: capabilities.prompts.length,
+        },
+      });
+
+      return capabilities;
+    } catch (error) {
+      conn.status = 'error';
+
+      deps.eventBus.emit({
+        eventId: deps.idGen(),
+        runId: deps.idGen(),
+        timestamp: deps.tsGen(),
+        type: 'mcp.server.error',
+        payload: {
+          serverId,
+          serverName: config.name,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+
+      scheduleReconnect(serverId, conn);
+      throw error;
+    }
+  }
+
+  function scheduleReconnect(serverId: UUIDv7, conn: ServerConnection): void {
+    const policy = conn.config.reconnectPolicy;
+    if (conn.retryCount >= policy.maxRetries) {
+      conn.status = 'error';
+      return;
+    }
+
+    conn.status = 'reconnecting';
+    conn.retryCount++;
+
+    const delay = Math.min(
+      policy.baseDelayMs * Math.pow(2, conn.retryCount - 1),
+      policy.maxDelayMs,
+    );
+
+    conn.retryTimer = setTimeout(() => {
+      connect(serverId).catch(() => {
+        // Reconnect failures are handled inside connect()
+      });
+    }, delay);
+  }
+
+  async function disconnect(serverId: UUIDv7): Promise<void> {
+    const conn = connections.get(serverId);
+    if (!conn) return;
+
+    if (conn.retryTimer) clearTimeout(conn.retryTimer);
+
+    try {
+      await conn.client.close();
+    } catch { /* ignore cleanup errors */ }
+
+    const serverName = conn.config.name;
+    connections.delete(serverId);
+
+    deps.eventBus.emit({
+      eventId: deps.idGen(),
+      runId: deps.idGen(),
+      timestamp: deps.tsGen(),
+      type: 'mcp.server.disconnected',
+      payload: {
+        serverId,
+        serverName,
+        reason: 'manual',
+      },
+    });
+  }
+
+  async function disconnectAll(): Promise<void> {
+    const serverIds = [...connections.keys()];
+    await Promise.all(serverIds.map(id => disconnect(id as UUIDv7)));
+  }
+
+  function getStatus(serverId: UUIDv7): McpServerConnectionStatus {
+    const conn = connections.get(serverId);
+    return conn?.status ?? 'disconnected';
+  }
+
+  function getCapabilities(serverId: UUIDv7): McpServerCapabilities | null {
+    const conn = connections.get(serverId);
+    return conn?.capabilities ?? null;
+  }
+
+  function getAllConnectedCapabilities(): Map<UUIDv7, { serverName: string; capabilities: McpServerCapabilities }> {
+    const result = new Map<UUIDv7, { serverName: string; capabilities: McpServerCapabilities }>();
+    for (const [id, conn] of connections.entries()) {
+      if (conn.status === 'connected' && conn.capabilities) {
+        result.set(id as UUIDv7, {
+          serverName: conn.config.name,
+          capabilities: conn.capabilities,
+        });
+      }
+    }
+    return result;
+  }
+
+  async function connectEnabledServers(): Promise<void> {
+    const enabled = await deps.registry.getEnabledServers();
+    await Promise.allSettled(enabled.map(s => connect(s.id)));
+  }
+
+  async function callTool(
+    serverId: UUIDv7,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    const conn = connections.get(serverId);
+    if (!conn || conn.status !== 'connected') {
+      throw new Error(`MCP server not connected: ${serverId}`);
+    }
+
+    const result = await conn.client.callTool({
+      name: toolName,
+      arguments: args,
+    });
+
+    if (result.isError) {
+      const errorText = result.content
+        .filter(c => c.type === 'text')
+        .map(c => c.text)
+        .join('\n');
+      throw new Error(`MCP tool error: ${errorText || 'Unknown error'}`);
+    }
+
+    // Extract text content as the result
+    const textParts = result.content
+      .filter(c => c.type === 'text')
+      .map(c => c.text);
+
+    if (textParts.length === 1) {
+      // Try to parse as JSON
+      try {
+        return JSON.parse(textParts[0]!);
+      } catch {
+        return textParts[0];
+      }
+    }
+
+    return result.content;
+  }
+
+  return {
+    connect,
+    disconnect,
+    disconnectAll,
+    getStatus,
+    getCapabilities,
+    getAllConnectedCapabilities,
+    connectEnabledServers,
+    callTool,
+  };
+}

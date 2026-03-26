@@ -55,7 +55,12 @@ export type RuntimeEventType =
   | 'wake_lock.acquired'
   | 'wake_lock.released'
   | 'wake_lock.rejected'
-  | 'wake_lock.reacquired';
+  | 'wake_lock.reacquired'
+  | 'mcp.server.connected'
+  | 'mcp.server.disconnected'
+  | 'mcp.server.error'
+  | 'mcp.tool.called'
+  | 'mcp.capabilities.discovered';
 
 // --- Payload interfaces for each event type ---
 
@@ -373,6 +378,47 @@ export interface WakeLockReacquiredPayload {
   runId: string;
 }
 
+// --- MCP event payloads ---
+
+export interface McpServerConnectedPayload {
+  serverId: string;
+  serverName: string;
+  toolCount: number;
+  resourceCount: number;
+  promptCount: number;
+}
+
+export interface McpServerDisconnectedPayload {
+  serverId: string;
+  serverName: string;
+  reason: string;
+}
+
+export interface McpServerErrorPayload {
+  serverId: string;
+  serverName: string;
+  error: string;
+}
+
+export interface McpToolCalledPayload {
+  serverId: string;
+  serverName: string;
+  toolName: string;
+  argsSanitized: Record<string, unknown>;
+  resultSummary: string;
+  duration: number;
+  success: boolean;
+  error: string | null;
+}
+
+export interface McpCapabilitiesDiscoveredPayload {
+  serverId: string;
+  serverName: string;
+  toolCount: number;
+  resourceCount: number;
+  promptCount: number;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -428,6 +474,11 @@ export interface RuntimeEventPayloadMap {
   'wake_lock.released': WakeLockReleasedPayload;
   'wake_lock.rejected': WakeLockRejectedPayload;
   'wake_lock.reacquired': WakeLockReacquiredPayload;
+  'mcp.server.connected': McpServerConnectedPayload;
+  'mcp.server.disconnected': McpServerDisconnectedPayload;
+  'mcp.server.error': McpServerErrorPayload;
+  'mcp.tool.called': McpToolCalledPayload;
+  'mcp.capabilities.discovered': McpCapabilitiesDiscoveredPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -500,3 +551,8 @@ export type WakeLockAcquiredEvent = RuntimeEventOf<'wake_lock.acquired'>;
 export type WakeLockReleasedEvent = RuntimeEventOf<'wake_lock.released'>;
 export type WakeLockRejectedEvent = RuntimeEventOf<'wake_lock.rejected'>;
 export type WakeLockReacquiredEvent = RuntimeEventOf<'wake_lock.reacquired'>;
+export type McpServerConnectedEvent = RuntimeEventOf<'mcp.server.connected'>;
+export type McpServerDisconnectedEvent = RuntimeEventOf<'mcp.server.disconnected'>;
+export type McpServerErrorEvent = RuntimeEventOf<'mcp.server.error'>;
+export type McpToolCalledEvent = RuntimeEventOf<'mcp.tool.called'>;
+export type McpCapabilitiesDiscoveredEvent = RuntimeEventOf<'mcp.capabilities.discovered'>;

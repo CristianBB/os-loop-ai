@@ -1,4 +1,5 @@
 import type { PolicySet } from '@/types';
+import { mcpServerAllowlistRule, mcpToolApprovalRule } from '@/lib/mcp/policy/mcp-policy-rules';
 
 export interface PolicyCheckResult {
   allowed: boolean;
@@ -90,6 +91,8 @@ const BUILT_IN_RULES: PolicyRule[] = [
   skillUninstallRule,
   sensitiveToolRule,
   sensitiveBindingRule,
+  mcpServerAllowlistRule,
+  mcpToolApprovalRule,
 ];
 
 const DEFAULT_ALLOW: PolicyCheckResult = {
