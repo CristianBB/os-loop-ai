@@ -39,7 +39,7 @@ import { buildPlannerContext } from './planner-context-builder';
 import { buildToolDefinitions } from './tool-definition-builder';
 import { plannerContextToMessages } from '@/lib/providers/context-mapper';
 import type { RuntimeCapabilitySnapshot } from './runtime-capability-snapshot';
-import { evaluatePolicy } from './policy-engine';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 import { createApprovalRequest } from './approval-workflow-service';
 import { createThinkingSummaryEmitter } from './thinking-summary-emitter';
 import { validateCheckpointConsistency } from '@/lib/conversations/recovery-service';
@@ -75,6 +75,7 @@ export interface AgentRuntimeEngineDeps {
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
   maxLoopIterations?: number;
+  policyEngine?: UnifiedPolicyEngine;
   runtimeCapabilities?: RuntimeCapabilitySnapshot;
   checkpointWriter?: RunCheckpointRepository;
   abortSignal?: AbortSignal;
@@ -371,83 +372,87 @@ export async function executeRun(
           continue;
         }
 
-        // Policy check
-        const policyResult = evaluatePolicy(agentState.policySet ?? null, {
-          name: toolCall.name,
-          args: toolCall.args,
-        });
-
-        if (!policyResult.allowed) {
-          const denyMsg = `Policy denied: ${policyResult.reason}`;
-          toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
-
-          stepNumber++;
-          run.toolCallsExecuted = stepNumber;
-          const step: AgentRunStep = {
-            id: idGen(),
-            runId,
-            stepNumber,
-            toolCallId: toolCall.id,
+        // Policy check via unified policy engine
+        if (deps.policyEngine) {
+          const policyDecision = deps.policyEngine.evaluate('tool.execute', {
             toolName: toolCall.name,
-            args: toolCall.args,
-            result: denyMsg,
-            isError: true,
-            startedAt: tsGen(),
-            completedAt: tsGen(),
-          };
-          steps.push(step);
-          await runStepRepo.put(step);
-          continue;
-        }
+            toolArgs: toolCall.args,
+            agentRunId: runId,
+            userInitiated: false,
+          });
 
-        if (policyResult.requiresApproval) {
-          const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
-          let requestId = idGen();
+          if (policyDecision.outcome === 'deny') {
+            const denyMsg = `Policy denied: ${policyDecision.message}`;
+            toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
 
-          if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
-            const approvalRequest = await createApprovalRequest(
-              {
-                approvalRequestRepo: deps.approvalRequestRepo,
-                approvalDecisionRepo: deps.approvalDecisionRepo,
-                eventBus,
-                idGen,
-                tsGen,
-              },
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = {
+              id: idGen(),
               runId,
-              sessionId,
-              approvalAction,
-              policyResult.reason,
-              ['approve', 'deny'],
-              { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
-            );
-            requestId = approvalRequest.id;
+              stepNumber,
+              toolCallId: toolCall.id,
+              toolName: toolCall.name,
+              args: toolCall.args,
+              result: denyMsg,
+              isError: true,
+              startedAt: tsGen(),
+              completedAt: tsGen(),
+            };
+            steps.push(step);
+            await runStepRepo.put(step);
+            continue;
           }
 
-          eventBus.emit({
-            eventId: idGen(),
-            runId,
-            timestamp: tsGen(),
-            type: 'approval.requested',
-            payload: {
-              requestId,
-              action: approvalAction,
-              reason: policyResult.reason,
-              options: ['approve', 'deny'],
-            },
-          });
+          if (policyDecision.outcome === 'require_user_approval') {
+            const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
+            let requestId = idGen();
 
-          paused = true;
-          pauseReason = approvalAction;
-          run.status = 'waiting_approval';
-          await runRepo.put(run);
-          eventBus.emit({
-            eventId: idGen(),
-            runId,
-            timestamp: tsGen(),
-            type: 'run.paused',
-            payload: { runId, reason: approvalAction },
-          });
-          break;
+            if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+              const approvalRequest = await createApprovalRequest(
+                {
+                  approvalRequestRepo: deps.approvalRequestRepo,
+                  approvalDecisionRepo: deps.approvalDecisionRepo,
+                  eventBus,
+                  idGen,
+                  tsGen,
+                },
+                runId,
+                sessionId,
+                approvalAction,
+                policyDecision.message,
+                ['approve', 'deny'],
+                { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
+              );
+              requestId = approvalRequest.id;
+            }
+
+            eventBus.emit({
+              eventId: idGen(),
+              runId,
+              timestamp: tsGen(),
+              type: 'approval.requested',
+              payload: {
+                requestId,
+                action: approvalAction,
+                reason: policyDecision.message,
+                options: ['approve', 'deny'],
+              },
+            });
+
+            paused = true;
+            pauseReason = approvalAction;
+            run.status = 'waiting_approval';
+            await runRepo.put(run);
+            eventBus.emit({
+              eventId: idGen(),
+              runId,
+              timestamp: tsGen(),
+              type: 'run.paused',
+              payload: { runId, reason: approvalAction },
+            });
+            break;
+          }
         }
 
         // Execute tool handler
@@ -469,8 +474,7 @@ export async function executeRun(
           const result = await registration.handler.execute(toolCall.args, {
             runId,
             executionId: idGen(),
-            policySet: agentState.policySet ?? null,
-          });
+                      });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
 
           eventBus.emit({
@@ -824,36 +828,38 @@ export async function executeRunFromCheckpoint(
             continue;
           }
 
-          const policyResult = evaluatePolicy(agentState.policySet ?? null, { name: toolCall.name, args: toolCall.args });
-          if (!policyResult.allowed) {
-            const denyMsg = `Policy denied: ${policyResult.reason}`;
-            toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
-            stepNumber++;
-            run.toolCallsExecuted = stepNumber;
-            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen() };
-            steps.push(step);
-            await runStepRepo.put(step);
-            continue;
-          }
-
-          if (policyResult.requiresApproval && !bypassApprovalToolCallIds.has(toolCall.id)) {
-            const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
-            let requestId = idGen();
-            if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
-              const approvalRequest = await createApprovalRequest(
-                { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
-                runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'],
-                { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
-              );
-              requestId = approvalRequest.id;
+          if (deps.policyEngine) {
+            const policyDecision = deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
+            if (policyDecision.outcome === 'deny') {
+              const denyMsg = `Policy denied: ${policyDecision.message}`;
+              toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
+              stepNumber++;
+              run.toolCallsExecuted = stepNumber;
+              const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen() };
+              steps.push(step);
+              await runStepRepo.put(step);
+              continue;
             }
-            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyResult.reason, options: ['approve', 'deny'] } });
-            paused = true;
-            pauseReason = approvalAction;
-            run.status = 'waiting_approval';
-            await runRepo.put(run);
-            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
-            break;
+
+            if (policyDecision.outcome === 'require_user_approval' && !bypassApprovalToolCallIds.has(toolCall.id)) {
+              const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
+              let requestId = idGen();
+              if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+                const approvalRequest = await createApprovalRequest(
+                  { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
+                  runId, sessionId, approvalAction, policyDecision.message, ['approve', 'deny'],
+                  { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
+                );
+                requestId = approvalRequest.id;
+              }
+              eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyDecision.message, options: ['approve', 'deny'] } });
+              paused = true;
+              pauseReason = approvalAction;
+              run.status = 'waiting_approval';
+              await runRepo.put(run);
+              eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
+              break;
+            }
           }
 
           const toolStartedAt = tsGen();
@@ -1028,40 +1034,42 @@ export async function executeRunFromCheckpoint(
           continue;
         }
 
-        const policyResult = evaluatePolicy(agentState.policySet ?? null, { name: toolCall.name, args: toolCall.args });
+        if (deps.policyEngine) {
+          const policyDecision = deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
 
-        if (!policyResult.allowed) {
-          const denyMsg = `Policy denied: ${policyResult.reason}`;
-          toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
-          stepNumber++;
-          run.toolCallsExecuted = stepNumber;
-          const step: AgentRunStep = {
-            id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
-            args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen(),
-          };
-          steps.push(step);
-          await runStepRepo.put(step);
-          continue;
-        }
-
-        if (policyResult.requiresApproval && !bypassApprovalToolCallIds.has(toolCall.id)) {
-          const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
-          let requestId = idGen();
-          if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
-            const approvalRequest = await createApprovalRequest(
-              { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
-              runId, sessionId, approvalAction, policyResult.reason, ['approve', 'deny'],
-              { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
-            );
-            requestId = approvalRequest.id;
+          if (policyDecision.outcome === 'deny') {
+            const denyMsg = `Policy denied: ${policyDecision.message}`;
+            toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = {
+              id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name,
+              args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen(),
+            };
+            steps.push(step);
+            await runStepRepo.put(step);
+            continue;
           }
-          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyResult.reason, options: ['approve', 'deny'] } });
-          paused = true;
-          pauseReason = approvalAction;
-          run.status = 'waiting_approval';
-          await runRepo.put(run);
-          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
-          break;
+
+          if (policyDecision.outcome === 'require_user_approval' && !bypassApprovalToolCallIds.has(toolCall.id)) {
+            const approvalAction = `${toolCall.name}: ${JSON.stringify(toolCall.args).slice(0, 200)}`;
+            let requestId = idGen();
+            if (deps.approvalRequestRepo && deps.approvalDecisionRepo) {
+              const approvalRequest = await createApprovalRequest(
+                { approvalRequestRepo: deps.approvalRequestRepo, approvalDecisionRepo: deps.approvalDecisionRepo, eventBus, idGen, tsGen },
+                runId, sessionId, approvalAction, policyDecision.message, ['approve', 'deny'],
+                { toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args },
+              );
+              requestId = approvalRequest.id;
+            }
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'approval.requested', payload: { requestId, action: approvalAction, reason: policyDecision.message, options: ['approve', 'deny'] } });
+            paused = true;
+            pauseReason = approvalAction;
+            run.status = 'waiting_approval';
+            await runRepo.put(run);
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'run.paused', payload: { runId, reason: approvalAction } });
+            break;
+          }
         }
 
         const toolStartedAt = tsGen();

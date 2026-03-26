@@ -5,7 +5,7 @@ import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
 import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import { evaluatePolicy } from '@/lib/runtime/policy-engine';
+import { createUnifiedPolicyEngine } from '@/lib/policy/unified-policy-engine';
 import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
 import {
   makeMcpId,
@@ -15,7 +15,7 @@ import {
   makeInMemoryMcpServerConfigRepo,
   makeInMemoryMcpCapabilityCacheRepo,
 } from '../mcp-test-helpers';
-import type { UUIDv7, PolicySet } from '@/types';
+import type { UUIDv7 } from '@/types';
 import type { McpTransport } from '@/lib/mcp/connection-manager/mcp-transport-factory';
 
 function makeMockClient(): McpClient {
@@ -109,7 +109,7 @@ describe('MCP Integration: connect → discover → execute → audit', () => {
 
     const result = await listPrsTool!.handler.execute(
       { repo: 'org/repo' },
-      { runId: makeMcpId(), executionId: makeMcpId(), policySet: null },
+      { runId: makeMcpId(), executionId: makeMcpId() },
     );
 
     expect(result).toEqual({ items: [{ id: 1, title: 'Fix bug' }] });
@@ -118,28 +118,38 @@ describe('MCP Integration: connect → discover → execute → audit', () => {
     expect(auditEvents).toHaveLength(1);
   });
 
-  it('policy blocks unauthorized MCP tool', async () => {
-    const policySet = {
-      id: makeMcpId(),
-      documentType: 'policy_set',
-      memoryAcceptanceThresholds: {},
-      toolApprovalRequirements: {},
-      dataSensitivityClassifications: {},
-      autonomyLimits: {},
-      mcpServerAllowlist: { '*': ['slack'] },
-      createdAt: makeTimestamp(),
-      updatedAt: makeTimestamp(),
-      version: 1,
-    } as PolicySet;
+  it('policy blocks unauthorized MCP tool via unified engine', async () => {
+    const eventBus = createRuntimeEventBus({ idGen: makeMcpId, tsGen: makeTimestamp });
+    const policyEngine = createUnifiedPolicyEngine({
+      policyConfigProvider: () => ({
+        policySet: {
+          id: makeMcpId(),
+          documentType: 'policy_set' as const,
+          memoryAcceptanceThresholds: {},
+          toolApprovalRequirements: {},
+          dataSensitivityClassifications: {},
+          autonomyLimits: {},
+          mcpServerAllowlist: { '*': ['slack'] },
+          createdAt: makeTimestamp(),
+          updatedAt: makeTimestamp(),
+          version: 1,
+        },
+        agentSettings: null,
+        skillOverrides: {},
+      }),
+      eventBus,
+      idGen: makeMcpId,
+      tsGen: makeTimestamp,
+    });
 
     // GitHub is NOT in the allowlist (only slack is)
-    const result = evaluatePolicy(policySet, { name: 'mcp_github_list_prs', args: {} });
-    expect(result.allowed).toBe(false);
-    expect(result.reason).toContain('github');
+    const result = policyEngine.evaluate('tool.execute', { toolName: 'mcp_github_list_prs', userInitiated: false });
+    expect(result.outcome).toBe('deny');
+    expect(result.message).toContain('github');
 
     // Slack IS in the allowlist
-    const slackResult = evaluatePolicy(policySet, { name: 'mcp_slack_send', args: {} });
-    expect(slackResult.allowed).toBe(true);
+    const slackResult = policyEngine.evaluate('tool.execute', { toolName: 'mcp_slack_send', userInitiated: false });
+    expect(slackResult.outcome).toBe('allow');
   });
 
   it('mcp_list_tools returns discovered tools', async () => {
@@ -204,7 +214,6 @@ describe('MCP Integration: connect → discover → execute → audit', () => {
     const result = await handler.execute({}, {
       runId: makeMcpId(),
       executionId: makeMcpId(),
-      policySet: null,
     }) as { servers: Array<{ name: string; tools: Array<{ registeredAs: string }> }> };
 
     expect(result.servers).toHaveLength(1);

@@ -1,6 +1,7 @@
 import type { UUIDv7, WakeLockPreference, PolicySet, AgentSettings } from '@/types';
 
 export type PolicyAction =
+  | 'tool.execute'
   | 'filesystem.open'
   | 'filesystem.read'
   | 'filesystem.write'
@@ -47,6 +48,8 @@ export interface PolicyEvaluationContext {
   readonly wakeLockPreference?: WakeLockPreference;
   readonly hasActiveRunContext?: boolean;
   readonly handleExpired?: boolean;
+  readonly toolName?: string;
+  readonly toolArgs?: Record<string, unknown>;
 }
 
 export interface UnifiedPolicyRule {

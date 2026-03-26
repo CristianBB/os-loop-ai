@@ -5,7 +5,9 @@ import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolExecutorDeps } from '@/lib/tools/tool-executor';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { RuntimeEvent, IsoDateString, UUIDv7, PolicySet } from '@/types';
+import type { RuntimeEvent, IsoDateString, UUIDv7 } from '@/types';
+import { createUnifiedPolicyEngine } from '@/lib/policy/unified-policy-engine';
+import type { UnifiedPolicyEngine, UnifiedPolicyConfig } from '@/lib/policy/types';
 import {
   makeToolManifest,
   makeToolExecutionRequest,
@@ -38,7 +40,7 @@ describe('executeTool', () => {
     eventBus = createRuntimeEventBus({ idGen, tsGen });
     emittedEvents = [];
     eventBus.subscribeAll((event) => emittedEvents.push(event));
-    deps = { registry, eventBus, policySet: null, idGen, tsGen };
+    deps = { registry, eventBus, idGen, tsGen };
   });
 
   it('executes a tool successfully and returns completed result', async () => {
@@ -161,7 +163,7 @@ describe('executeTool', () => {
     expect(result.duration).toBeGreaterThanOrEqual(0);
   });
 
-  it('denies tool with network permission when policy blocks it', async () => {
+  it('requires approval for tools matching toolApprovalRequirements via unified policy engine', async () => {
     const manifest = makeToolManifest({
       permissions: [{ type: 'network', scope: 'http', description: 'Net access' }],
       networkRequirements: [
@@ -171,25 +173,60 @@ describe('executeTool', () => {
     const handler = makeStubToolHandler(manifest, { ok: true });
     registry.register(handler);
 
-    const policySet: PolicySet = {
-      id: '01942e8f-8e3a-7000-8000-000000000014' as UUIDv7,
-      documentType: 'policy_set',
-      memoryAcceptanceThresholds: {},
-      toolApprovalRequirements: { [manifest.name]: 'deny' },
-      dataSensitivityClassifications: {},
-      autonomyLimits: {},
-      version: 1,
-      createdAt: TS,
-      updatedAt: TS,
-    };
+    const policyEngine = createUnifiedPolicyEngine({
+      policyConfigProvider: () => ({
+        policySet: {
+          id: '01942e8f-8e3a-7000-8000-000000000014' as UUIDv7,
+          documentType: 'policy_set',
+          memoryAcceptanceThresholds: {},
+          toolApprovalRequirements: { [manifest.name]: true },
+          dataSensitivityClassifications: {},
+          autonomyLimits: {},
+          version: 1,
+          createdAt: TS,
+          updatedAt: TS,
+        },
+        agentSettings: null,
+        skillOverrides: {},
+      }),
+      eventBus,
+      idGen,
+      tsGen,
+    });
 
-    const depsWithPolicy = { ...deps, policySet };
+    const depsWithPolicy = { ...deps, policyEngine };
     const request = makeToolExecutionRequest({ toolId: manifest.id });
     const result = await executeTool(depsWithPolicy, request);
 
-    // Tool should still execute since policy engine default allows
-    // The tool approval requirement is informational for future custom rules
-    expect(result.status).toBe('completed');
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('Approval required');
+  });
+
+  it('denies blocked document modification via unified policy engine', async () => {
+    const manifest = makeToolManifest({ name: 'self_modify_document' });
+    const handler = makeStubToolHandler(manifest, { ok: true });
+    registry.register(handler);
+
+    const policyEngine = createUnifiedPolicyEngine({
+      policyConfigProvider: () => ({
+        policySet: null,
+        agentSettings: null,
+        skillOverrides: {},
+      }),
+      eventBus,
+      idGen,
+      tsGen,
+    });
+
+    const depsWithPolicy = { ...deps, policyEngine };
+    const request = makeToolExecutionRequest({
+      toolId: manifest.id,
+      args: { documentType: 'boot_definition', patch: {} },
+    });
+    const result = await executeTool(depsWithPolicy, request);
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('Policy denied');
   });
 
   it('tool.started payload includes toolId, toolName, and args', async () => {

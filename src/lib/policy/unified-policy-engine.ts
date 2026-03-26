@@ -13,6 +13,7 @@ import { MCP_CLIENT_RULES } from './rules/mcp-client-rules';
 import { MCP_SERVER_RULES } from './rules/mcp-server-rules';
 import { WAKE_LOCK_RULES } from './rules/wake-lock-rules';
 import { SCHEDULER_RULES } from './rules/scheduler-rules';
+import { TOOL_EXECUTION_RULES } from './rules/tool-execution-rules';
 
 export interface UnifiedPolicyEngineDeps {
   policyConfigProvider: () => UnifiedPolicyConfig;
@@ -23,6 +24,7 @@ export interface UnifiedPolicyEngineDeps {
 }
 
 const BUILT_IN_RULES: UnifiedPolicyRule[] = [
+  ...TOOL_EXECUTION_RULES,
   ...FILESYSTEM_RULES,
   ...MCP_CLIENT_RULES,
   ...MCP_SERVER_RULES,

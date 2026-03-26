@@ -3,19 +3,18 @@ import type {
   ToolExecutionResult,
   UUIDv7,
   IsoDateString,
-  PolicySet,
   RuntimeEventType,
   RuntimeEventOf,
 } from '@/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolRegistry } from './tool-registry';
 import { validateAgainstSchema } from './validate-schema';
-import { evaluatePolicy } from '@/lib/runtime/policy-engine';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 
 export interface ToolExecutorDeps {
   registry: ToolRegistry;
   eventBus: RuntimeEventBus;
-  policySet: PolicySet | null;
+  policyEngine?: UnifiedPolicyEngine;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -91,32 +90,49 @@ export async function executeTool(
     };
   }
 
-  // 3. Policy check
-  const policyResult = evaluatePolicy(deps.policySet, {
-    name: manifest.name,
-    args: request.args,
-  });
+  // 3. Policy check via unified policy engine
+  if (deps.policyEngine) {
+    const policyDecision = deps.policyEngine.evaluate('tool.execute', {
+      toolName: manifest.name,
+      toolArgs: request.args,
+      userInitiated: false,
+    });
 
-  if (!policyResult.allowed) {
-    const duration = performance.now() - start;
-    const errorMsg = `Policy denied: ${policyResult.reason}`;
+    if (policyDecision.outcome === 'deny') {
+      const duration = performance.now() - start;
+      const errorMsg = `Policy denied: ${policyDecision.message}`;
 
-    deps.eventBus.emit(
-      makeEvent(deps, request.runId, 'tool.failed', {
+      deps.eventBus.emit(
+        makeEvent(deps, request.runId, 'tool.failed', {
+          toolId: request.toolId,
+          error: errorMsg,
+          duration,
+        }),
+      );
+
+      return {
+        executionId: request.executionId,
         toolId: request.toolId,
+        status: 'failed',
+        result: null,
         error: errorMsg,
         duration,
-      }),
-    );
+      };
+    }
 
-    return {
-      executionId: request.executionId,
-      toolId: request.toolId,
-      status: 'failed',
-      result: null,
-      error: errorMsg,
-      duration,
-    };
+    if (policyDecision.outcome === 'require_user_approval') {
+      const duration = performance.now() - start;
+      const errorMsg = `Approval required: ${policyDecision.message}`;
+
+      return {
+        executionId: request.executionId,
+        toolId: request.toolId,
+        status: 'failed',
+        result: null,
+        error: errorMsg,
+        duration,
+      };
+    }
   }
 
   // 4. Emit tool.started
@@ -133,7 +149,6 @@ export async function executeTool(
     const result = await handler.execute(request.args, {
       runId: request.runId,
       executionId: request.executionId,
-      policySet: deps.policySet,
     });
 
     // 6. Validate output

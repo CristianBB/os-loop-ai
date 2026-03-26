@@ -4,6 +4,7 @@ import type {
   ScheduledTaskRepository,
   ScheduledRunRepository,
 } from '@/lib/db/repositories/interfaces';
+import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -16,6 +17,7 @@ export interface SchedulerStoreDeps {
   taskRepo: ScheduledTaskRepository;
   runRepo: ScheduledRunRepository;
   executeScheduledRun: (task: ScheduledTask, run: ScheduledRun) => Promise<void>;
+  eventBus?: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -46,6 +48,7 @@ export function createSchedulerStore(deps: SchedulerStoreDeps) {
     taskRepo,
     runRepo,
     executeScheduledRun,
+    eventBus: deps.eventBus,
     idGen,
     tsGen,
   };
@@ -82,6 +85,13 @@ export function createSchedulerStore(deps: SchedulerStoreDeps) {
       await taskRepo.put(task);
       const tasks = await taskRepo.getAll();
       set({ tasks, error: null });
+      if (deps.eventBus) {
+        deps.eventBus.emit({
+          eventId: idGen(), runId: idGen(), timestamp: tsGen(),
+          type: 'scheduler.task_created',
+          payload: { taskId: task.id, taskName: task.name, scheduleType: task.schedule.type, enabled: task.enabled },
+        });
+      }
       return task.id;
     },
 
@@ -106,13 +116,29 @@ export function createSchedulerStore(deps: SchedulerStoreDeps) {
       await taskRepo.put(updated);
       const tasks = await taskRepo.getAll();
       set({ tasks, error: null });
+      if (deps.eventBus) {
+        const changes = Object.keys(patch);
+        deps.eventBus.emit({
+          eventId: idGen(), runId: idGen(), timestamp: tsGen(),
+          type: 'scheduler.task_updated',
+          payload: { taskId: id, taskName: updated.name, changes },
+        });
+      }
     },
 
     async deleteTask(id: UUIDv7) {
+      const existing = await taskRepo.get(id);
       await taskRepo.delete(id);
       const tasks = await taskRepo.getAll();
       const selectedTaskId = get().selectedTaskId === id ? null : get().selectedTaskId;
       set({ tasks, selectedTaskId, error: null });
+      if (deps.eventBus && existing) {
+        deps.eventBus.emit({
+          eventId: idGen(), runId: idGen(), timestamp: tsGen(),
+          type: 'scheduler.task_deleted',
+          payload: { taskId: id, taskName: existing.name },
+        });
+      }
     },
 
     async toggleEnabled(id: UUIDv7) {

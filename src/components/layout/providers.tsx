@@ -214,6 +214,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     // Filesystem handle repo
     const filesystemHandleRepo = new DexieFilesystemHandleRepository(db.filesystemHandles);
 
+    // Scheduler repos (declared early for runtimeRunner dependency)
+    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
+    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
+
     // Local MCP server infrastructure
     const exposureConfigRepo = new DexieMcpServerExposureConfigRepository(db.mcpServerExposureConfigs);
     const localMcpTransport = createBroadcastChannelTransport('osloop-mcp-server');
@@ -340,9 +344,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
-    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
-    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
-
     const schedulerRunner = createSchedulerRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -376,6 +377,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       taskRepo: scheduledTaskRepo,
       runRepo: scheduledRunRepo,
       executeScheduledRun: schedulerRunner,
+      eventBus: bus,
       idGen: generateId,
       tsGen: generateTimestamp,
     });

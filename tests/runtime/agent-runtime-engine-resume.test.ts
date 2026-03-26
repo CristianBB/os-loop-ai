@@ -46,6 +46,7 @@ import {
   createStubToolRegistry,
   makeSequentialIdGen,
   makeTimestampGen,
+  makeUnifiedPolicyEngine,
 } from './runtime-test-helpers';
 
 const SESSION_ID = '01942e8f-8e3a-7000-8000-000000000100' as UUIDv7;
@@ -79,6 +80,9 @@ function makeDeps(
   const bus = createRuntimeEventBus({ idGen, tsGen, eventLogRepo: { get: async () => undefined, getAll: async () => [], put: async (e: { id: string }) => e.id, bulkPut: async (es: Array<{ id: string }>) => es.map((e) => e.id), delete: async () => {}, count: async () => 0, clear: async () => {}, getByRunId: async () => [], getByType: async () => [], getByTimeRange: async () => [] } });
   bus.subscribeAll((e) => events.push(e));
 
+  const agentState = overrides.agentState ?? makeAgentStateBundle();
+  const policyEngine = overrides.policyEngine ?? makeUnifiedPolicyEngine(agentState, bus);
+
   const deps: AgentRuntimeEngineDeps = {
     runRepo,
     runStepRepo,
@@ -89,8 +93,9 @@ function makeDeps(
     embeddingProvider,
     eventBus: bus,
     toolRegistry,
-    agentState: makeAgentStateBundle(),
+    agentState,
     agentId: AGENT_ID,
+    policyEngine,
     compactionConfig: { maxMessages: 40, preserveRecentCount: 10 },
     summarizer: async () => ({
       turnRangeStart: 0, turnRangeEnd: 0, summary: '',

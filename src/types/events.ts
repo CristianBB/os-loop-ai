@@ -58,6 +58,11 @@ export type RuntimeEventType =
   | 'wake_lock.reacquired'
   | 'scheduler.task_triggered'
   | 'scheduler.task_catchup_executed'
+  | 'scheduler.task_created'
+  | 'scheduler.task_updated'
+  | 'scheduler.task_deleted'
+  | 'filesystem.handle_opened'
+  | 'filesystem.handle_revoked'
   | 'mcp.server.connected'
   | 'mcp.server.disconnected'
   | 'mcp.server.error'
@@ -408,6 +413,38 @@ export interface SchedulerTaskCatchupExecutedPayload {
   policy: 'catch_up' | 'replay' | 'skip';
 }
 
+export interface SchedulerTaskCreatedPayload {
+  taskId: string;
+  taskName: string;
+  scheduleType: string;
+  enabled: boolean;
+}
+
+export interface SchedulerTaskUpdatedPayload {
+  taskId: string;
+  taskName: string;
+  changes: string[];
+}
+
+export interface SchedulerTaskDeletedPayload {
+  taskId: string;
+  taskName: string;
+}
+
+// --- Filesystem handle lifecycle payloads ---
+
+export interface FilesystemHandleOpenedPayload {
+  handleId: string;
+  name: string;
+  kind: 'file' | 'directory';
+  skillId: string;
+}
+
+export interface FilesystemHandleRevokedPayload {
+  handleId: string;
+  reason: string;
+}
+
 // --- MCP event payloads ---
 
 export interface McpServerConnectedPayload {
@@ -563,6 +600,11 @@ export interface RuntimeEventPayloadMap {
   'wake_lock.reacquired': WakeLockReacquiredPayload;
   'scheduler.task_triggered': SchedulerTaskTriggeredPayload;
   'scheduler.task_catchup_executed': SchedulerTaskCatchupExecutedPayload;
+  'scheduler.task_created': SchedulerTaskCreatedPayload;
+  'scheduler.task_updated': SchedulerTaskUpdatedPayload;
+  'scheduler.task_deleted': SchedulerTaskDeletedPayload;
+  'filesystem.handle_opened': FilesystemHandleOpenedPayload;
+  'filesystem.handle_revoked': FilesystemHandleRevokedPayload;
   'mcp.server.connected': McpServerConnectedPayload;
   'mcp.server.disconnected': McpServerDisconnectedPayload;
   'mcp.server.error': McpServerErrorPayload;
@@ -662,6 +704,11 @@ export type McpLocalServerResourceReadEvent = RuntimeEventOf<'mcp-server.resourc
 export type McpLocalServerResourceDeniedEvent = RuntimeEventOf<'mcp-server.resource.denied'>;
 export type SchedulerTaskTriggeredEvent = RuntimeEventOf<'scheduler.task_triggered'>;
 export type SchedulerTaskCatchupExecutedEvent = RuntimeEventOf<'scheduler.task_catchup_executed'>;
+export type SchedulerTaskCreatedEvent = RuntimeEventOf<'scheduler.task_created'>;
+export type SchedulerTaskUpdatedEvent = RuntimeEventOf<'scheduler.task_updated'>;
+export type SchedulerTaskDeletedEvent = RuntimeEventOf<'scheduler.task_deleted'>;
+export type FilesystemHandleOpenedEvent = RuntimeEventOf<'filesystem.handle_opened'>;
+export type FilesystemHandleRevokedEvent = RuntimeEventOf<'filesystem.handle_revoked'>;
 export type McpServerAdditionRequestedEvent = RuntimeEventOf<'mcp.server_addition_requested'>;
 export type PolicyEvaluatedEvent = RuntimeEventOf<'policy.evaluated'>;
 export type EnvironmentStateRefreshedEvent = RuntimeEventOf<'environment.state.refreshed'>;

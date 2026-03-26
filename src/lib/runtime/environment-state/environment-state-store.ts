@@ -236,6 +236,65 @@ export async function createEnvironmentStateStore(
     }),
   );
 
+  unsubscribers.push(
+    deps.eventBus.subscribe('filesystem.handle_opened', (event) => {
+      if (disposed) return;
+      const { handleId, name, kind, skillId } = event.payload;
+      filesystemHandles.set(handleId, {
+        handleId: handleId as UUIDv7,
+        name,
+        kind: kind as import('@/types/filesystem').FileSystemHandleKind,
+        grantedToSkillIds: [skillId as UUIDv7],
+        grantedAt: event.timestamp,
+      });
+      lastUpdatedAt = deps.tsGen();
+    }),
+  );
+
+  unsubscribers.push(
+    deps.eventBus.subscribe('filesystem.handle_revoked', (event) => {
+      if (disposed) return;
+      filesystemHandles.delete(event.payload.handleId);
+      lastUpdatedAt = deps.tsGen();
+    }),
+  );
+
+  unsubscribers.push(
+    deps.eventBus.subscribe('scheduler.task_created', (event) => {
+      if (disposed) return;
+      const { taskId, taskName, enabled } = event.payload;
+      schedulerTasks.set(taskId, {
+        taskId: taskId as UUIDv7,
+        taskName,
+        enabled,
+        nextRunAt: null,
+      });
+      lastUpdatedAt = deps.tsGen();
+    }),
+  );
+
+  unsubscribers.push(
+    deps.eventBus.subscribe('scheduler.task_updated', (event) => {
+      if (disposed) return;
+      const existing = schedulerTasks.get(event.payload.taskId);
+      if (existing) {
+        schedulerTasks.set(event.payload.taskId, {
+          ...existing,
+          taskName: event.payload.taskName,
+        });
+      }
+      lastUpdatedAt = deps.tsGen();
+    }),
+  );
+
+  unsubscribers.push(
+    deps.eventBus.subscribe('scheduler.task_deleted', (event) => {
+      if (disposed) return;
+      schedulerTasks.delete(event.payload.taskId);
+      lastUpdatedAt = deps.tsGen();
+    }),
+  );
+
   return {
     getState(): EnvironmentState {
       return {

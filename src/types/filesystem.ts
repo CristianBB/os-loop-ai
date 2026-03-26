@@ -35,6 +35,7 @@ export interface FileSystemCapabilityProvider {
   readFile(handleId: UUIDv7, skillId: UUIDv7): Promise<{ content: string; name: string }>;
   writeFile(handleId: UUIDv7, skillId: UUIDv7, data: string): Promise<{ bytesWritten: number; name: string }>;
   listHandles(skillId: UUIDv7): Promise<Array<{ id: UUIDv7; kind: FileSystemHandleKind; name: string }>>;
+  relinkHandle(handleId: UUIDv7, skillId: UUIDv7): Promise<{ relinked: boolean; name: string }>;
 }
 
 // --- Permission manager interface ---

@@ -47,10 +47,22 @@ export function createWakeLockManager(deps: WakeLockManagerDeps): WakeLockManage
     }
   };
 
-  document.addEventListener('visibilitychange', onVisibilityChange);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   async function reacquire(runId: UUIDv7): Promise<void> {
     if (!navigator.wakeLock) return;
+    if (deps.policyEngine) {
+      const preference = deps.getWakeLockPreference?.() ?? 'ask_every_time';
+      const decision = deps.policyEngine.evaluate('wake_lock.acquire', {
+        agentRunId: runId,
+        userInitiated: false,
+        wakeLockPreference: preference,
+        hasActiveRunContext: true,
+      });
+      if (decision.outcome === 'deny') return;
+    }
     try {
       sentinel = await navigator.wakeLock.request('screen');
       sentinel.addEventListener('release', onSentinelRelease);
@@ -162,7 +174,9 @@ export function createWakeLockManager(deps: WakeLockManagerDeps): WakeLockManage
 
   function dispose(): void {
     disposed = true;
-    document.removeEventListener('visibilitychange', onVisibilityChange);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     if (sentinel) {
       sentinel.removeEventListener('release', onSentinelRelease);
       void sentinel.release();

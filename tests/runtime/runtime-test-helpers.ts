@@ -37,6 +37,9 @@ import type {
   ToolManifest,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
+import { createUnifiedPolicyEngine } from '@/lib/policy/unified-policy-engine';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
+import type { RuntimeEventBus as PolicyEventBus } from '@/lib/events/runtime-event-bus';
 import type {
   AgentRunRepository,
   AgentRunStepRepository,
@@ -718,6 +721,22 @@ export function makeApprovalDecisionRecord(overrides: Partial<ApprovalDecisionRe
     resolvedAt: DEFAULT_TS,
     ...overrides,
   };
+}
+
+export function makeUnifiedPolicyEngine(
+  agentState: AgentStateBundle,
+  eventBus: PolicyEventBus,
+): UnifiedPolicyEngine {
+  return createUnifiedPolicyEngine({
+    policyConfigProvider: () => ({
+      policySet: agentState.policySet ?? null,
+      agentSettings: agentState.settings ?? null,
+      skillOverrides: agentState.policySet?.skillPolicyOverrides ?? {},
+    }),
+    eventBus,
+    idGen: makeSequentialIdGen(),
+    tsGen: makeTimestampGen(),
+  });
 }
 
 export function makeAgentChangeLog(overrides: Partial<AgentChangeLog> = {}): AgentChangeLog {

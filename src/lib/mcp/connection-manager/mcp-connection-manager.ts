@@ -13,6 +13,7 @@ import type { McpCapabilityCacheRepository } from '@/lib/db/repositories/interfa
 import type { McpRegistry } from '../registry/mcp-registry';
 import type { McpTransport } from './mcp-transport-factory';
 import type { UnifiedPolicyEngine } from '@/lib/policy/types';
+import { PolicyApprovalRequiredError } from '@/lib/policy/errors';
 
 export interface McpClient {
   connect(transport: McpTransport): Promise<void>;
@@ -292,6 +293,9 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       });
       if (decision.outcome === 'deny') {
         throw new Error(`Policy denied: ${decision.message}`);
+      }
+      if (decision.outcome === 'require_user_approval') {
+        throw new PolicyApprovalRequiredError(decision.reasonCode, decision.message);
       }
     }
 

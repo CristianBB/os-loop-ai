@@ -8,27 +8,10 @@ import type {
 import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UnifiedPolicyEngine } from '@/lib/policy/types';
-import { FilesystemHandleMissingError, FilesystemAccessDeniedError } from './errors';
+import { PolicyDeniedError, PolicyApprovalRequiredError } from '@/lib/policy/errors';
+import { FilesystemHandleMissingError } from './errors';
 
-export class PolicyDeniedError extends Error {
-  constructor(
-    public readonly reasonCode: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'PolicyDeniedError';
-  }
-}
-
-export class PolicyApprovalRequiredError extends Error {
-  constructor(
-    public readonly reasonCode: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'PolicyApprovalRequiredError';
-  }
-}
+export { PolicyDeniedError, PolicyApprovalRequiredError };
 
 export interface FileSystemCapabilityProviderDeps {
   handleRepo: FilesystemHandleRepository;
@@ -39,13 +22,7 @@ export interface FileSystemCapabilityProviderDeps {
   runId: UUIDv7;
   showOpenFilePicker: () => Promise<FileSystemFileHandle[]>;
   showDirectoryPicker: () => Promise<FileSystemDirectoryHandle>;
-  policyEngine?: UnifiedPolicyEngine;
-}
-
-function assertSkillAccess(grantedToSkillIds: UUIDv7[], skillId: UUIDv7, handleId: UUIDv7): void {
-  if (!grantedToSkillIds.includes(skillId)) {
-    throw new FilesystemAccessDeniedError(handleId, skillId);
-  }
+  policyEngine: UnifiedPolicyEngine;
 }
 
 export function createFileSystemCapabilityProvider(
@@ -79,10 +56,25 @@ export function createFileSystemCapabilityProvider(
       grantedToSkillIds: [skillId],
       createdAt: deps.tsGen(),
     });
+    deps.eventBus.emit({
+      eventId: deps.idGen(),
+      runId: deps.runId,
+      timestamp: deps.tsGen(),
+      type: 'filesystem.handle_opened',
+      payload: { handleId: id, name: fileHandle.name, kind: 'file', skillId },
+    });
     return { handleId: id, name: fileHandle.name };
   }
 
   async function openDirectory(skillId: UUIDv7): Promise<{ handleId: UUIDv7; name: string }> {
+    if (deps.policyEngine) {
+      const decision = deps.policyEngine.evaluate('filesystem.open', {
+        skillId,
+        agentRunId: deps.runId,
+        userInitiated: true,
+      });
+      enforcePolicyDecision(decision);
+    }
     const dirHandle = await deps.showDirectoryPicker();
     const id = deps.idGen();
     await deps.handleRepo.put({
@@ -92,6 +84,13 @@ export function createFileSystemCapabilityProvider(
       handle: dirHandle,
       grantedToSkillIds: [skillId],
       createdAt: deps.tsGen(),
+    });
+    deps.eventBus.emit({
+      eventId: deps.idGen(),
+      runId: deps.runId,
+      timestamp: deps.tsGen(),
+      type: 'filesystem.handle_opened',
+      payload: { handleId: id, name: dirHandle.name, kind: 'directory', skillId },
     });
     return { handleId: id, name: dirHandle.name };
   }
@@ -112,18 +111,14 @@ export function createFileSystemCapabilityProvider(
       throw new FilesystemHandleMissingError(handleId, 'read');
     }
 
-    if (deps.policyEngine) {
-      const decision = deps.policyEngine.evaluate('filesystem.read', {
-        skillId,
-        agentRunId: deps.runId,
-        userInitiated: false,
-        targetHandleId: handleId,
-        targetHandleSkillIds: record.grantedToSkillIds,
-      });
-      enforcePolicyDecision(decision);
-    } else {
-      assertSkillAccess(record.grantedToSkillIds, skillId, handleId);
-    }
+    const readDecision = deps.policyEngine.evaluate('filesystem.read', {
+      skillId,
+      agentRunId: deps.runId,
+      userInitiated: false,
+      targetHandleId: handleId,
+      targetHandleSkillIds: record.grantedToSkillIds,
+    });
+    enforcePolicyDecision(readDecision);
     await deps.permissionManager.ensurePermission(record.handle as FileSystemFileHandle, 'read');
 
     const file = await (record.handle as FileSystemFileHandle).getFile();
@@ -148,18 +143,14 @@ export function createFileSystemCapabilityProvider(
       throw new FilesystemHandleMissingError(handleId, 'write');
     }
 
-    if (deps.policyEngine) {
-      const decision = deps.policyEngine.evaluate('filesystem.write', {
-        skillId,
-        agentRunId: deps.runId,
-        userInitiated: false,
-        targetHandleId: handleId,
-        targetHandleSkillIds: record.grantedToSkillIds,
-      });
-      enforcePolicyDecision(decision);
-    } else {
-      assertSkillAccess(record.grantedToSkillIds, skillId, handleId);
-    }
+    const writeDecision = deps.policyEngine.evaluate('filesystem.write', {
+      skillId,
+      agentRunId: deps.runId,
+      userInitiated: false,
+      targetHandleId: handleId,
+      targetHandleSkillIds: record.grantedToSkillIds,
+    });
+    enforcePolicyDecision(writeDecision);
     await deps.permissionManager.ensurePermission(record.handle as FileSystemFileHandle, 'readwrite');
 
     const writable = await (record.handle as FileSystemFileHandle).createWritable();
@@ -178,5 +169,41 @@ export function createFileSystemCapabilityProvider(
     return records.map((r) => ({ id: r.id, kind: r.kind, name: r.name }));
   }
 
-  return { openFile, openDirectory, readFile, writeFile, listHandles };
+  async function relinkHandle(
+    handleId: UUIDv7,
+    skillId: UUIDv7,
+  ): Promise<{ relinked: boolean; name: string }> {
+    const record = await deps.handleRepo.get(handleId);
+    if (!record) {
+      throw new FilesystemHandleMissingError(handleId, 'relink');
+    }
+
+    const relinkDecision = deps.policyEngine.evaluate('filesystem.relink', {
+      skillId,
+      agentRunId: deps.runId,
+      userInitiated: false,
+      targetHandleId: handleId,
+      targetHandleSkillIds: record.grantedToSkillIds,
+    });
+    enforcePolicyDecision(relinkDecision);
+
+    // Re-request permission for the handle
+    const mode = record.kind === 'file' ? 'readwrite' : 'read';
+    const permStatus = await deps.permissionManager.requestPermission(record.handle, mode);
+
+    if (permStatus !== 'granted') {
+      deps.eventBus.emit({
+        eventId: deps.idGen(),
+        runId: deps.runId,
+        timestamp: deps.tsGen(),
+        type: 'filesystem.permission_required',
+        payload: { handleId, handleName: record.name, skillId, mode },
+      });
+      return { relinked: false, name: record.name };
+    }
+
+    return { relinked: true, name: record.name };
+  }
+
+  return { openFile, openDirectory, readFile, writeFile, listHandles, relinkHandle };
 }

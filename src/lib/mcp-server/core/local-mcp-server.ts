@@ -83,8 +83,11 @@ export function createLocalMcpServer(deps: LocalMcpServerDeps): LocalMcpServer {
     }
 
     if (deps.policyEngine) {
+      const sensitivePatterns = /vault|credential|secret|password|token/i;
+      const sensitivityLevel = sensitivePatterns.test(toolName) ? 'sensitive' : 'normal';
       const policyDecision = deps.policyEngine.evaluate('mcp_server.handle_request', {
         targetToolName: toolName,
+        sensitivityLevel,
         userInitiated: false,
       });
       if (policyDecision.outcome === 'deny') {
@@ -159,6 +162,18 @@ export function createLocalMcpServer(deps: LocalMcpServerDeps): LocalMcpServer {
       emitEvent('mcp-server.resource.denied', { uri, reason: decision.reason });
       sendError(request.id, -32600, decision.reason);
       return;
+    }
+
+    if (deps.policyEngine) {
+      const policyDecision = deps.policyEngine.evaluate('mcp_server.handle_request', {
+        targetResourceUri: uri,
+        userInitiated: false,
+      });
+      if (policyDecision.outcome === 'deny') {
+        emitEvent('mcp-server.resource.denied', { uri, reason: policyDecision.message });
+        sendError(request.id, -32600, policyDecision.message);
+        return;
+      }
     }
 
     try {

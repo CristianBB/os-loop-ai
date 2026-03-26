@@ -15,9 +15,6 @@ export type { McpToolHandlerFactoryDeps } from './bridge/mcp-tool-handler-factor
 export { registerMcpTools } from './bridge/mcp-tool-registrar';
 export type { McpToolRegistrarDeps } from './bridge/mcp-tool-registrar';
 
-// Policy
-export { mcpServerAllowlistRule, mcpToolApprovalRule } from './policy/mcp-policy-rules';
-
 // Resolver
 export { resolveSkillMcpRequirements } from './resolver/mcp-capability-resolver';
 export type { McpRequirementResolution } from './resolver/mcp-capability-resolver';
