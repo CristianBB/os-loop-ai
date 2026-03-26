@@ -16,6 +16,7 @@ export interface RuntimeCapabilitySnapshot {
   scheduler: CapabilityEntry;
   marketplace: CapabilityEntry;
   sync: CapabilityEntry;
+  wakeLock: CapabilityEntry;
   tools: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; capabilities: string[] }>;
   onboardingStage: string;
@@ -40,6 +41,7 @@ export interface RuntimeCapabilitySnapshotInput {
   onboardingStage: string;
   locale: string;
   pendingApprovalCount: number;
+  wakeLockAvailable?: boolean;
 }
 
 export function buildRuntimeCapabilitySnapshot(
@@ -133,6 +135,18 @@ export function buildRuntimeCapabilitySnapshot(
         detail: 'Cross-device sync available but disabled. Enable in Settings.',
       };
 
+  const wakeLockEntry: CapabilityEntry = input.wakeLockAvailable
+    ? {
+        name: 'Wake Lock',
+        state: 'active',
+        detail: 'Screen wake lock available. Use device_request_wake_lock tool to prevent device sleep during long tasks.',
+      }
+    : {
+        name: 'Wake Lock',
+        state: 'unavailable',
+        detail: 'Screen wake lock not available on this device.',
+      };
+
   return {
     llmProvider: llmProviderEntry,
     voice: voiceEntry,
@@ -141,6 +155,7 @@ export function buildRuntimeCapabilitySnapshot(
     scheduler: schedulerEntry,
     marketplace: marketplaceEntry,
     sync: syncEntry,
+    wakeLock: wakeLockEntry,
     tools: input.toolSummaries.map((t) => ({ name: t.name, description: t.description })),
     skills: input.skillSummaries.map((s) => ({
       name: s.name,
@@ -174,6 +189,7 @@ export function formatCapabilitySnapshotForPrompt(
     snapshot.scheduler,
     snapshot.marketplace,
     snapshot.sync,
+    snapshot.wakeLock,
   ];
 
   for (const entry of entries) {

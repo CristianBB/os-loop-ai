@@ -157,6 +157,7 @@ export async function recoverOrphanedState(
   checkpointRepo?: RunCheckpointRepository,
   approvalRequestRepo?: ApprovalRequestRepository,
   resumeRunFn?: (approvalRequestId: UUIDv7) => Promise<{ success: boolean; error?: string }>,
+  resumeFromCheckpointFn?: (runId: UUIDv7, checkpointId: UUIDv7) => Promise<{ success: boolean; error?: string }>,
 ): Promise<RecoverySummary> {
   const summary: RecoverySummary = {
     interruptedMessages: 0,
@@ -279,6 +280,23 @@ export async function recoverOrphanedState(
     summary.interruptedRuns.push(
       await buildInterruptedDetail(run.id, run.sessionId, 'waiting_tool', run.toolCallsExecuted),
     );
+  }
+
+  // Attempt checkpoint-based auto-resume for resumable interrupted runs
+  if (resumeFromCheckpointFn) {
+    const remaining: InterruptedRunDetail[] = [];
+    for (const detail of summary.interruptedRuns) {
+      if (detail.classification.kind === 'resumable') {
+        try {
+          const result = await resumeFromCheckpointFn(detail.runId, detail.classification.checkpointId);
+          if (result.success) continue; // Auto-resumed; skip surfacing
+        } catch {
+          // Fall through to surface to user
+        }
+      }
+      remaining.push(detail);
+    }
+    summary.interruptedRuns = remaining;
   }
 
   // Handle runs stuck in 'waiting_approval' — do NOT mark as interrupted

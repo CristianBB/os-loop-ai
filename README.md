@@ -1478,8 +1478,10 @@ These tools are registered per-run and provide the model with its full capabilit
 | `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
 | `request_approval` | Explicitly request user approval for an action | Never |
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
+| `device_request_wake_lock` | Request screen wake lock to prevent device sleep during long tasks | Never |
+| `device_release_wake_lock` | Release a previously acquired screen wake lock | Never |
 
-Total: **18 tools** (3 built-in + 15 runtime)
+Total: **20 tools** (3 built-in + 17 runtime)
 
 ### Tool Manifest
 
@@ -2069,6 +2071,49 @@ Installed/package detail surfaces show:
 - **Update indicator**: version diff badge with "Update" button when `update_available`
 
 ---
+
+## Wake Lock & Resumable Execution
+
+### Wake Lock Management
+
+The wake lock capability prevents the device from sleeping during long-running agent operations using the Screen Wake Lock API.
+
+- **Location:** `src/lib/capabilities/wake-lock/`
+- **Agent-controlled:** The agent decides when to acquire/release via `device_request_wake_lock` and `device_release_wake_lock` tools
+- **Auto-reacquire:** When a tab loses visibility then returns, the lock is automatically reacquired
+- **Auto-release:** Terminal run events (`run.completed`, `run.failed`, `run.cancelled`, `run.interrupted`) trigger automatic release
+- **Not guaranteed:** All runs are resumable regardless of wake lock status
+
+### Run Resume from Checkpoint
+
+Interrupted runs can be automatically resumed from their last checkpoint on app boot.
+
+- **Detection:** `recoverOrphanedState()` in `recovery-service.ts` marks running/waiting_tool runs as interrupted and classifies them
+- **Auto-resume:** Runs classified as `resumable` are automatically resumed via `resumeRunFromCheckpoint()` using the `'recovery'` trigger
+- **Checkpoint validation:** Only `pre_llm_call` and `post_tool_result` phases with valid system prompts and accumulated messages are safe for resume
+
+### Events
+
+| Event | Payload |
+|-------|---------|
+| `wake_lock.acquired` | `{ runId }` |
+| `wake_lock.released` | `{ runId, reason }` — reason: `explicit`, `system`, `visibility`, `run_completed` |
+| `wake_lock.rejected` | `{ runId, error }` |
+| `wake_lock.reacquired` | `{ runId }` |
+
+### RunMetadata
+
+`AgentRun` now includes an optional `metadata?: RunMetadata` field:
+
+```typescript
+interface RunMetadata {
+  estimatedDuration?: number;       // ms
+  requiresLongRunning?: boolean;
+  wakeLockAcquired?: boolean;
+}
+```
+
+The `shouldSuggestWakeLock()` helper returns true when `estimatedDuration > 60s` or `requiresLongRunning === true`.
 
 ## Filesystem Capability
 

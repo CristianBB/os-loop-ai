@@ -79,8 +79,9 @@ import { ObservabilityStoreContext } from '@/stores/observability-store-context'
 import { createOnboardingStore } from '@/stores/onboarding-store';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
-import { resumeRun } from '@/lib/runtime/run-resume-service';
+import { resumeRun, resumeRunFromCheckpoint } from '@/lib/runtime/run-resume-service';
 import { createCheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
+import { createWakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-manager';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -143,6 +144,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const secretBindingRepo = new DexieSecretBindingRepository(db.secretBindings);
     const transactionRunner = new DexieTransactionRunner(db);
 
+    const wakeLockManager = createWakeLockManager({
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -171,6 +178,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       versionRepo,
       instanceRepo,
       secretBindingRepo,
+      wakeLockManager,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -338,6 +346,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       runCheckpointRepo,
       approvalRequestRepo,
       approvalDecisionRepo,
+      wakeLockManager,
     };
   }, []);
 
@@ -346,8 +355,27 @@ export function Providers({ children }: { children: React.ReactNode }) {
     schedulerStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore, eventBus,
     runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
-    approvalRequestRepo, approvalDecisionRepo,
+    approvalRequestRepo, approvalDecisionRepo, wakeLockManager,
   } = stores;
+
+  // Auto-release wake lock when a run reaches a terminal state
+  useEffect(() => {
+    const releaseForRun = (event: { runId: UUIDv7 }) => {
+      if (wakeLockManager.activeRunId() === event.runId) {
+        void wakeLockManager.release(event.runId, 'run_completed');
+      }
+    };
+    const unsubs = [
+      eventBus.subscribe('run.completed', releaseForRun),
+      eventBus.subscribe('run.failed', releaseForRun),
+      eventBus.subscribe('run.cancelled', releaseForRun),
+      eventBus.subscribe('run.interrupted', releaseForRun),
+    ];
+    return () => {
+      unsubs.forEach((u) => u());
+      wakeLockManager.dispose();
+    };
+  }, [eventBus, wakeLockManager]);
 
   // Auto-refresh skill store when the runtime generates, updates, or installs skills
   useEffect(() => {
@@ -368,11 +396,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runLoaders = () => {
       if (loaded) return;
       loaded = true;
-      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo, (approvalRequestId) => resumeRun({
+      const resumeDeps = {
         runRepo, approvalRequestRepo, approvalDecisionRepo,
         checkpointRepo: runCheckpointRepo, runRuntimeManager,
         eventBus, idGen: generateId, tsGen: generateTimestamp,
-      }, approvalRequestId)).then(async (recoverySummary) => {
+      };
+      recoverOrphanedState(
+        messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo,
+        (approvalRequestId) => resumeRun(resumeDeps, approvalRequestId),
+        (runId, checkpointId) => resumeRunFromCheckpoint(resumeDeps, runId, checkpointId),
+      ).then(async (recoverySummary) => {
         // Map enriched details to InterruptedRunInfo for the store
         if (recoverySummary.interruptedRuns.length > 0) {
           const mappedRuns = recoverySummary.interruptedRuns.map((detail) => ({

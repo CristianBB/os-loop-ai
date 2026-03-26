@@ -17,6 +17,12 @@ export type RunStatus =
   | 'interrupted'
   | 'cancelled';
 
+export interface RunMetadata {
+  estimatedDuration?: number;
+  requiresLongRunning?: boolean;
+  wakeLockAcquired?: boolean;
+}
+
 export interface AgentRun {
   readonly id: UUIDv7;
   readonly sessionId: UUIDv7;
@@ -28,6 +34,7 @@ export interface AgentRun {
   error: string | null;
   predecessorRunId: UUIDv7 | null;
   retriedFromRunId: UUIDv7 | null;
+  metadata?: RunMetadata;
 }
 
 export interface AgentRunStep {

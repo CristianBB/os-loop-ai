@@ -51,7 +51,11 @@ export type RuntimeEventType =
   | 'document.rolledback'
   | 'voice.state.changed'
   | 'filesystem.permission_required'
-  | 'filesystem.handle_missing';
+  | 'filesystem.handle_missing'
+  | 'wake_lock.acquired'
+  | 'wake_lock.released'
+  | 'wake_lock.rejected'
+  | 'wake_lock.reacquired';
 
 // --- Payload interfaces for each event type ---
 
@@ -312,7 +316,8 @@ export interface RunPausedPayload {
 
 export interface RunResumedPayload {
   runId: string;
-  approvalRequestId: string;
+  approvalRequestId?: string;
+  checkpointId?: string;
 }
 
 export interface ApprovalCreatedPayload {
@@ -346,6 +351,26 @@ export interface FilesystemHandleMissingPayload {
   handleId: string;
   skillId: string;
   operation: 'read' | 'write';
+}
+
+export type WakeLockReleaseReason = 'explicit' | 'system' | 'visibility' | 'run_completed';
+
+export interface WakeLockAcquiredPayload {
+  runId: string;
+}
+
+export interface WakeLockReleasedPayload {
+  runId: string;
+  reason: WakeLockReleaseReason;
+}
+
+export interface WakeLockRejectedPayload {
+  runId: string;
+  error: string;
+}
+
+export interface WakeLockReacquiredPayload {
+  runId: string;
 }
 
 // --- Mapped type: event type string -> payload ---
@@ -399,6 +424,10 @@ export interface RuntimeEventPayloadMap {
   'voice.state.changed': VoiceStateChangedPayload;
   'filesystem.permission_required': FilesystemPermissionRequiredPayload;
   'filesystem.handle_missing': FilesystemHandleMissingPayload;
+  'wake_lock.acquired': WakeLockAcquiredPayload;
+  'wake_lock.released': WakeLockReleasedPayload;
+  'wake_lock.rejected': WakeLockRejectedPayload;
+  'wake_lock.reacquired': WakeLockReacquiredPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -467,3 +496,7 @@ export type DocumentRolledbackEvent = RuntimeEventOf<'document.rolledback'>;
 export type VoiceStateChangedEvent = RuntimeEventOf<'voice.state.changed'>;
 export type FilesystemPermissionRequiredEvent = RuntimeEventOf<'filesystem.permission_required'>;
 export type FilesystemHandleMissingEvent = RuntimeEventOf<'filesystem.handle_missing'>;
+export type WakeLockAcquiredEvent = RuntimeEventOf<'wake_lock.acquired'>;
+export type WakeLockReleasedEvent = RuntimeEventOf<'wake_lock.released'>;
+export type WakeLockRejectedEvent = RuntimeEventOf<'wake_lock.rejected'>;
+export type WakeLockReacquiredEvent = RuntimeEventOf<'wake_lock.reacquired'>;

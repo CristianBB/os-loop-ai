@@ -49,6 +49,7 @@ export type {
   AgentRunStep,
   CheckpointPhase,
   RunCheckpoint,
+  RunMetadata,
   RecoverabilityClassification,
   PlannerContextSlot,
   PlannerContext,
@@ -156,6 +157,15 @@ export type {
   FilesystemHandleMissingPayload,
   FilesystemPermissionRequiredEvent,
   FilesystemHandleMissingEvent,
+  WakeLockReleaseReason,
+  WakeLockAcquiredPayload,
+  WakeLockReleasedPayload,
+  WakeLockRejectedPayload,
+  WakeLockReacquiredPayload,
+  WakeLockAcquiredEvent,
+  WakeLockReleasedEvent,
+  WakeLockRejectedEvent,
+  WakeLockReacquiredEvent,
 } from './events';
 
 // Tools

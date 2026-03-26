@@ -372,6 +372,7 @@ export function createSchedulerRuntimeRunner(
         onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
+        wakeLockAvailable: false,
       });
 
       const runResult = await executeRun(

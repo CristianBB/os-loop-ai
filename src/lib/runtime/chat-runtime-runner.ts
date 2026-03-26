@@ -51,6 +51,8 @@ import {
   createFilesystemReadFileHandler,
   createFilesystemWriteFileHandler,
 } from '@/lib/tools';
+import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
+import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
@@ -132,6 +134,7 @@ export interface ChatRuntimeRunnerDeps {
   instanceRepo?: SkillInstanceRepository;
   secretBindingRepo?: SecretBindingRepository;
   filesystemHandleRepo?: FilesystemHandleRepository;
+  wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -622,6 +625,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
+        wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
       });
 
       await executeRun(
@@ -898,6 +902,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
+        wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
       });
 
       await executeRunFromCheckpoint(
@@ -971,6 +976,11 @@ function registerDefaultTools(
       },
     }),
   );
+
+  if (deps.wakeLockManager) {
+    toolRegistry.register(createDeviceRequestWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
+    toolRegistry.register(createDeviceReleaseWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
+  }
 }
 
 function createDefaultSummarizer(): Summarizer {
