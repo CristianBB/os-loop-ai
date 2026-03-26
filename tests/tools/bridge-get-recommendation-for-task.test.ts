@@ -28,7 +28,7 @@ describe('bridge_get_recommendation_for_task', () => {
     }));
 
     const result = await handler.execute(
-      { requiresFilesystem: false, requiresSchedulerPersistence: false, isLongRunning: false },
+      { requiresFilesystem: false, isLongRunning: false },
       context,
     ) as Record<string, unknown>;
 
@@ -42,7 +42,7 @@ describe('bridge_get_recommendation_for_task', () => {
     }));
 
     const result = await handler.execute(
-      { requiresFilesystem: false, requiresSchedulerPersistence: false, isLongRunning: true },
+      { requiresFilesystem: false, isLongRunning: true },
       context,
     ) as Record<string, unknown>;
 
@@ -53,12 +53,12 @@ describe('bridge_get_recommendation_for_task', () => {
     const handler = createBridgeGetRecommendationForTaskHandler(makeDeps({
       getBridgeStatus: () => 'available',
       getBridgeConnected: () => true,
-      getBridgeCapabilities: () => ['mcp_proxy', 'filesystem', 'awake', 'scheduler'],
+      getBridgeCapabilities: () => ['mcp_proxy', 'filesystem', 'awake'],
       getMcpServersWithIncompatibility: () => ['srv-stdio'],
     }));
 
     const result = await handler.execute(
-      { requiresFilesystem: false, requiresSchedulerPersistence: false, isLongRunning: false },
+      { requiresFilesystem: false, isLongRunning: false },
       context,
     ) as Record<string, unknown>;
 
@@ -70,7 +70,7 @@ describe('bridge_get_recommendation_for_task', () => {
     const handler = createBridgeGetRecommendationForTaskHandler(makeDeps());
 
     const result = await handler.execute(
-      { requiresFilesystem: false, requiresSchedulerPersistence: false, isLongRunning: false },
+      { requiresFilesystem: false, isLongRunning: false },
       context,
     ) as Record<string, unknown>;
 

@@ -5,7 +5,7 @@
  * The web app opens the socket; the bridge never initiates callbacks.
  */
 
-// --- Event type union (exact 16 event names from spec) ---
+// --- Event type union (exact 11 event names from spec) ---
 
 export type BridgeWsEventType =
   | 'bridge.ready'
@@ -17,11 +17,6 @@ export type BridgeWsEventType =
   | 'mcp.call.progress'
   | 'awake.acquired'
   | 'awake.released'
-  | 'scheduler.task.created'
-  | 'scheduler.task.updated'
-  | 'scheduler.task.deleted'
-  | 'scheduler.task.triggered'
-  | 'scheduler.task.failed'
   | 'filesystem.selection.completed'
   | 'filesystem.target.invalidated';
 
@@ -75,31 +70,6 @@ export interface BridgeAwakeReleasedPayload {
   readonly lockId: string;
 }
 
-export interface BridgeSchedulerTaskCreatedPayload {
-  readonly taskId: string;
-  readonly schedule: string;
-}
-
-export interface BridgeSchedulerTaskUpdatedPayload {
-  readonly taskId: string;
-  readonly changes: readonly string[];
-}
-
-export interface BridgeSchedulerTaskDeletedPayload {
-  readonly taskId: string;
-}
-
-export interface BridgeSchedulerTaskTriggeredPayload {
-  readonly taskId: string;
-  readonly runId: string;
-  readonly scheduledAt: string;
-}
-
-export interface BridgeSchedulerTaskFailedPayload {
-  readonly taskId: string;
-  readonly error: string;
-}
-
 export interface BridgeFilesystemSelectionCompletedPayload {
   readonly targets: readonly { id: string; kind: string; name: string }[];
 }
@@ -121,11 +91,6 @@ export interface BridgeWsEventPayloadMap {
   'mcp.call.progress': BridgeMcpCallProgressPayload;
   'awake.acquired': BridgeAwakeAcquiredPayload;
   'awake.released': BridgeAwakeReleasedPayload;
-  'scheduler.task.created': BridgeSchedulerTaskCreatedPayload;
-  'scheduler.task.updated': BridgeSchedulerTaskUpdatedPayload;
-  'scheduler.task.deleted': BridgeSchedulerTaskDeletedPayload;
-  'scheduler.task.triggered': BridgeSchedulerTaskTriggeredPayload;
-  'scheduler.task.failed': BridgeSchedulerTaskFailedPayload;
   'filesystem.selection.completed': BridgeFilesystemSelectionCompletedPayload;
   'filesystem.target.invalidated': BridgeFilesystemTargetInvalidatedPayload;
 }
@@ -150,11 +115,6 @@ export const BRIDGE_WS_EVENT_TYPES: readonly BridgeWsEventType[] = [
   'mcp.call.progress',
   'awake.acquired',
   'awake.released',
-  'scheduler.task.created',
-  'scheduler.task.updated',
-  'scheduler.task.deleted',
-  'scheduler.task.triggered',
-  'scheduler.task.failed',
   'filesystem.selection.completed',
   'filesystem.target.invalidated',
 ] as const;

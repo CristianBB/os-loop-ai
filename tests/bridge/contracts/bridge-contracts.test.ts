@@ -118,7 +118,7 @@ describe('BridgeHealthResponse', () => {
       status: 'available',
       instanceId: 'inst-001',
       discoveryPort: 46321,
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHealthResponse = raw;
@@ -150,7 +150,7 @@ describe('BridgeHandshakeResponse', () => {
         wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
         httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
       },
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHandshakeResponse = raw;
@@ -212,12 +212,11 @@ describe('Bridge routes', () => {
     expect(BRIDGE_ROUTES.AWAKE_RELEASE.path).toBe('/api/v1/awake/release');
   });
 
-  it('has correct scheduler routes', () => {
-    expect(BRIDGE_ROUTES.SCHEDULER_TASKS_LIST.path).toBe('/api/v1/scheduler/tasks');
-    expect(BRIDGE_ROUTES.SCHEDULER_TASKS_CREATE.path).toBe('/api/v1/scheduler/tasks');
-    expect(BRIDGE_ROUTES.SCHEDULER_TASK_GET.path).toBe('/api/v1/scheduler/tasks/:taskId');
-    expect(BRIDGE_ROUTES.SCHEDULER_TASK_UPDATE.path).toBe('/api/v1/scheduler/tasks/:taskId');
-    expect(BRIDGE_ROUTES.SCHEDULER_TASK_DELETE.path).toBe('/api/v1/scheduler/tasks/:taskId');
+  it('does not have scheduler routes', () => {
+    const routeKeys = Object.keys(BRIDGE_ROUTES);
+    for (const key of routeKeys) {
+      expect(key.startsWith('SCHEDULER_')).toBe(false);
+    }
   });
 
   it('has correct filesystem routes', () => {
@@ -241,8 +240,8 @@ describe('Bridge routes', () => {
 // --- WebSocket event names ---
 
 describe('Bridge WebSocket event types', () => {
-  it('has exactly 16 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(16);
+  it('has exactly 11 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(11);
   });
 
   it('includes all bridge lifecycle events', () => {
@@ -263,12 +262,10 @@ describe('Bridge WebSocket event types', () => {
     expect(BRIDGE_WS_EVENT_TYPES).toContain('awake.released');
   });
 
-  it('includes all scheduler events', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toContain('scheduler.task.created');
-    expect(BRIDGE_WS_EVENT_TYPES).toContain('scheduler.task.updated');
-    expect(BRIDGE_WS_EVENT_TYPES).toContain('scheduler.task.deleted');
-    expect(BRIDGE_WS_EVENT_TYPES).toContain('scheduler.task.triggered');
-    expect(BRIDGE_WS_EVENT_TYPES).toContain('scheduler.task.failed');
+  it('does not include any scheduler events', () => {
+    for (const eventType of BRIDGE_WS_EVENT_TYPES) {
+      expect(eventType.startsWith('scheduler.')).toBe(false);
+    }
   });
 
   it('includes all filesystem events', () => {
@@ -299,11 +296,6 @@ describe('Bridge WebSocket event types', () => {
         'mcp.call.progress': true,
         'awake.acquired': true,
         'awake.released': true,
-        'scheduler.task.created': true,
-        'scheduler.task.updated': true,
-        'scheduler.task.deleted': true,
-        'scheduler.task.triggered': true,
-        'scheduler.task.failed': true,
         'filesystem.selection.completed': true,
         'filesystem.target.invalidated': true,
       };
@@ -377,9 +369,18 @@ describe('BridgeError', () => {
 describe('BridgeCapabilityName exhaustiveness', () => {
   it('covers all capability names', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
     ];
-    expect(allCapabilities).toHaveLength(6);
+    expect(allCapabilities).toHaveLength(5);
+  });
+
+  it('does not include scheduler as a capability', () => {
+    const allCapabilities: BridgeCapabilityName[] = [
+      'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
+    ];
+    for (const cap of allCapabilities) {
+      expect(cap).not.toBe('scheduler');
+    }
   });
 });
 

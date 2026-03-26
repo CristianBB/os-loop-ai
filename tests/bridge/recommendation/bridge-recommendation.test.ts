@@ -11,7 +11,6 @@ function makeInput(overrides: Partial<BridgeRecommendationInput> = {}): BridgeRe
     bridgeCapabilities: [],
     mcpServersWithIncompatibility: [],
     taskRequiresFilesystem: false,
-    taskRequiresSchedulerPersistence: false,
     taskIsLongRunning: false,
     hasFilesystemHandlesGranted: false,
     ...overrides,
@@ -47,15 +46,6 @@ describe('computeBridgeRecommendation', () => {
     }));
     expect(result.level).toBe('recommended');
     expect(result.reason).toContain('awake');
-  });
-
-  it('returns recommended for scheduler persistence without bridge', () => {
-    const result = computeBridgeRecommendation(makeInput({
-      taskRequiresSchedulerPersistence: true,
-      bridgeConnected: false,
-    }));
-    expect(result.level).toBe('recommended');
-    expect(result.reason).toContain('scheduler');
   });
 
   it('returns optional for filesystem task with existing browser handles', () => {

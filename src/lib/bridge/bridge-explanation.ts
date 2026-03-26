@@ -6,7 +6,6 @@ export const BRIDGE_EXPLANATION = {
   whenUseful: [
     'MCP servers that use stdio transport or non-CORS-compatible endpoints — the bridge proxies these connections so they work from the browser.',
     'Long-running tasks that need the device to stay awake — bridge awake mode prevents the OS from sleeping during execution.',
-    'Scheduled tasks that need stronger persistence — bridge scheduler survives browser tab closure and system restarts.',
     'Filesystem operations that benefit from native access — bridge filesystem avoids repeated browser permission prompts.',
   ],
 

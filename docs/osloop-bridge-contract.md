@@ -85,16 +85,6 @@ All routes rooted at `/api/v1`.
 | POST | `/api/v1/awake/acquire` |
 | POST | `/api/v1/awake/release` |
 
-### Scheduler
-
-| Method | Path |
-|--------|------|
-| GET | `/api/v1/scheduler/tasks` |
-| POST | `/api/v1/scheduler/tasks` |
-| GET | `/api/v1/scheduler/tasks/:taskId` |
-| PATCH | `/api/v1/scheduler/tasks/:taskId` |
-| DELETE | `/api/v1/scheduler/tasks/:taskId` |
-
 ### Filesystem
 
 | Method | Path |
@@ -115,7 +105,7 @@ All routes rooted at `/api/v1`.
   "status": "available",
   "instanceId": "string",
   "discoveryPort": 46321,
-  "capabilities": ["mcp_proxy", "filesystem", "awake", "scheduler", "health", "version"],
+  "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
   "os": {
     "platform": "macos | windows | linux",
     "arch": "string"
@@ -155,7 +145,7 @@ All routes rooted at `/api/v1`.
     "wsUrl": "ws://127.0.0.1:46321/ws/v1/events?sessionToken=...",
     "httpBaseUrl": "http://127.0.0.1:46321/api/v1"
   },
-  "capabilities": ["mcp_proxy", "filesystem", "awake", "scheduler", "health", "version"],
+  "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
   "os": {
     "platform": "macos | windows | linux",
     "arch": "string"
@@ -187,7 +177,7 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 }
 ```
 
-### Event Types (16 total)
+### Event Types (11 total)
 
 | Event | Description |
 |-------|-------------|
@@ -200,11 +190,6 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 | `mcp.call.progress` | MCP tool call progress |
 | `awake.acquired` | Sleep prevention lock acquired |
 | `awake.released` | Sleep prevention lock released |
-| `scheduler.task.created` | Scheduled task created |
-| `scheduler.task.updated` | Scheduled task updated |
-| `scheduler.task.deleted` | Scheduled task deleted |
-| `scheduler.task.triggered` | Scheduled task triggered |
-| `scheduler.task.failed` | Scheduled task failed |
 | `filesystem.selection.completed` | File/directory selection completed |
 | `filesystem.target.invalidated` | Filesystem target invalidated |
 
@@ -240,7 +225,6 @@ All canonical types are in `src/lib/bridge/contracts/`:
 | `info.ts` | Bridge info and capabilities response |
 | `mcp.ts` | MCP server CRUD and tool call types |
 | `awake.ts` | Awake status/acquire/release types |
-| `scheduler.ts` | Scheduler task CRUD types |
 | `filesystem.ts` | Filesystem target/select/read/write types |
 | `events.ts` | WebSocket event type union and payload map |
 | `routes.ts` | All HTTP route path constants |

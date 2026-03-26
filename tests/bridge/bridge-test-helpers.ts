@@ -27,7 +27,7 @@ export function makeBridgeHealthResponse(
     status: 'available',
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };
@@ -60,7 +60,7 @@ export function makeBridgeHandshakeResponse(
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
     session: makeBridgeSessionInfo(),
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };

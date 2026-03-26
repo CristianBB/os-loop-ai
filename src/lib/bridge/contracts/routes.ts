@@ -38,13 +38,6 @@ export const BRIDGE_ROUTES = {
   AWAKE_ACQUIRE:       { method: 'POST',   path: '/api/v1/awake/acquire' },
   AWAKE_RELEASE:       { method: 'POST',   path: '/api/v1/awake/release' },
 
-  // Scheduler
-  SCHEDULER_TASKS_LIST:   { method: 'GET',    path: '/api/v1/scheduler/tasks' },
-  SCHEDULER_TASKS_CREATE: { method: 'POST',   path: '/api/v1/scheduler/tasks' },
-  SCHEDULER_TASK_GET:     { method: 'GET',    path: '/api/v1/scheduler/tasks/:taskId' },
-  SCHEDULER_TASK_UPDATE:  { method: 'PATCH',  path: '/api/v1/scheduler/tasks/:taskId' },
-  SCHEDULER_TASK_DELETE:  { method: 'DELETE',  path: '/api/v1/scheduler/tasks/:taskId' },
-
   // Filesystem
   FILESYSTEM_TARGETS:  { method: 'GET',    path: '/api/v1/filesystem/targets' },
   FILESYSTEM_SELECT:   { method: 'POST',   path: '/api/v1/filesystem/select' },

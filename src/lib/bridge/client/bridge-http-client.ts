@@ -24,10 +24,6 @@ import type {
   BridgeAwakeAcquireResponse,
   BridgeAwakeReleaseRequest,
   BridgeAwakeReleaseResponse,
-  BridgeSchedulerTaskListResponse,
-  BridgeSchedulerTaskCreateRequest,
-  BridgeSchedulerTask,
-  BridgeSchedulerTaskUpdateRequest,
   BridgeFilesystemTargetListResponse,
   BridgeFilesystemSelectRequest,
   BridgeFilesystemSelectResponse,
@@ -62,13 +58,6 @@ export interface BridgeHttpClient {
   getAwakeStatus(): Promise<BridgeAwakeStatusResponse>;
   acquireAwake(req: BridgeAwakeAcquireRequest): Promise<BridgeAwakeAcquireResponse>;
   releaseAwake(req: BridgeAwakeReleaseRequest): Promise<BridgeAwakeReleaseResponse>;
-
-  // Scheduler
-  listSchedulerTasks(): Promise<BridgeSchedulerTaskListResponse>;
-  createSchedulerTask(req: BridgeSchedulerTaskCreateRequest): Promise<BridgeSchedulerTask>;
-  getSchedulerTask(taskId: string): Promise<BridgeSchedulerTask>;
-  updateSchedulerTask(taskId: string, req: BridgeSchedulerTaskUpdateRequest): Promise<BridgeSchedulerTask>;
-  deleteSchedulerTask(taskId: string): Promise<void>;
 
   // Filesystem
   listFilesystemTargets(): Promise<BridgeFilesystemTargetListResponse>;
@@ -189,21 +178,6 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
       request<BridgeAwakeAcquireResponse>(BRIDGE_ROUTES.AWAKE_ACQUIRE, { body: req }),
     releaseAwake: (req) =>
       request<BridgeAwakeReleaseResponse>(BRIDGE_ROUTES.AWAKE_RELEASE, { body: req }),
-
-    // Scheduler
-    listSchedulerTasks: () =>
-      request<BridgeSchedulerTaskListResponse>(BRIDGE_ROUTES.SCHEDULER_TASKS_LIST),
-    createSchedulerTask: (req) =>
-      request<BridgeSchedulerTask>(BRIDGE_ROUTES.SCHEDULER_TASKS_CREATE, { body: req }),
-    getSchedulerTask: (taskId) =>
-      request<BridgeSchedulerTask>(BRIDGE_ROUTES.SCHEDULER_TASK_GET, { params: { taskId } }),
-    updateSchedulerTask: (taskId, req) =>
-      request<BridgeSchedulerTask>(BRIDGE_ROUTES.SCHEDULER_TASK_UPDATE, {
-        params: { taskId },
-        body: req,
-      }),
-    deleteSchedulerTask: (taskId) =>
-      request<void>(BRIDGE_ROUTES.SCHEDULER_TASK_DELETE, { params: { taskId } }),
 
     // Filesystem
     listFilesystemTargets: () =>

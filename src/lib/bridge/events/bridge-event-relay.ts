@@ -14,10 +14,6 @@ import type {
   BridgeMcpServerErrorPayload,
   BridgeAwakeAcquiredPayload,
   BridgeAwakeReleasedPayload,
-  BridgeSchedulerTaskCreatedPayload,
-  BridgeSchedulerTaskUpdatedPayload,
-  BridgeSchedulerTaskDeletedPayload,
-  BridgeSchedulerTaskTriggeredPayload,
   BridgeFilesystemSelectionCompletedPayload,
   BridgeFilesystemTargetInvalidatedPayload,
 } from '../contracts';
@@ -126,73 +122,6 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
       }),
     );
 
-    // Scheduler events
-    unsubscribers.push(
-      deps.eventSource.onEvent('scheduler.task.created', (data: BridgeSchedulerTaskCreatedPayload) => {
-        deps.runtimeEventBus.emit({
-          eventId: deps.idGen(),
-          runId: syntheticRunId(),
-          timestamp: deps.tsGen(),
-          type: 'scheduler.task_created',
-          payload: {
-            taskId: data.taskId,
-            taskName: data.taskId,
-            scheduleType: data.schedule,
-            enabled: true,
-          },
-        });
-      }),
-    );
-
-    unsubscribers.push(
-      deps.eventSource.onEvent('scheduler.task.updated', (data: BridgeSchedulerTaskUpdatedPayload) => {
-        deps.runtimeEventBus.emit({
-          eventId: deps.idGen(),
-          runId: syntheticRunId(),
-          timestamp: deps.tsGen(),
-          type: 'scheduler.task_updated',
-          payload: {
-            taskId: data.taskId,
-            taskName: data.taskId,
-            changes: [...data.changes],
-          },
-        });
-      }),
-    );
-
-    unsubscribers.push(
-      deps.eventSource.onEvent('scheduler.task.deleted', (data: BridgeSchedulerTaskDeletedPayload) => {
-        deps.runtimeEventBus.emit({
-          eventId: deps.idGen(),
-          runId: syntheticRunId(),
-          timestamp: deps.tsGen(),
-          type: 'scheduler.task_deleted',
-          payload: {
-            taskId: data.taskId,
-            taskName: data.taskId,
-          },
-        });
-      }),
-    );
-
-    unsubscribers.push(
-      deps.eventSource.onEvent('scheduler.task.triggered', (data: BridgeSchedulerTaskTriggeredPayload) => {
-        deps.runtimeEventBus.emit({
-          eventId: deps.idGen(),
-          runId: syntheticRunId(),
-          timestamp: deps.tsGen(),
-          type: 'scheduler.task_triggered',
-          payload: {
-            taskId: data.taskId,
-            taskName: data.taskId,
-            runId: data.runId,
-            scheduledAt: data.scheduledAt as IsoDateString,
-            triggerType: 'scheduled',
-          },
-        });
-      }),
-    );
-
     // Filesystem events
     unsubscribers.push(
       deps.eventSource.onEvent('filesystem.selection.completed', (data: BridgeFilesystemSelectionCompletedPayload) => {
@@ -229,7 +158,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
     );
 
     // bridge.ready, bridge.session.expiring, bridge.session.expired,
-    // mcp.call.progress, scheduler.task.failed — NOT relayed
+    // mcp.call.progress — NOT relayed
   }
 
   function stop(): void {

@@ -2,8 +2,8 @@
  * Bridge module barrel export.
  *
  * The OS Loop Bridge is an optional native desktop companion that provides
- * OS-level capabilities (MCP stdio proxy, native filesystem, sleep prevention,
- * native scheduler) to the browser-based web app.
+ * OS-level capabilities (MCP stdio proxy, native filesystem, sleep prevention)
+ * to the browser-based web app.
  */
 
 // Contracts (types, constants, helpers)

@@ -1041,8 +1041,8 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 The **Bridge** tab in Settings displays:
 
 - **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), discovery port, bridge version, session state, and error details.
-- **Capabilities**: Grid of 6 capability cards (mcp_proxy, filesystem, awake, scheduler, health, version) showing active/inactive status.
-- **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Scheduler, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
+- **Capabilities**: Grid of 5 capability cards (mcp_proxy, filesystem, awake, health, version) showing active/inactive status.
+- **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
 - **Discovery**: Displays the default port range 46321-46330. In development mode, a manual single-port override input is available for local debugging.
 - **Actions**: Download Bridge (OS-specific URL), Open Bridge, Focus Bridge, Open Bridge Settings, Retry Detection, Retry Handshake.
 - **About**: Bridge explanation copy and OS-specific download link.
@@ -2482,7 +2482,7 @@ A `loading: boolean` flag indicates when scan/connect is in progress. The pure `
 
 ### API Routes
 
-Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, scheduler task CRUD, filesystem targets/select/read/write.
+Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, filesystem targets/select/read/write.
 
 ### Bridge Capability Routing
 
@@ -2492,16 +2492,15 @@ The runtime can route capabilities through either the browser-native implementat
 |---|---|---|---|
 | MCP | SSE / Streamable HTTP | Bridge MCP proxy (stdio/custom support) | `mcp` |
 | Awake | `navigator.wakeLock` | Bridge native sleep prevention | `awake` |
-| Scheduler | Browser reconciler + IndexedDB | Bridge native scheduler | `scheduler` |
 | Filesystem | File System Access API | Bridge native filesystem | `filesystem` |
 
 **Preference values:** `'auto'` (default — browser first, bridge fallback), `'prefer_bridge'`, `'prefer_browser'`.
 
 **MCP auto mode:** servers with `browserCompatibility: 'incompatible'` are automatically routed through bridge proxy. CORS failures on browser_direct trigger automatic fallback to bridge_proxy.
 
-**Scheduler merging:** browser tasks and bridge tasks coexist. `listTasks()` merges both.
+**Scheduling** is fully owned by the web runtime (browser reconciler + IndexedDB). The bridge does not participate in scheduling.
 
-**Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/scheduler/routing/scheduler-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
+**Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
 
 **Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task` (in `src/lib/tools/handlers/runtime/`).
 
@@ -2513,7 +2512,7 @@ The agent runtime is fully bridge-aware. The capability snapshot includes bridge
 - Provides behavioral rules by recommendation level (required/recommended/optional)
 - Shows current bridge connection status dynamically
 
-**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, scheduler persistence, filesystem needs) and current bridge state.
+**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, filesystem needs) and current bridge state.
 
 **Explanation copy:** `src/lib/bridge/bridge-explanation.ts` — reusable user-facing text shared between agent prompt and UI.
 

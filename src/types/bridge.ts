@@ -21,7 +21,6 @@ export type BridgeCapabilityPreference = 'prefer_bridge' | 'auto' | 'prefer_brow
 export interface BridgeCapabilityPreferences {
   readonly mcp: BridgeCapabilityPreference;
   readonly awake: BridgeCapabilityPreference;
-  readonly scheduler: BridgeCapabilityPreference;
   readonly filesystem: BridgeCapabilityPreference;
 }
 
@@ -31,6 +30,5 @@ export interface BridgeCapabilityPreferences {
 export const DEFAULT_BRIDGE_CAPABILITY_PREFERENCES: BridgeCapabilityPreferences = {
   mcp: 'auto',
   awake: 'auto',
-  scheduler: 'auto',
   filesystem: 'auto',
 } as const;

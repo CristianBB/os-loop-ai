@@ -61,13 +61,6 @@ export type {
 } from './awake';
 
 export type {
-  BridgeSchedulerTask,
-  BridgeSchedulerTaskListResponse,
-  BridgeSchedulerTaskCreateRequest,
-  BridgeSchedulerTaskUpdateRequest,
-} from './scheduler';
-
-export type {
   BridgeFilesystemTargetKind,
   BridgeFilesystemEncoding,
   BridgeFilesystemTarget,
@@ -96,11 +89,6 @@ export type {
   BridgeMcpCallProgressPayload,
   BridgeAwakeAcquiredPayload,
   BridgeAwakeReleasedPayload,
-  BridgeSchedulerTaskCreatedPayload,
-  BridgeSchedulerTaskUpdatedPayload,
-  BridgeSchedulerTaskDeletedPayload,
-  BridgeSchedulerTaskTriggeredPayload,
-  BridgeSchedulerTaskFailedPayload,
   BridgeFilesystemSelectionCompletedPayload,
   BridgeFilesystemTargetInvalidatedPayload,
 } from './events';

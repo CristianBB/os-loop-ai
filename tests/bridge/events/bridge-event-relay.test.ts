@@ -166,49 +166,6 @@ describe('BridgeEventRelay', () => {
     expect(bus.emitted[0].type).toBe('wake_lock.released');
   });
 
-  it('relays scheduler.task.created', () => {
-    const source = makeMockEventSource();
-    const bus = makeMockEventBus();
-
-    const relay = createBridgeEventRelay({
-      eventSource: source,
-      runtimeEventBus: bus,
-      idGen: makeIdGen(),
-      tsGen: makeTsGen(),
-    });
-
-    relay.start();
-    source._simulateEvent('scheduler.task.created', {
-      taskId: 'task-1',
-      schedule: '0 * * * *',
-    });
-
-    expect(bus.emitted).toHaveLength(1);
-    expect(bus.emitted[0].type).toBe('scheduler.task_created');
-  });
-
-  it('relays scheduler.task.triggered', () => {
-    const source = makeMockEventSource();
-    const bus = makeMockEventBus();
-
-    const relay = createBridgeEventRelay({
-      eventSource: source,
-      runtimeEventBus: bus,
-      idGen: makeIdGen(),
-      tsGen: makeTsGen(),
-    });
-
-    relay.start();
-    source._simulateEvent('scheduler.task.triggered', {
-      taskId: 'task-1',
-      runId: 'run-1',
-      scheduledAt: '2026-03-26T12:00:00.000Z',
-    });
-
-    expect(bus.emitted).toHaveLength(1);
-    expect(bus.emitted[0].type).toBe('scheduler.task_triggered');
-  });
-
   it('does NOT relay bridge.ready events', () => {
     const source = makeMockEventSource();
     const bus = makeMockEventBus();

@@ -183,27 +183,6 @@ describe('BridgeHttpClient', () => {
     expect(result.released).toBe(true);
   });
 
-  // --- Scheduler routes ---
-
-  it('listSchedulerTasks calls correct URL', async () => {
-    mockFetchJson({ tasks: [] });
-    const client = makeClient();
-    const result = await client.listSchedulerTasks();
-    expect(result.tasks).toEqual([]);
-
-    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/scheduler/tasks');
-  });
-
-  it('getSchedulerTask resolves taskId param', async () => {
-    mockFetchJson({ id: 'task-1', schedule: '0 * * * *', enabled: true });
-    const client = makeClient();
-    await client.getSchedulerTask('task-1');
-
-    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/scheduler/tasks/task-1');
-  });
-
   // --- Filesystem routes ---
 
   it('listFilesystemTargets calls correct URL', async () => {

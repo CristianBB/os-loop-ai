@@ -82,7 +82,6 @@ describe('bridge-capability-preferences', () => {
     expect(settings!.bridgeCapabilityPreferences.mcp).toBe('prefer_bridge');
     // Others unchanged
     expect(settings!.bridgeCapabilityPreferences.awake).toBe('auto');
-    expect(settings!.bridgeCapabilityPreferences.scheduler).toBe('auto');
     expect(settings!.bridgeCapabilityPreferences.filesystem).toBe('auto');
   });
 
@@ -96,13 +95,12 @@ describe('bridge-capability-preferences', () => {
     const { settings } = store.getState();
     expect(settings!.bridgeCapabilityPreferences.mcp).toBe('auto');
     expect(settings!.bridgeCapabilityPreferences.awake).toBe('prefer_bridge');
-    expect(settings!.bridgeCapabilityPreferences.scheduler).toBe('auto');
     expect(settings!.bridgeCapabilityPreferences.filesystem).toBe('prefer_browser');
   });
 
   it('persists bridge capability preferences across reloads', async () => {
     await store.getState().loadSettings();
-    await store.getState().updateBridgeCapabilityPreferences({ scheduler: 'prefer_bridge' });
+    await store.getState().updateBridgeCapabilityPreferences({ mcp: 'prefer_bridge' });
 
     // Create a new store pointing at the same repo
     const store2 = createSettingsStore({
@@ -116,6 +114,6 @@ describe('bridge-capability-preferences', () => {
     await store2.getState().loadSettings();
 
     const { settings } = store2.getState();
-    expect(settings!.bridgeCapabilityPreferences.scheduler).toBe('prefer_bridge');
+    expect(settings!.bridgeCapabilityPreferences.mcp).toBe('prefer_bridge');
   });
 });

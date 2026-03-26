@@ -24,16 +24,12 @@ export const BRIDGE_GET_RECOMMENDATION_FOR_TASK_MANIFEST: ToolManifest = {
         type: 'boolean',
         description: 'Whether the task requires filesystem access',
       },
-      requiresSchedulerPersistence: {
-        type: 'boolean',
-        description: 'Whether the task requires persistent scheduler support beyond browser tab lifetime',
-      },
       isLongRunning: {
         type: 'boolean',
         description: 'Whether the task is expected to run for an extended period',
       },
     },
-    required: ['requiresFilesystem', 'requiresSchedulerPersistence', 'isLongRunning'],
+    required: ['requiresFilesystem', 'isLongRunning'],
     additionalProperties: false,
   },
   outputSchema: {
@@ -58,7 +54,6 @@ export function createBridgeGetRecommendationForTaskHandler(
     manifest: BRIDGE_GET_RECOMMENDATION_FOR_TASK_MANIFEST,
     async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
       const requiresFilesystem = args.requiresFilesystem === true;
-      const requiresSchedulerPersistence = args.requiresSchedulerPersistence === true;
       const isLongRunning = args.isLongRunning === true;
 
       const bridgeStatus = deps.getBridgeStatus();
@@ -73,7 +68,6 @@ export function createBridgeGetRecommendationForTaskHandler(
         bridgeCapabilities,
         mcpServersWithIncompatibility,
         taskRequiresFilesystem: requiresFilesystem,
-        taskRequiresSchedulerPersistence: requiresSchedulerPersistence,
         taskIsLongRunning: isLongRunning,
         hasFilesystemHandlesGranted: filesystemHandleCount > 0,
       });

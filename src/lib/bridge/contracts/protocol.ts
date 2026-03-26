@@ -31,7 +31,6 @@ export type BridgeCapabilityName =
   | 'mcp_proxy'
   | 'filesystem'
   | 'awake'
-  | 'scheduler'
   | 'health'
   | 'version';
 

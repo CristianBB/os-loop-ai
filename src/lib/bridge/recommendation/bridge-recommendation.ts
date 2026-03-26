@@ -8,7 +8,6 @@ export interface BridgeRecommendationInput {
   readonly bridgeCapabilities: readonly BridgeCapabilityName[];
   readonly mcpServersWithIncompatibility: readonly string[];
   readonly taskRequiresFilesystem: boolean;
-  readonly taskRequiresSchedulerPersistence: boolean;
   readonly taskIsLongRunning: boolean;
   readonly hasFilesystemHandlesGranted: boolean;
 }
@@ -46,15 +45,7 @@ export function computeBridgeRecommendation(input: BridgeRecommendationInput): B
     };
   }
 
-  // Rule 4: Scheduler tasks benefit from bridge persistence
-  if (input.taskRequiresSchedulerPersistence && !input.bridgeConnected) {
-    return {
-      level: 'recommended',
-      reason: 'Bridge scheduler provides stronger local persistence for scheduled tasks beyond browser tab lifetime.',
-    };
-  }
-
-  // Rule 5: Filesystem with existing browser handles is fine
+  // Rule 4: Filesystem with existing browser handles is fine
   if (input.taskRequiresFilesystem && input.hasFilesystemHandlesGranted) {
     return {
       level: 'optional',
@@ -62,7 +53,7 @@ export function computeBridgeRecommendation(input: BridgeRecommendationInput): B
     };
   }
 
-  // Rule 6: Filesystem without handles benefits from bridge
+  // Rule 5: Filesystem without handles benefits from bridge
   if (input.taskRequiresFilesystem && !input.hasFilesystemHandlesGranted && !input.bridgeConnected) {
     return {
       level: 'recommended',
@@ -70,7 +61,7 @@ export function computeBridgeRecommendation(input: BridgeRecommendationInput): B
     };
   }
 
-  // Rule 7: Default — bridge not needed
+  // Rule 6: Default — bridge not needed
   return {
     level: 'optional',
     reason: 'Bridge is not needed for this task.',

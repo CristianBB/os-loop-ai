@@ -18,12 +18,12 @@ const HEALTH_RESPONSE: BridgeHealthResponse = {
   status: 'available',
   instanceId: 'inst-001',
   discoveryPort: 46321,
-  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
   os: { platform: 'macos', arch: 'arm64' },
 };
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
 ];
 
 function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<BridgeStoreState> {
@@ -158,7 +158,7 @@ describe('BridgeSettingsSection', () => {
   });
 
   describe('capability cards', () => {
-    it('renders all 6 capability cards with correct active/inactive states', () => {
+    it('renders all 5 capability cards with correct active/inactive states', () => {
       renderSection({
         bridgeOverrides: {
           capabilities: ['mcp_proxy', 'filesystem', 'health'],
@@ -169,17 +169,15 @@ describe('BridgeSettingsSection', () => {
       expect(screen.getByTestId('bridge-capability-filesystem')).toHaveTextContent('Active');
       expect(screen.getByTestId('bridge-capability-health')).toHaveTextContent('Active');
       expect(screen.getByTestId('bridge-capability-awake')).toHaveTextContent('Inactive');
-      expect(screen.getByTestId('bridge-capability-scheduler')).toHaveTextContent('Inactive');
       expect(screen.getByTestId('bridge-capability-version')).toHaveTextContent('Inactive');
     });
   });
 
   describe('capability routing preferences', () => {
-    it('renders 4 routing preference dropdowns with correct values', () => {
+    it('renders 3 routing preference dropdowns with correct values', () => {
       renderSection();
       expect(screen.getByLabelText(/mcp routing/i)).toHaveValue('auto');
       expect(screen.getByLabelText(/awake routing/i)).toHaveValue('auto');
-      expect(screen.getByLabelText(/scheduler routing/i)).toHaveValue('auto');
       expect(screen.getByLabelText(/filesystem routing/i)).toHaveValue('auto');
     });
 

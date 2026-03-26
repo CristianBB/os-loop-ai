@@ -14,24 +14,22 @@ import {
 import { cn } from '@/lib/ui/cn';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
 ];
 
 const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
   mcp_proxy: 'MCP Proxy',
   filesystem: 'Filesystem',
   awake: 'Awake',
-  scheduler: 'Scheduler',
   health: 'Health',
   version: 'Version',
 };
 
-const ROUTING_DOMAINS = ['mcp', 'awake', 'scheduler', 'filesystem'] as const;
+const ROUTING_DOMAINS = ['mcp', 'awake', 'filesystem'] as const;
 
 const ROUTING_LABELS: Record<(typeof ROUTING_DOMAINS)[number], string> = {
   mcp: 'MCP Routing',
   awake: 'Awake Routing',
-  scheduler: 'Scheduler Routing',
   filesystem: 'Filesystem Routing',
 };
 

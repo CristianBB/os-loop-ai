@@ -11,13 +11,13 @@ const ctx: ToolExecutionContext = {
 describe('bridge-get-capabilities', () => {
   it('returns available capabilities', async () => {
     const handler = createBridgeGetCapabilitiesHandler({
-      getCapabilities: () => ['mcp_proxy', 'awake', 'scheduler'],
+      getCapabilities: () => ['mcp_proxy', 'awake', 'filesystem'],
     });
 
     const result = await handler.execute({}, ctx);
 
     expect(result).toEqual({
-      capabilities: ['mcp_proxy', 'awake', 'scheduler'],
+      capabilities: ['mcp_proxy', 'awake', 'filesystem'],
     });
   });
 

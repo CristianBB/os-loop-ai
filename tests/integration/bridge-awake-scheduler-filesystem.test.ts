@@ -7,8 +7,6 @@ import { BridgeError, BRIDGE_AUTH_HEADER } from '@/lib/bridge/contracts';
 import type {
   BridgeAwakeAcquireRequest,
   BridgeAwakeReleaseRequest,
-  BridgeSchedulerTaskCreateRequest,
-  BridgeSchedulerTaskUpdateRequest,
   BridgeFilesystemSelectRequest,
   BridgeFilesystemReadRequest,
   BridgeFilesystemWriteRequest,
@@ -17,7 +15,7 @@ import type {
 const TEST_TOKEN = 'cap-token-123';
 const BASE_URL = 'http://127.0.0.1:46321/api/v1';
 
-describe('Bridge Awake, Scheduler, and Filesystem Integration', () => {
+describe('Bridge Awake and Filesystem Integration', () => {
   let originalFetch: typeof globalThis.fetch;
   let client: BridgeHttpClient;
   let capturedRequests: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }>;
@@ -101,69 +99,6 @@ describe('Bridge Awake, Scheduler, and Filesystem Integration', () => {
     });
   });
 
-  // --- Scheduler ---
-
-  describe('Scheduler', () => {
-    it('creates a scheduler task', async () => {
-      const task = { id: 'task-1', name: 'Daily backup', schedule: '0 2 * * *' };
-      mockFetch(task);
-
-      const req: BridgeSchedulerTaskCreateRequest = {
-        name: 'Daily backup',
-        schedule: '0 2 * * *',
-        action: { type: 'notification', message: 'Backup time' },
-      };
-      const result = await client.createSchedulerTask(req);
-
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/scheduler/tasks`);
-      expect(capturedRequests[0].method).toBe('POST');
-      expect(capturedRequests[0].body).toEqual(req);
-      expect(result).toEqual(task);
-    });
-
-    it('lists scheduler tasks', async () => {
-      const resp = { tasks: [{ id: 'task-1' }, { id: 'task-2' }] };
-      mockFetch(resp);
-
-      const result = await client.listSchedulerTasks();
-
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/scheduler/tasks`);
-      expect(capturedRequests[0].method).toBe('GET');
-      expect(result).toEqual(resp);
-    });
-
-    it('gets a single scheduler task with :taskId substitution', async () => {
-      const task = { id: 'task-42', name: 'Report' };
-      mockFetch(task);
-
-      const result = await client.getSchedulerTask('task-42');
-
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/scheduler/tasks/task-42`);
-      expect(capturedRequests[0].method).toBe('GET');
-      expect(result).toEqual(task);
-    });
-
-    it('updates a scheduler task', async () => {
-      const task = { id: 'task-42', name: 'Updated Report' };
-      mockFetch(task);
-
-      const req: BridgeSchedulerTaskUpdateRequest = { name: 'Updated Report' };
-      await client.updateSchedulerTask('task-42', req);
-
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/scheduler/tasks/task-42`);
-      expect(capturedRequests[0].method).toBe('PATCH');
-    });
-
-    it('deletes a scheduler task', async () => {
-      mockFetch(null, 204);
-
-      await client.deleteSchedulerTask('task-42');
-
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/scheduler/tasks/task-42`);
-      expect(capturedRequests[0].method).toBe('DELETE');
-    });
-  });
-
   // --- Filesystem ---
 
   describe('Filesystem', () => {
@@ -238,7 +173,6 @@ describe('Bridge Awake, Scheduler, and Filesystem Integration', () => {
     }) as typeof globalThis.fetch;
 
     await expect(client.getAwakeStatus()).rejects.toThrow(BridgeError);
-    await expect(client.listSchedulerTasks()).rejects.toThrow(BridgeError);
     await expect(client.listFilesystemTargets()).rejects.toThrow(BridgeError);
 
     try {

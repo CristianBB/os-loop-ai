@@ -63,7 +63,7 @@ describe('Bridge Agent Awareness Integration', () => {
       bridgeStatus: 'available',
       bridgeConnected: true,
       bridgeVersion: '2.0.0',
-      bridgeCapabilities: ['mcp_proxy', 'awake', 'scheduler', 'filesystem'],
+      bridgeCapabilities: ['mcp_proxy', 'awake', 'filesystem'],
       bridgePort: 46321,
       bridgeSessionValid: true,
     }));
@@ -71,7 +71,7 @@ describe('Bridge Agent Awareness Integration', () => {
     expect(snapshot.bridge.state).toBe('active');
     expect(snapshot.bridgeConnected).toBe(true);
     expect(snapshot.bridgeVersion).toBe('2.0.0');
-    expect(snapshot.bridgeCapabilities).toEqual(['mcp_proxy', 'awake', 'scheduler', 'filesystem']);
+    expect(snapshot.bridgeCapabilities).toEqual(['mcp_proxy', 'awake', 'filesystem']);
     expect(snapshot.discoveryPort).toBe(46321);
 
     const prompt = formatCapabilitySnapshotForPrompt(snapshot);
@@ -87,7 +87,6 @@ describe('Bridge Agent Awareness Integration', () => {
       bridgeCapabilities: [],
       mcpServersWithIncompatibility: ['srv-stdio-server'],
       taskRequiresFilesystem: false,
-      taskRequiresSchedulerPersistence: false,
       taskIsLongRunning: false,
       hasFilesystemHandlesGranted: false,
     });

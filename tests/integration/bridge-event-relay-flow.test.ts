@@ -148,52 +148,6 @@ describe('Bridge Event Relay Flow Integration', () => {
     expect(evt!.payload).toEqual({ runId: 'lock-1', reason: 'explicit' });
   });
 
-  it('relays all 4 scheduler events', () => {
-    const relay = startRelay();
-
-    simulateEvent({
-      event: 'scheduler.task.created',
-      timestamp: '2026-03-26T12:00:00.000Z',
-      data: { taskId: 't-1', schedule: '0 * * * *' },
-    });
-
-    simulateEvent({
-      event: 'scheduler.task.updated',
-      timestamp: '2026-03-26T12:00:00.000Z',
-      data: { taskId: 't-1', changes: ['name', 'schedule'] },
-    });
-
-    simulateEvent({
-      event: 'scheduler.task.deleted',
-      timestamp: '2026-03-26T12:00:00.000Z',
-      data: { taskId: 't-1' },
-    });
-
-    simulateEvent({
-      event: 'scheduler.task.triggered',
-      timestamp: '2026-03-26T12:00:00.000Z',
-      data: { taskId: 't-1', runId: 'run-1', scheduledAt: '2026-03-26T12:00:00.000Z' },
-    });
-
-    const created = events.find((e) => e.type === 'scheduler.task_created');
-    expect(created).toBeDefined();
-    expect(created!.payload).toMatchObject({ taskId: 't-1', scheduleType: '0 * * * *', enabled: true });
-
-    const updated = events.find((e) => e.type === 'scheduler.task_updated');
-    expect(updated).toBeDefined();
-    expect(updated!.payload).toMatchObject({ taskId: 't-1', changes: ['name', 'schedule'] });
-
-    const deleted = events.find((e) => e.type === 'scheduler.task_deleted');
-    expect(deleted).toBeDefined();
-    expect(deleted!.payload).toMatchObject({ taskId: 't-1' });
-
-    const triggered = events.find((e) => e.type === 'scheduler.task_triggered');
-    expect(triggered).toBeDefined();
-    expect(triggered!.payload).toMatchObject({ taskId: 't-1', runId: 'run-1', triggerType: 'scheduled' });
-
-    relay.stop();
-  });
-
   it('relays filesystem.selection.completed as one handle_opened per target', () => {
     startRelay();
 
@@ -228,7 +182,7 @@ describe('Bridge Event Relay Flow Integration', () => {
     expect(evt!.payload).toEqual({ handleId: 'f-1', reason: 'deleted' });
   });
 
-  it('does not relay bridge.ready, bridge.session.*, mcp.call.progress, or scheduler.task.failed', () => {
+  it('does not relay bridge.ready, bridge.session.*, or mcp.call.progress', () => {
     startRelay();
 
     const nonRelayedEvents: BridgeWsEventEnvelope[] = [
@@ -236,7 +190,6 @@ describe('Bridge Event Relay Flow Integration', () => {
       { event: 'bridge.session.expiring', timestamp: '2026-03-26T12:00:00.000Z', data: { expiresAt: '2026-03-26T13:00:00.000Z', secondsRemaining: 300 } },
       { event: 'bridge.session.expired', timestamp: '2026-03-26T12:00:00.000Z', data: {} },
       { event: 'mcp.call.progress', timestamp: '2026-03-26T12:00:00.000Z', data: { serverId: 's1', toolName: 'greet', progress: 50, message: 'half' } },
-      { event: 'scheduler.task.failed', timestamp: '2026-03-26T12:00:00.000Z', data: { taskId: 't1', error: 'crash' } },
     ];
 
     for (const envelope of nonRelayedEvents) {
@@ -247,7 +200,6 @@ describe('Bridge Event Relay Flow Integration', () => {
     const relayedTypes = [
       'mcp.server.connected', 'mcp.server.disconnected', 'mcp.server.error',
       'wake_lock.acquired', 'wake_lock.released',
-      'scheduler.task_created', 'scheduler.task_updated', 'scheduler.task_deleted', 'scheduler.task_triggered',
       'filesystem.handle_opened', 'filesystem.handle_revoked',
     ];
     for (const evt of events) {
