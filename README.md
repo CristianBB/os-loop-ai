@@ -1657,22 +1657,55 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 | `OAuthProviderResolutionService` | `src/lib/skills/oauth-provider-resolution-service.ts` | Well-known OAuth provider registry (15 providers), enrichment of incomplete OAuth manifests, user question generation |
 | `SkillUpdateService` | `src/lib/skills/skill-update-service.ts` | LLM-driven skill updates with manifest preservation |
 | `RuntimeAdapters` | `src/lib/skills/runtime-adapters.ts` | In-memory storage, persistent OAuth token store (IndexedDB + vault encryption), WASM cache, browser OAuth flow initiator |
-| `BrowserOAuthFlowInitiator` | `src/lib/skills/oauth/browser-oauth-flow-initiator.ts` | Popup-based OAuth authorization_code flow with PKCE, state validation, token exchange |
+| `BrowserOAuthFlowInitiator` | `src/lib/skills/oauth/browser-oauth-flow-initiator.ts` | Popup-based OAuth authorization_code flow with PKCE, state validation, token exchange, named primitives (`prepareOAuthFlow`, `openOAuthPopup`, `exchangeCodeForTokens`, `abortFlow`) |
 | `PKCE Utilities` | `src/lib/skills/oauth/pkce.ts` | Code verifier/challenge generation (SHA-256 + base64url), state parameter generation |
+| `OAuthErrors` | `src/lib/skills/oauth/oauth-errors.ts` | Typed domain error classes for all OAuth failure modes |
+| `OAuthGuards` | `src/lib/skills/oauth/oauth-guards.ts` | Static guardrails preventing redirect_uri misuse (`assertNotRedirectUri`) |
+| `OAuthEnvironment` | `src/lib/skills/oauth/oauth-environment.ts` | Environment detection and capability enforcement (production/dev/server/test) |
+| `OAuthMessageValidation` | `src/lib/skills/oauth/oauth-message-validation.ts` | Structured postMessage payload validation (`parseOAuthCallbackMessage`) |
+| `OAuthFlowSession` | `src/lib/skills/oauth/oauth-flow-session.ts` | Pending flow session storage (in-memory and sessionStorage-backed) |
 
 ### OAuth Browser Flow
 
 Skills that declare OAuth providers in their manifest (`manifest.oauth[]`) can request authorization via `host.oauth.authorize(providerId)`. The flow works as follows:
 
-1. **Initiation**: `authorize()` validates the provider against the manifest, resolves the `clientId` from vault bindings via `resolveBinding()` (vault-management-service), generates a cryptographic `state` parameter and optional PKCE `code_verifier`/`code_challenge` (SHA-256/S256), then opens a popup window to the provider's authorization URL. If the popup is blocked by the browser, the flow fails immediately with a descriptive error.
-2. **Callback**: The provider redirects to `/oauth/callback[/provider]` (an optional catch-all Next.js route at `src/app/oauth/callback/[[...slug]]/page.tsx`) which reads the `code`/`state`/`error` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes.
-3. **Token exchange**: The initiator validates the `state`, sends a POST to the provider's `tokenUrl` with the authorization code, client credentials, and PKCE verifier, then returns the `SkillOAuthTokenResult` (`accessToken`, `refreshToken?`, `expiresAt`).
-4. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token, auto-refresh if expired with a refresh token, or auto-trigger `authorize()` if no token exists or the token is expired without a refresh token. Tokens survive page reloads.
-5. **Security**: PKCE (RFC 7636) is used when `pkceRequired: true` in the manifest. State parameters prevent CSRF. Popup close and 5-minute timeout prevent orphaned flows. Origin validation on `postMessage` prevents cross-origin attacks.
-6. **Binding resolution**: Both `ChatRuntimeRunner` and `SkillStore` resolve `clientIdBinding` and `clientSecretBinding` through `resolveBinding()` from `vault-management-service.ts`, which validates the credential binding against the vault, checks domain/tool allowlists, and decrypts the secret. The vault must be unlocked for OAuth to work.
-7. **UI authorization**: The `SkillSetupCard` (shown in chat when a skill requires bindings) includes an "Authorize [Provider]" button for each OAuth provider declared in the manifest. The button is disabled until the provider's credential bindings (client ID/secret) are configured, then enabled for the user to explicitly trigger the OAuth popup. The `skill.setup.required` event payload now includes `oauthProviders` alongside `requiredBindings`.
+1. **Initiation**: `authorize()` validates the provider against the manifest, resolves the `clientId` from vault bindings via `resolveBinding()` (vault-management-service), generates a cryptographic `state` parameter and optional PKCE `code_verifier`/`code_challenge` (SHA-256/S256), then opens a popup window to the provider's authorization URL. If the popup is blocked by the browser, the flow fails immediately with `OAuthPopupBlockedError`.
+2. **Callback**: The provider redirects to `/oauth/callback[/provider]` (an optional catch-all Next.js route at `src/app/oauth/callback/[[...slug]]/page.tsx`) which reads the `code`/`state`/`error`/`iss`/`session_state` from the URL, posts them back to the opener via `window.postMessage` (origin-validated), then closes. In same-window redirect mode (when no opener exists but a pending flow session is stored in `sessionStorage`), the callback dispatches a `CustomEvent('oauth-callback-received')` instead.
+3. **Message validation**: Incoming `postMessage` payloads are validated by `parseOAuthCallbackMessage()` which enforces structured shape: `type === 'oauth_callback'`, non-empty string `state`, optional string `code`/`error`/`errorDescription`/`iss`. Invalid messages are silently ignored.
+4. **Token exchange**: The initiator validates the `state`, sends a POST to the provider's `tokenUrl` with the authorization code, client credentials, and PKCE verifier, then returns the `SkillOAuthTokenResult` (`accessToken`, `refreshToken?`, `expiresAt`). A static guardrail (`assertNotRedirectUri`) verifies the token exchange target is NOT a redirect URI before every request.
+5. **Persistence**: Tokens are encrypted at rest using AES-GCM via the vault's derived key and stored in IndexedDB (`oauthTokens` table) via `createPersistentOAuthTokenStore()`. Token stores are scoped per skill ID. Subsequent calls to `getToken()` return the stored token, auto-refresh if expired with a refresh token, or auto-trigger `authorize()` if no token exists or the token is expired without a refresh token. Tokens survive page reloads.
+6. **Security**: PKCE (RFC 7636) is used when `pkceRequired: true` in the manifest. State parameters prevent CSRF. Popup close and 5-minute timeout prevent orphaned flows. Origin validation on `postMessage` prevents cross-origin attacks.
+7. **Binding resolution**: Both `ChatRuntimeRunner` and `SkillStore` resolve `clientIdBinding` and `clientSecretBinding` through `resolveBinding()` from `vault-management-service.ts`, which validates the credential binding against the vault, checks domain/tool allowlists, and decrypts the secret. The vault must be unlocked for OAuth to work.
+8. **UI authorization**: The `SkillSetupCard` (shown in chat when a skill requires bindings) includes an "Authorize [Provider]" button for each OAuth provider declared in the manifest. The button is disabled until the provider's credential bindings (client ID/secret) are configured, then enabled for the user to explicitly trigger the OAuth popup. The `skill.setup.required` event payload now includes `oauthProviders` alongside `requiredBindings`.
 
 The scheduler runtime uses a non-interactive fallback (`createPendingOAuthFlowInitiator`) that throws a descriptive error since popup OAuth is not possible without a browser window.
+
+### OAuth Architectural Invariants
+
+**Critical rule**: In production browser mode, the `redirect_uri` is a browser navigation target — the app captures the OAuth redirect when the browser lands on the callback URL. The app MUST NEVER perform an HTTP request to the `redirect_uri` itself. Token exchange happens against the provider's `tokenUrl` only.
+
+**Typed errors**: All OAuth failure modes use structured error classes extending `OAuthDomainError` (in `src/lib/skills/oauth/oauth-errors.ts`):
+
+| Error | Code | When |
+|---|---|---|
+| `OAuthPopupBlockedError` | `OAUTH_POPUP_BLOCKED` | Browser blocks popup |
+| `OAuthPopupClosedError` | `OAUTH_POPUP_CLOSED` | User closes popup |
+| `OAuthProviderReturnedError` | `OAUTH_PROVIDER_RETURNED_ERROR` | Provider returns error (access_denied, etc.) |
+| `OAuthCallbackMissingCodeError` | `OAUTH_CALLBACK_MISSING_CODE` | Callback lacks authorization code |
+| `OAuthTokenExchangeError` | `OAUTH_TOKEN_EXCHANGE_FAILED` | Token exchange HTTP failure |
+| `OAuthFlowTimeoutError` | `OAUTH_FLOW_TIMEOUT` | 5-minute timeout |
+| `OAuthRedirectMisuseError` | `OAUTH_REDIRECT_MISUSE` | Code attempts to HTTP-fetch a redirect URI |
+| `OAuthProviderNotDeclaredError` | `OAUTH_PROVIDER_NOT_DECLARED` | Provider not in manifest |
+| `OAuthNoRefreshTokenError` | `OAUTH_NO_REFRESH_TOKEN` | Refresh attempted without refresh token |
+| `OAuthUnsupportedEnvironmentError` | `OAUTH_UNSUPPORTED_ENVIRONMENT` | Environment doesn't support required capability |
+
+**Environment model** (`src/lib/skills/oauth/oauth-environment.ts`): Detects `browser-production`, `browser-development`, `server`, or `test` environments. Production browser mode forbids localhost redirect URIs. Server mode forbids popup flows.
+
+**Static guardrails** (`src/lib/skills/oauth/oauth-guards.ts`): `assertNotRedirectUri(url)` throws `OAuthRedirectMisuseError` if a URL matches `/oauth/callback` patterns, preventing future regressions where code might fetch a redirect URI.
+
+**Flow session storage** (`src/lib/skills/oauth/oauth-flow-session.ts`): Manages pending flow state (state, PKCE verifier, provider, definition) with in-memory (popup mode) and `sessionStorage`-backed (same-window redirect fallback) implementations.
+
+**Manifest extensions**: `SkillOAuthDefinition` supports optional fields: `redirectMode` (`popup` | `same-window`), `supportedEnvironments`, `responseMode` (`query` | `fragment`), `clientAuthenticationMethod` (`client_secret_post` | `client_secret_basic` | `none`).
 
 ---
 

@@ -39,6 +39,11 @@ export interface SkillNetworkRule {
 
 export type OAuthGrantType = 'authorization_code' | 'client_credentials';
 
+export type OAuthRedirectMode = 'popup' | 'same-window';
+export type OAuthResponseMode = 'query' | 'fragment';
+export type OAuthClientAuthMethod = 'client_secret_post' | 'client_secret_basic' | 'none';
+export type OAuthSupportedEnvironment = 'browser-production' | 'browser-development';
+
 export interface SkillOAuthDefinition {
   providerId: string;
   displayName: string;
@@ -50,6 +55,10 @@ export interface SkillOAuthDefinition {
   clientIdBinding: string;
   clientSecretBinding?: string;
   redirectPath: string;
+  redirectMode?: OAuthRedirectMode;
+  supportedEnvironments?: OAuthSupportedEnvironment[];
+  responseMode?: OAuthResponseMode;
+  clientAuthenticationMethod?: OAuthClientAuthMethod;
 }
 
 // --- LLM usage ---

@@ -1,6 +1,11 @@
 import type { SkillHostOAuth, SkillOAuthTokenResult, OAuthAuthStatus, UUIDv7, IsoDateString, RuntimeEventType, RuntimeEventOf } from '@/types';
 import type { SkillOAuthDefinition } from '@/types/skill-manifest';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import {
+  OAuthProviderNotDeclaredError,
+  OAuthNoRefreshTokenError,
+  OAuthTokenExchangeError,
+} from '@/lib/skills/oauth/oauth-errors';
 
 export interface OAuthTokenStore {
   getToken(providerId: string): Promise<{ accessToken: string; refreshToken?: string; expiresAt: string } | null>;
@@ -47,9 +52,9 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
   function getDefinition(providerId: string): SkillOAuthDefinition {
     const definition = deps.declaredOAuth.find((o) => o.providerId === providerId);
     if (!definition) {
-      throw new Error(
-        `OAuth provider "${providerId}" is not declared in the skill manifest. ` +
-        `Declared providers: ${deps.declaredOAuth.map((o) => o.providerId).join(', ') || '(none)'}`,
+      throw new OAuthProviderNotDeclaredError(
+        providerId,
+        deps.declaredOAuth.map((o) => o.providerId),
       );
     }
     return definition;
@@ -75,9 +80,7 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
 
     const stored = await deps.tokenStore.getToken(providerId);
     if (!stored?.refreshToken) {
-      throw new Error(
-        `No refresh token available for OAuth provider "${providerId}". Call authorize() to re-authenticate.`,
-      );
+      throw new OAuthNoRefreshTokenError(providerId);
     }
 
     const clientId = await deps.resolveBindingFn(definition.clientIdBinding);
@@ -108,9 +111,7 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
           error: `Token refresh network error: ${errorMsg}`,
         }),
       );
-      throw new Error(
-        `Token refresh failed for provider "${providerId}": ${errorMsg}. Call authorize() to re-authenticate.`,
-      );
+      throw new OAuthTokenExchangeError(undefined, `Token refresh failed for provider "${providerId}": ${errorMsg}`);
     }
 
     if (!response.ok) {
@@ -122,9 +123,7 @@ export function createHostOAuth(deps: HostOAuthDeps): SkillHostOAuth {
           error: errorMsg,
         }),
       );
-      throw new Error(
-        `Token refresh failed for provider "${providerId}" (HTTP ${response.status}). Call authorize() to re-authenticate.`,
-      );
+      throw new OAuthTokenExchangeError(response.status, `Token refresh failed for provider "${providerId}"`);
     }
 
     const data = await response.json() as Record<string, unknown>;
