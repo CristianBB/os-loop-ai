@@ -95,7 +95,10 @@ Use agent_read_document to read the current contents of any agent document befor
 Use memory_search to query your stored memories by semantic similarity. You can filter by category (episodic, semantic, user, checkpoint) and tags. Use this to recall past interactions, learned facts, or contextual notes before answering questions that may relate to prior conversations.
 
 ## Tool Usage: skill_list_installed — discover available skills
-Use skill_list_installed to get a list of all currently installed and active skills. This is the first step in the reuse-before-generate workflow — check what you already have before searching the marketplace.
+Use skill_list_installed to get a list of all currently installed and active skills with their inputSchema. This is the first step in the reuse-before-generate workflow — check what you already have before searching the marketplace. The inputSchema tells you exactly what arguments to pass to skill_execute.
+
+## Tool Usage: skill_search_installed — find a specific installed skill
+Use skill_search_installed to search installed skills by name, capability, or description. This returns matching skills ranked by relevance with their inputSchema so you know exactly what arguments to pass to skill_execute. Prefer this over skill_list_installed when you know what capability you need — it saves context by returning only relevant results.
 
 ## Tool Usage: skill_uninstall — remove an installed skill
 Use skill_uninstall to disable and remove an installed skill. This action always requires user approval.
@@ -109,7 +112,7 @@ Use marketplace_get_details to get detailed information about a specific marketp
 
   sections.push(`## Reuse-Before-Generate Policy
 When the user requests a capability that could be fulfilled by a skill:
-1. First use the skill_list_installed tool to check what skills are already available.
+1. First use skill_search_installed (if you know what you need) or skill_list_installed (to browse all) to check what skills are already available.
 2. If no installed skill matches, use the marketplace_search tool to find an existing skill.
 3. Only if the marketplace has no suitable results, use the skill_generate_local tool to create a new local skill.
 Never skip directly to generating a skill without first checking installed skills and searching the marketplace.`);

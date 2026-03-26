@@ -135,7 +135,7 @@ describe('reuse-before-generate resolution policy', () => {
       lifecycleState: 'installed',
       manifest: makeSkillManifest({ capabilities: ['weather-lookup'] }),
     });
-    skillRegistry.register(pkg);
+    skillRegistry.registerLegacy(pkg);
 
     const matches = skillRegistry.resolveByCapability('weather-lookup');
     expect(matches).toHaveLength(1);

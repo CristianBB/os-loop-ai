@@ -6,6 +6,7 @@ export interface ProviderModelConfig {
   readonly maxContextTokens: number;
   readonly supportsVision: boolean;
   readonly supportsFunctionCalling: boolean;
+  readonly supportsStructuredOutput: boolean;
   readonly supportsStreaming: boolean;
 }
 
@@ -30,6 +31,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 128000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
   'gpt-4o-mini': {
@@ -38,6 +40,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 128000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
   'gemini-1.5-pro': {
@@ -46,6 +49,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 1000000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
   'gemini-1.5-flash': {
@@ -54,6 +58,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 1000000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
   'claude-sonnet-4-20250514': {
@@ -62,6 +67,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 200000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
   'claude-haiku-3-5-20241022': {
@@ -70,6 +76,7 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     maxContextTokens: 200000,
     supportsVision: true,
     supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
     supportsStreaming: true,
   },
 };

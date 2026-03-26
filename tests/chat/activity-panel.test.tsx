@@ -76,14 +76,13 @@ describe('ActivityPanel', () => {
       activeEvents: [
         makeRuntimeEvent('thinking.started', {}),
         makeRuntimeEvent('tool.started', { toolId: 't1', toolName: 'search', args: {} }),
-        makeRuntimeEvent('tool.completed', { toolId: 't1', result: null, duration: 120 }),
+        makeRuntimeEvent('tool.completed', { toolId: 't1', toolName: 'search', result: null, duration: 120 }),
       ],
     });
 
     renderWithStore(<ActivityPanel />, store);
 
     expect(screen.getByText('Thinking')).toBeInTheDocument();
-    expect(screen.getByText('search')).toBeInTheDocument();
-    expect(screen.getByText('Tool completed')).toBeInTheDocument();
+    expect(screen.getAllByText('search')).toHaveLength(2); // tool.started + tool.completed both show 'search'
   });
 });

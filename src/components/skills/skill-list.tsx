@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useSkillStore } from '@/stores/skill-store-context';
-import { SkillCard, packageToCardProps } from './skill-card';
+import { SkillCard, packageToCardProps, FamilyCard } from './skill-card';
 import { EmptyState } from '@/components/primitives/empty-state';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/ui/cn';
@@ -16,13 +16,29 @@ export function SkillList({
   onCreateClick?: () => void;
   className?: string;
 }) {
+  const families = useSkillStore((s) => s.families);
+  const activeDefinitionId = useSkillStore((s) => s.activeDefinitionId);
+  const selectFamily = useSkillStore((s) => s.selectFamily);
   const packages = useSkillStore((s) => s.packages);
   const activeSkillId = useSkillStore((s) => s.activeSkillId);
   const selectSkill = useSkillStore((s) => s.selectSkill);
 
   const [filter, setFilter] = useState<FilterTab>('all');
 
-  const filtered = packages.filter((pkg) => {
+  const filteredFamilies = families.filter((f) => {
+    switch (filter) {
+      case 'drafts':
+        return f.lifecycleStatus === 'draft';
+      case 'active':
+        return f.lifecycleStatus === 'ready';
+      case 'generated':
+        return f.sourceType === 'generated';
+      default:
+        return true;
+    }
+  });
+
+  const filteredPackages = packages.filter((pkg) => {
     switch (filter) {
       case 'drafts':
         return pkg.lifecycleState === 'draft';
@@ -35,7 +51,7 @@ export function SkillList({
     }
   });
 
-  const hasItems = filtered.length > 0;
+  const hasItems = filteredFamilies.length > 0 || filteredPackages.length > 0;
 
   return (
     <div className={cn('flex flex-col gap-3', className)}>
@@ -72,7 +88,15 @@ export function SkillList({
         />
       ) : (
         <div className="flex flex-col gap-2">
-          {filtered.map((pkg) => (
+          {filteredFamilies.map((family) => (
+            <FamilyCard
+              key={family.skillDefinitionId}
+              family={family}
+              selected={activeDefinitionId === family.skillDefinitionId}
+              onClick={() => selectFamily(family.skillDefinitionId)}
+            />
+          ))}
+          {filteredPackages.map((pkg) => (
             <SkillCard
               key={pkg.id}
               {...packageToCardProps(pkg)}

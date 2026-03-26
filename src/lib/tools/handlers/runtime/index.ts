@@ -39,3 +39,6 @@ export { createMarketplaceGetDetailsHandler, MARKETPLACE_GET_DETAILS_MANIFEST } 
 
 export type { SkillUninstallDeps } from './skill-uninstall';
 export { createSkillUninstallHandler, SKILL_UNINSTALL_MANIFEST } from './skill-uninstall';
+
+export type { SkillSearchInstalledDeps } from './skill-search-installed';
+export { createSkillSearchInstalledHandler, SKILL_SEARCH_INSTALLED_MANIFEST } from './skill-search-installed';

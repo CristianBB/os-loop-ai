@@ -3,7 +3,7 @@ import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 
 export interface SkillListInstalledDeps {
   listInstalled: () => Promise<
-    Array<{ id: string; name: string; description: string; capabilities: string[] }>
+    Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }>
   >;
 }
 
@@ -11,7 +11,7 @@ export const SKILL_LIST_INSTALLED_MANIFEST: ToolManifest = {
   id: '01942e8f-0000-7000-8000-000000000210' as UUIDv7,
   name: 'skill_list_installed',
   description:
-    'List all currently installed and active skills with their IDs, names, descriptions, and capabilities. Use this to discover what skills are available before searching the marketplace.',
+    'List all currently installed and active skills with their IDs, names, descriptions, capabilities, and inputSchema. Use this to discover what skills are available before searching the marketplace. Use the inputSchema to know exactly what arguments to pass to skill_execute.',
   version: '1.0.0',
   inputSchema: {
     type: 'object',
@@ -31,8 +31,9 @@ export const SKILL_LIST_INSTALLED_MANIFEST: ToolManifest = {
             name: { type: 'string' },
             description: { type: 'string' },
             capabilities: { type: 'array', items: { type: 'string' } },
+            inputSchema: { type: 'object', additionalProperties: true },
           },
-          required: ['id', 'name', 'description', 'capabilities'],
+          required: ['id', 'name', 'description', 'capabilities', 'inputSchema'],
         },
       },
     },

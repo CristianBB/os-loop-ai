@@ -513,7 +513,7 @@ describe('updateFromRepository', () => {
     });
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.register(existingPkg);
+    skillRegistry.registerLegacy(existingPkg);
 
     const deps = createDeps({
       repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: newArtifacts }),
@@ -560,7 +560,7 @@ describe('updateFromRepository', () => {
     );
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.register((await packageRepo.get(skillId))!);
+    skillRegistry.registerLegacy((await packageRepo.get(skillId))!);
 
     const deps = createDeps({
       repositoryAdapter: createStubRepositoryAdapter({
@@ -605,7 +605,7 @@ describe('disableMarketplaceSkill', () => {
       lifecycleState: 'installed',
     });
     await packageRepo.put(pkg);
-    skillRegistry.register(pkg);
+    skillRegistry.registerLegacy(pkg);
 
     const deps = createDeps({ packageRepo, skillRegistry });
 

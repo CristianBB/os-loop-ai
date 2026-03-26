@@ -78,18 +78,29 @@ function renderContent(
 
     case 'tool.completed':
       return (
-        <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
-          <CheckIcon className="h-3 w-3" />
-          <span>Tool completed</span>
-          <span className="text-xs text-muted-foreground">{event.payload.duration}ms</span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
+            <CheckIcon className="h-3 w-3" />
+            <span className="font-medium">{event.payload.toolName}</span>
+            <span className="text-xs text-muted-foreground">{event.payload.duration}ms</span>
+          </div>
+          {event.payload.result != null && (
+            <pre className="overflow-x-auto text-xs text-muted-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
+              {JSON.stringify(event.payload.result, null, 2)}
+            </pre>
+          )}
         </div>
       );
 
     case 'tool.failed':
       return (
-        <div className="flex items-center gap-2 text-destructive">
-          <XIcon className="h-3 w-3" />
-          <span>Tool failed: {event.payload.error}</span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-destructive">
+            <XIcon className="h-3 w-3" />
+            <span className="font-medium">{event.payload.toolName}</span>
+            <span className="text-xs text-muted-foreground">{event.payload.duration}ms</span>
+          </div>
+          <p className="text-xs text-destructive/80 pl-5">{event.payload.error}</p>
         </div>
       );
 
@@ -112,10 +123,17 @@ function renderContent(
 
     case 'skill.completed':
       return (
-        <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
-          <CheckIcon className="h-3 w-3" />
-          <span>Skill completed</span>
-          <span className="text-xs text-muted-foreground">{event.payload.duration}ms</span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
+            <CheckIcon className="h-3 w-3" />
+            <span>Skill completed</span>
+            <span className="text-xs text-muted-foreground">{event.payload.duration}ms</span>
+          </div>
+          {event.payload.result != null && (
+            <pre className="overflow-x-auto text-xs text-muted-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
+              {JSON.stringify(event.payload.result, null, 2)}
+            </pre>
+          )}
         </div>
       );
 

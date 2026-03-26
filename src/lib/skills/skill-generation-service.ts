@@ -7,11 +7,16 @@ import type {
   UUIDv7,
   IsoDateString,
 } from '@/types';
-import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
+import type { SkillPackageRepository, SkillDefinitionRepository, SkillVersionRepository, SkillInstanceRepository, TransactionRunner } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from './skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
+import { SKILL_OUTPUT_SCHEMA } from './skill-output-schema';
 import { createDraft } from './skill-authoring-service';
 import { activateSkill } from './skill-lifecycle-service';
+import { createSkillDefinition } from './skill-definition-service';
+import { publishSkillVersion } from './skill-version-service';
+import { createSkillInstance } from './skill-instance-service';
+import type { SecretBindingRepository } from '@/lib/db/repositories/interfaces';
 import { enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-resolution-service';
 
 export interface SkillGenerationDeps {
@@ -21,6 +26,19 @@ export interface SkillGenerationDeps {
   toolRegistry: ToolRegistry;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+}
+
+export interface NewSkillGenerationDeps {
+  llmProvider: LlmProvider;
+  definitionRepo: SkillDefinitionRepository;
+  versionRepo: SkillVersionRepository;
+  instanceRepo: SkillInstanceRepository;
+  secretBindingRepo: SecretBindingRepository;
+  skillRegistry: SkillRegistry;
+  toolRegistry: ToolRegistry;
+  idGen: () => UUIDv7;
+  tsGen: () => IsoDateString;
+  transactionRunner: TransactionRunner;
 }
 
 export type SkillGenerationStatus = 'success' | 'needs_user_input' | 'error';
@@ -95,21 +113,16 @@ Available skills:
 ${skillList}
 
 RESPONSE FORMAT:
-You MUST respond using this exact delimited format. Do NOT use markdown fences. Do NOT add any text outside the delimiters.
+You MUST respond with a JSON object containing the complete skill definition. The response is schema-constrained so you must produce valid JSON matching the expected structure.
 
----SKILL_META---
-<A single JSON object with these fields: name, description, capabilities, inputSchema, outputSchema, manifest>
----SKILL_MODULE---
-<Raw TypeScript code for the skill module — NOT inside a JSON string>
----END_SKILL---
-
-The JSON object in SKILL_META must have this structure:
+The JSON object must have these fields:
 {
   "name": "kebab-case-skill-name",
   "description": "What the skill does",
   "capabilities": ["capability-tag"],
   "inputSchema": { "type": "object", "properties": { ... }, "required": [...] },
   "outputSchema": { "type": "object", "properties": { ... }, "required": [...] },
+  "moduleSource": "The full raw TypeScript source code as a string",
   "manifest": {
     "oauth": [],
     "llmUsage": [],
@@ -125,6 +138,8 @@ The JSON object in SKILL_META must have this structure:
     }
   }
 }
+
+The "moduleSource" field must contain the complete TypeScript module source code as a JSON string value.
 
 MANIFEST FIELD SCHEMAS:
 
@@ -180,14 +195,13 @@ When using OAuth, include requiredBindings for client_id and client_secret (scop
 EXAMPLES:
 
 Example 1 — Simple skill (no OAuth, no LLM):
-
----SKILL_META---
 {
   "name": "word-counter",
   "description": "Counts words in text",
   "capabilities": ["text-analysis"],
   "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
   "outputSchema": { "type": "object", "properties": { "count": { "type": "number" } }, "required": ["count"] },
+  "moduleSource": "export async function execute(args, host) {\\n  const text = args.text;\\n  const words = text.split(/\\\\s+/).filter(Boolean);\\n  const count = words.length;\\n  await host.storage.set(\\"last-count\\", String(count));\\n  return { count };\\n}",
   "manifest": {
     "oauth": [],
     "llmUsage": [],
@@ -197,25 +211,15 @@ Example 1 — Simple skill (no OAuth, no LLM):
     "sandbox": { "isolation": "standard", "maxExecutionMs": 5000, "maxMemoryMB": 16, "allowedGlobals": [], "networkRules": [] }
   }
 }
----SKILL_MODULE---
-export async function execute(args, host) {
-  const text = args.text;
-  const words = text.split(/\\s+/).filter(Boolean);
-  const count = words.length;
-  await host.storage.set("last-count", String(count));
-  return { count };
-}
----END_SKILL---
 
 Example 2 — OAuth + network + LLM skill:
-
----SKILL_META---
 {
   "name": "gmail-reader",
   "description": "Reads and classifies emails from Gmail",
   "capabilities": ["email-read", "email-classify"],
   "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "maxResults": { "type": "number" } }, "required": ["query"] },
   "outputSchema": { "type": "object", "properties": { "emails": { "type": "array" } }, "required": ["emails"] },
+  "moduleSource": "export async function execute(args, host) {\\n  const token = await host.oauth.getToken(\\"google\\");\\n  const maxResults = args.maxResults ?? 10;\\n  const url = \\\"https://gmail.googleapis.com/gmail/v1/users/me/messages?q=\\\" + encodeURIComponent(args.query) + \\"&maxResults=\\" + maxResults;\\n  const response = await host.network.fetch(url, {\\n    headers: { Authorization: \\"Bearer \\" + token },\\n  });\\n  const data = await response.json();\\n  const messages = data.messages ?? [];\\n\\n  const classified = [];\\n  for (const msg of messages) {\\n    const classification = await host.llm.complete({\\n      purposeId: \\"classify-email\\",\\n      systemPrompt: \\"Classify this email as important, normal, or low-priority. Respond with one word.\\",\\n      messages: [{ role: \\"user\\", content: msg.id }],\\n      temperature: 0.0,\\n    });\\n    classified.push({ id: msg.id, priority: classification });\\n  }\\n\\n  return { emails: classified };\\n}",
   "manifest": {
     "oauth": [{
       "providerId": "google",
@@ -226,6 +230,7 @@ Example 2 — OAuth + network + LLM skill:
       "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
       "pkceRequired": true,
       "clientIdBinding": "GOOGLE_CLIENT_ID",
+      "clientSecretBinding": "GOOGLE_CLIENT_SECRET",
       "redirectPath": "/oauth/callback"
     }],
     "llmUsage": [{
@@ -257,49 +262,15 @@ Example 2 — OAuth + network + LLM skill:
     }
   }
 }
----SKILL_MODULE---
-export async function execute(args, host) {
-  const token = await host.oauth.getToken("google");
-  const maxResults = args.maxResults ?? 10;
-  const url = \`https://gmail.googleapis.com/gmail/v1/users/me/messages?q=\${encodeURIComponent(args.query)}&maxResults=\${maxResults}\`;
-  const response = await host.network.fetch(url, {
-    headers: { Authorization: \`Bearer \${token}\` },
-  });
-  const data = await response.json();
-  const messages = data.messages ?? [];
-
-  const classified = [];
-  for (const msg of messages) {
-    const detail = await host.network.fetch(
-      \`https://gmail.googleapis.com/gmail/v1/users/me/messages/\${msg.id}?format=metadata\`,
-      { headers: { Authorization: \`Bearer \${token}\` } },
-    );
-    const meta = await detail.json();
-    const subject = meta.payload?.headers?.find(h => h.name === "Subject")?.value ?? "(no subject)";
-
-    const classification = await host.llm.complete({
-      purposeId: "classify-email",
-      systemPrompt: "Classify this email as important, normal, or low-priority. Respond with one word.",
-      messages: [{ role: "user", content: subject }],
-      temperature: 0.0,
-    });
-
-    classified.push({ id: msg.id, subject, priority: classification });
-  }
-
-  return { emails: classified };
-}
----END_SKILL---
 
 Example 3 — LLM-only skill (no OAuth, no network):
-
----SKILL_META---
 {
   "name": "text-summarizer",
   "description": "Summarizes text using LLM",
   "capabilities": ["text-summarization"],
   "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "maxLength": { "type": "number" } }, "required": ["text"] },
   "outputSchema": { "type": "object", "properties": { "summary": { "type": "string" } }, "required": ["summary"] },
+  "moduleSource": "export async function execute(args, host) {\\n  const maxLength = args.maxLength ?? 200;\\n  const result = await host.llm.complete({\\n    purposeId: \\"summarize\\",\\n    systemPrompt: \\"Summarize the following text in at most \\" + maxLength + \\" characters.\\",\\n    messages: [{ role: \\"user\\", content: args.text }],\\n    temperature: 0.3,\\n  });\\n  return { summary: result };\\n}",
   "manifest": {
     "oauth": [],
     "llmUsage": [{
@@ -316,18 +287,6 @@ Example 3 — LLM-only skill (no OAuth, no network):
     "sandbox": { "isolation": "standard", "maxExecutionMs": 30000, "maxMemoryMB": 32, "allowedGlobals": [], "networkRules": [] }
   }
 }
----SKILL_MODULE---
-export async function execute(args, host) {
-  const maxLength = args.maxLength ?? 200;
-  const result = await host.llm.complete({
-    purposeId: "summarize",
-    systemPrompt: \`Summarize the following text in at most \${maxLength} characters.\`,
-    messages: [{ role: "user", content: args.text }],
-    temperature: 0.3,
-  });
-  return { summary: result };
-}
----END_SKILL---
 
 CRITICAL RULES:
 - Skills are real TypeScript modules, not declarative step arrays or workflow DSL
@@ -337,7 +296,7 @@ CRITICAL RULES:
 - Every host.oauth call must reference a manifest.oauth entry
 - No hardcoded secrets — use host.vault.resolveBinding(scope) and declare each scope in manifest.requiredBindings
 - When using OAuth, always declare requiredBindings for the OAuth client_id and client_secret
-- The module code goes in the SKILL_MODULE section as raw TypeScript, NOT as a JSON string
+- The module code goes in the "moduleSource" field as a JSON string value with proper escaping
 
 OAUTH RULES:
 - If you are unsure of the exact OAuth authorization URL or token URL for a provider, include only the providerId and leave authorizationUrl and tokenUrl empty. The system has a built-in registry that can resolve well-known OAuth providers (Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Discord, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch, Twitter/X, Facebook) automatically.
@@ -359,10 +318,10 @@ export function parseDelimitedResponse(text: string): ParsedSkillOutput | null {
     return null;
   }
 
-  const metaJson = text.slice(metaStart + '---SKILL_META---'.length, moduleStart).trim();
+  const rawMeta = text.slice(metaStart + '---SKILL_META---'.length, moduleStart).trim();
   const moduleSource = text.slice(moduleStart + '---SKILL_MODULE---'.length, endMarker).trim();
 
-  const meta = JSON.parse(metaJson);
+  const meta = JSON.parse(extractJsonFromMeta(rawMeta));
 
   return {
     name: meta.name,
@@ -373,6 +332,40 @@ export function parseDelimitedResponse(text: string): ParsedSkillOutput | null {
     moduleSource,
     manifest: meta.manifest ?? {},
   };
+}
+
+/**
+ * Extract a clean JSON string from the meta section, handling common LLM quirks:
+ * - Markdown fences wrapping the JSON
+ * - Prose/explanation text before the JSON object
+ * - Trailing commas in JSON (common LLM mistake)
+ */
+function extractJsonFromMeta(raw: string): string {
+  let text = raw;
+
+  // Strip markdown fences if present
+  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+  }
+
+  // If the text doesn't start with '{', find the first '{' (LLM may add prose before JSON)
+  if (!text.startsWith('{')) {
+    const firstBrace = text.indexOf('{');
+    if (firstBrace !== -1) {
+      text = text.slice(firstBrace);
+    }
+  }
+
+  // Try direct parse first
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    // Try removing trailing commas (common LLM mistake)
+    const cleaned = text.replace(/,\s*([}\]])/g, '$1');
+    return cleaned;
+  }
 }
 
 export function parseModuleFromLlm(text: string): ParsedSkillOutput {
@@ -596,6 +589,14 @@ export function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<Skil
     manifest.requiredBindings = [...(manifest.requiredBindings ?? []), ...inferred];
   }
 
+  // Ensure every OAuth entry has clientSecretBinding set so the runtime
+  // knows which vault binding to resolve for the client_secret parameter.
+  for (const oauth of manifest.oauth ?? []) {
+    if (!oauth.clientSecretBinding) {
+      oauth.clientSecretBinding = `${oauth.providerId}_client_secret`;
+    }
+  }
+
   return manifest;
 }
 
@@ -633,6 +634,64 @@ async function createAndActivateSkill(
   return { status: 'success', skillId: pkg.id, skillName: pkg.name };
 }
 
+/**
+ * Creates and activates a skill using the new domain model.
+ */
+export async function createAndActivateSkillV2(
+  deps: NewSkillGenerationDeps,
+  parsed: ParsedSkillOutput,
+): Promise<SkillGenerationResult> {
+  validateGeneratedModule(parsed.moduleSource);
+
+  const manifest = buildManifestFromParsed(parsed) as SkillManifest;
+
+  const { definition, version, instance } = await createSkillDefinition(
+    {
+      definitionRepo: deps.definitionRepo,
+      versionRepo: deps.versionRepo,
+      instanceRepo: deps.instanceRepo,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+      transactionRunner: deps.transactionRunner,
+    },
+    {
+      slug: parsed.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, ''),
+      displayName: parsed.name,
+      description: parsed.description,
+      sourceType: 'generated',
+      initialVersion: {
+        version: '1.0.0',
+        manifest,
+        moduleSource: parsed.moduleSource,
+        createdBy: 'agent',
+      },
+      createDefaultInstance: true,
+    },
+  );
+
+  // Publish the version
+  const published = await publishSkillVersion(
+    {
+      definitionRepo: deps.definitionRepo,
+      versionRepo: deps.versionRepo,
+      toolRegistry: deps.toolRegistry,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+    },
+    version!.id,
+  );
+
+  // Register in skill registry
+  const updatedDef = (await deps.definitionRepo.get(definition.id))!;
+  deps.skillRegistry.register(updatedDef, published, instance!);
+
+  return { status: 'success', skillId: definition.id, skillName: definition.slug };
+}
+
 export async function generateSkill(
   deps: SkillGenerationDeps,
   description: string,
@@ -655,25 +714,19 @@ export async function generateSkill(
 
   const messages: NormalizedMessage[] = [{ role: 'user', content: userMessage }];
 
-  // First attempt
-  const firstResponse = await deps.llmProvider.generateResponse(systemPrompt, messages, []);
-  if (!firstResponse.textContent) {
-    throw new Error('LLM returned empty response when generating skill');
-  }
+  // First attempt — structured output guarantees valid JSON matching schema
+  const firstResult = await deps.llmProvider.generateStructuredResponse(
+    systemPrompt,
+    messages,
+    SKILL_OUTPUT_SCHEMA,
+  ) as unknown as ParsedSkillOutput;
 
-  let parsed: ParsedSkillOutput;
-  let validationErrors: string[];
+  let parsed: ParsedSkillOutput = firstResult;
   let oauthEnrich: OAuthEnrichResult = { hasUnresolved: false, missingOAuthFields: {}, questions: [] };
 
-  try {
-    parsed = parseModuleFromLlm(firstResponse.textContent);
-    // Enrich OAuth entries from provider registry before validation
-    oauthEnrich = enrichParsedOAuth(parsed);
-    validationErrors = validateParsedOutput(parsed);
-  } catch (parseError) {
-    validationErrors = [(parseError as Error).message];
-    parsed = undefined as unknown as ParsedSkillOutput;
-  }
+  // Enrich OAuth entries from provider registry before validation
+  oauthEnrich = enrichParsedOAuth(parsed);
+  let validationErrors = validateParsedOutput(parsed);
 
   // Smart retry: only retry for non-OAuth errors; OAuth gaps become user clarification
   if (validationErrors.length > 0) {
@@ -683,19 +736,20 @@ export async function generateSkill(
     if (otherErrors.length > 0) {
       const retryMessages: NormalizedMessage[] = [
         { role: 'user', content: userMessage },
-        { role: 'assistant', content: firstResponse.textContent },
+        { role: 'assistant', content: JSON.stringify(firstResult) },
         {
           role: 'user',
-          content: `Your previous response had the following errors:\n${validationErrors.map((e) => `- ${e}`).join('\n')}\n\nPlease fix these issues and respond again using the exact delimited format (---SKILL_META---, ---SKILL_MODULE---, ---END_SKILL---) specified in the system prompt.`,
+          content: `Your previous response had the following errors:\n${validationErrors.map((e) => `- ${e}`).join('\n')}\n\nPlease fix these issues and respond again with a corrected JSON object.`,
         },
       ];
 
-      const retryResponse = await deps.llmProvider.generateResponse(systemPrompt, retryMessages, []);
-      if (!retryResponse.textContent) {
-        throw new Error('LLM returned empty response on retry when generating skill');
-      }
+      const retryResult = await deps.llmProvider.generateStructuredResponse(
+        systemPrompt,
+        retryMessages,
+        SKILL_OUTPUT_SCHEMA,
+      ) as unknown as ParsedSkillOutput;
 
-      parsed = parseModuleFromLlm(retryResponse.textContent);
+      parsed = retryResult;
 
       // Enrich OAuth after retry too
       oauthEnrich = enrichParsedOAuth(parsed);
@@ -705,7 +759,6 @@ export async function generateSkill(
         const { otherErrors: retryOtherErrors } = classifyValidationErrors(retryErrors);
 
         if (retryOtherErrors.length === 0 && oauthEnrich.hasUnresolved) {
-          // Only OAuth errors remain after retry — convert to user input request
           return {
             status: 'needs_user_input',
             missingOAuthFields: oauthEnrich.missingOAuthFields,
@@ -717,7 +770,6 @@ export async function generateSkill(
         throw new Error(`Skill generation failed after retry. Errors: ${retryErrors.join('; ')}`);
       }
     } else if (oauthEnrich.hasUnresolved) {
-      // Only OAuth errors — convert to user input request without retrying
       return {
         status: 'needs_user_input',
         missingOAuthFields: oauthEnrich.missingOAuthFields,
@@ -725,13 +777,9 @@ export async function generateSkill(
         partialContext: parsed,
       };
     } else {
-      // Validation errors that aren't classified as OAuth — this shouldn't normally happen
-      // but handle gracefully by throwing
       throw new Error(`Skill generation failed. Errors: ${validationErrors.join('; ')}`);
     }
   } else if (oauthEnrich.hasUnresolved) {
-    // Validation passed but OAuth enrichment has unresolved fields (e.g., validation
-    // doesn't check all fields that enrichment tracks). Return needs_user_input.
     return {
       status: 'needs_user_input',
       missingOAuthFields: oauthEnrich.missingOAuthFields,

@@ -29,8 +29,9 @@ function createMockLlmProvider(textContent = 'LLM response text'): LlmProvider {
   return {
     id: 'mock-provider',
     name: 'Mock LLM',
-    capabilities: { streaming: false, functionCalling: false, vision: false, maxContextTokens: 4096 },
+    capabilities: { streaming: false, functionCalling: false, structuredOutput: false, vision: false, maxContextTokens: 4096 },
     generateResponse: vi.fn().mockResolvedValue(response),
+    generateStructuredResponse: vi.fn().mockResolvedValue({}),
     generateResponseStream: vi.fn(),
   };
 }

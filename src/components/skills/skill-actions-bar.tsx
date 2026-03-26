@@ -7,11 +7,71 @@ import { ExportDialog } from './export-dialog';
 
 export function SkillActionsBar() {
   const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const activeDefinitionId = useSkillStore((s) => s.activeDefinitionId);
   const packages = useSkillStore((s) => s.packages);
+  const selectedFamilyDetail = useSkillStore((s) => s.selectedFamilyDetail);
   const storeApi = useSkillStoreApi();
 
   const [exportJson, setExportJson] = useState<string | null>(null);
 
+  // New domain model actions
+  if (activeDefinitionId && selectedFamilyDetail) {
+    const family = selectedFamilyDetail.family;
+    const isDraft = family.lifecycleStatus === 'draft';
+    const draftVersion = isDraft ? selectedFamilyDetail.versions[0] : null;
+
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-2">
+          {isDraft && draftVersion && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (activeSkillId) {
+                    storeApi.getState().validateDraft(activeSkillId);
+                  }
+                }}
+              >
+                Validate
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => storeApi.getState().activateDraftV2(draftVersion.skillVersionId)}
+              >
+                Activate
+              </Button>
+            </>
+          )}
+
+          {!isDraft && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  const json = await storeApi.getState().exportSkillV2(activeDefinitionId);
+                  setExportJson(json);
+                }}
+              >
+                Export
+              </Button>
+            </>
+          )}
+        </div>
+
+        <ExportDialog
+          open={!!exportJson}
+          onClose={() => setExportJson(null)}
+          json={exportJson ?? ''}
+        />
+      </>
+    );
+  }
+
+  // Legacy package actions
   const selectedPackage = packages.find((p) => p.id === activeSkillId);
   const isDraft = selectedPackage?.lifecycleState === 'draft';
   const isPackage = !!selectedPackage && !isDraft;

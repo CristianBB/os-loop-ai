@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/ui/cn';
 import { SkillStateBadge } from './skill-state-badge';
-import type { SkillPackage, SkillLifecycleState } from '@/types';
+import type { SkillPackage, SkillLifecycleState, SkillFamilyListItem } from '@/types';
 
 export interface SkillCardProps {
   name: string;
@@ -66,4 +66,54 @@ export function packageToCardProps(pkg: SkillPackage): Omit<SkillCardProps, 'onC
     sourceType: pkg.sourceType,
     authorshipOrigin: pkg.authorship.origin,
   };
+}
+
+export function FamilyCard({
+  family,
+  selected,
+  onClick,
+  className,
+}: {
+  family: SkillFamilyListItem;
+  selected?: boolean;
+  onClick?: () => void;
+  className?: string;
+}) {
+  const instanceSummaryParts: string[] = [];
+  if (family.instanceCount > 0) {
+    instanceSummaryParts.push(`${family.instanceCount} instance${family.instanceCount !== 1 ? 's' : ''}`);
+  }
+  if (family.needsReconfigurationInstanceCount > 0) {
+    instanceSummaryParts.push(`${family.needsReconfigurationInstanceCount} needs config`);
+  }
+  const instanceSummary = instanceSummaryParts.join(', ');
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'w-full rounded-lg border p-3 text-left transition-colors hover:bg-accent',
+        selected && 'border-primary bg-accent',
+        className,
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-sm">{family.displayName}</span>
+            <span className="text-xs text-muted-foreground">
+              {family.latestVersion ? `v${family.latestVersion}` : 'No version'}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{family.description}</p>
+        </div>
+        <SkillStateBadge state={family.lifecycleStatus} />
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="capitalize">{family.sourceType}</span>
+        {instanceSummary && <span>&middot; {instanceSummary}</span>}
+      </div>
+    </button>
+  );
 }

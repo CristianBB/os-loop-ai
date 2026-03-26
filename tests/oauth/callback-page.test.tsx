@@ -122,6 +122,74 @@ describe('OAuthCallbackPage', () => {
     vi.useRealTimers();
   });
 
+  it('includes iss parameter in postMessage when present', async () => {
+    const postMessage = vi.fn();
+    setOpener(postMessage);
+    mockUseSearchParams.mockReturnValue(
+      new URLSearchParams('code=abc123&state=xyz789&iss=https%3A%2F%2Faccounts.google.com'),
+    );
+
+    render(<OAuthCallbackPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/authorization complete/i)).toBeInTheDocument();
+    });
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'oauth_callback',
+        state: 'xyz789',
+        code: 'abc123',
+        iss: 'https://accounts.google.com',
+      }),
+      window.location.origin,
+    );
+  });
+
+  it('shows completing-authorization UI in same-window mode when session exists', async () => {
+    setOpener(null);
+    const entries: Array<[string, Record<string, unknown>]> = [
+      ['xyz789', { state: 'xyz789', providerId: 'google', createdAt: new Date().toISOString() }],
+    ];
+    sessionStorage.setItem('osloop_oauth_pending_flows', JSON.stringify(entries));
+
+    mockUseSearchParams.mockReturnValue(new URLSearchParams('code=abc&state=xyz789'));
+
+    render(<OAuthCallbackPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/completing authorization/i)).toBeInTheDocument();
+    });
+
+    sessionStorage.clear();
+  });
+
+  it('dispatches CustomEvent in same-window mode', async () => {
+    setOpener(null);
+    const entries: Array<[string, Record<string, unknown>]> = [
+      ['xyz789', { state: 'xyz789', providerId: 'google', createdAt: new Date().toISOString() }],
+    ];
+    sessionStorage.setItem('osloop_oauth_pending_flows', JSON.stringify(entries));
+
+    const eventSpy = vi.fn();
+    window.addEventListener('oauth-callback-received', eventSpy);
+
+    mockUseSearchParams.mockReturnValue(new URLSearchParams('code=abc&state=xyz789'));
+
+    render(<OAuthCallbackPage />);
+
+    await waitFor(() => {
+      expect(eventSpy).toHaveBeenCalledOnce();
+    });
+
+    const detail = eventSpy.mock.calls[0][0].detail;
+    expect(detail.type).toBe('oauth_callback');
+    expect(detail.state).toBe('xyz789');
+    expect(detail.code).toBe('abc');
+
+    window.removeEventListener('oauth-callback-received', eventSpy);
+    sessionStorage.clear();
+  });
+
   it('does not auto-close when there is no opener', async () => {
     vi.useFakeTimers();
     setOpener(null);

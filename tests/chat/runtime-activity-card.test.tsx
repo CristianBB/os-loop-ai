@@ -77,4 +77,40 @@ describe('RuntimeActivityCard', () => {
     const { container } = render(<RuntimeActivityCard event={event} />);
     expect(container.textContent).toBe('');
   });
+
+  it('tool.completed renders tool name and result payload', () => {
+    const event = makeRuntimeEvent('tool.completed', {
+      toolId: 'skill_execute',
+      toolName: 'skill_execute',
+      result: { emails: [{ subject: 'Hello' }] },
+      duration: 42,
+    });
+    render(<RuntimeActivityCard event={event} />);
+    expect(screen.getByText('skill_execute')).toBeInTheDocument();
+    expect(screen.getByText(/42ms/)).toBeInTheDocument();
+    expect(screen.getByText(/"emails"/)).toBeInTheDocument();
+  });
+
+  it('skill.completed renders result payload', () => {
+    const event = makeRuntimeEvent('skill.completed', {
+      skillId: 'gmail-reader',
+      result: { count: 5 },
+      duration: 100,
+    });
+    render(<RuntimeActivityCard event={event} />);
+    expect(screen.getByText('Skill completed')).toBeInTheDocument();
+    expect(screen.getByText(/100ms/)).toBeInTheDocument();
+    expect(screen.getByText(/"count"/)).toBeInTheDocument();
+  });
+
+  it('tool.completed handles null result gracefully', () => {
+    const event = makeRuntimeEvent('tool.completed', {
+      toolId: 'some_tool',
+      toolName: 'some_tool',
+      result: null,
+      duration: 5,
+    });
+    render(<RuntimeActivityCard event={event} />);
+    expect(screen.getByText('some_tool')).toBeInTheDocument();
+  });
 });

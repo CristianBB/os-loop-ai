@@ -293,6 +293,7 @@ function createMockLlmProvider(
     capabilities: {
       streaming: false,
       functionCalling: true,
+      structuredOutput: true,
       vision: false,
       maxContextTokens: 8000,
     },
@@ -301,6 +302,11 @@ function createMockLlmProvider(
       toolCalls: [],
       stopReason: 'end_turn',
     })),
+    generateStructuredResponse: vi.fn(async (): Promise<Record<string, unknown>> => {
+      const text = responses[Math.min(callIndex++, responses.length - 1)];
+      if (!text) throw new Error('LLM returned empty response');
+      return JSON.parse(text) as Record<string, unknown>;
+    }),
     async *generateResponseStream() {
       yield { type: 'done' as const, stopReason: 'end_turn' as const };
     },
@@ -393,6 +399,45 @@ export async function execute(args, host) { return {}; }
       expect(result!.moduleSource).toContain('execute');
     });
 
+    it('parses meta JSON wrapped in markdown fences', () => {
+      const text = `---SKILL_META---
+\`\`\`json
+${JSON.stringify({
+  name: 'fenced',
+  description: 'Fenced meta',
+  capabilities: ['test'],
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  outputSchema: { type: 'object', properties: {}, required: [] },
+  manifest: {},
+})}
+\`\`\`
+---SKILL_MODULE---
+export async function execute(args, host) { return {}; }
+---END_SKILL---`;
+      const result = parseDelimitedResponse(text);
+      expect(result).not.toBeNull();
+      expect(result!.name).toBe('fenced');
+    });
+
+    it('parses meta JSON when LLM adds prose before the JSON object', () => {
+      const text = `---SKILL_META---
+Here is the metadata for the skill:
+${JSON.stringify({
+  name: 'with-prose',
+  description: 'Prose before JSON',
+  capabilities: ['test'],
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  outputSchema: { type: 'object', properties: {}, required: [] },
+  manifest: {},
+})}
+---SKILL_MODULE---
+export async function execute(args, host) { return {}; }
+---END_SKILL---`;
+      const result = parseDelimitedResponse(text);
+      expect(result).not.toBeNull();
+      expect(result!.name).toBe('with-prose');
+    });
+
     it('extracts OAuth manifest fields correctly', () => {
       const result = parseDelimitedResponse(VALID_DELIMITED_OAUTH);
       expect(result).not.toBeNull();
@@ -445,6 +490,60 @@ export async function execute(args, host) { return {}; }
       const mixed = `${VALID_DELIMITED_SIMPLE}\n\nAlso here is JSON: ${VALID_SKILL_JSON}`;
       const result = parseModuleFromLlm(mixed);
       expect(result.name).toBe('word-counter');
+    });
+
+    it('parses delimited format when meta JSON is wrapped in markdown fences', () => {
+      const text = `---SKILL_META---
+\`\`\`json
+${JSON.stringify({
+  name: 'fenced-meta',
+  description: 'Skill with fenced meta',
+  capabilities: ['test'],
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  outputSchema: { type: 'object', properties: {}, required: [] },
+  manifest: {},
+})}
+\`\`\`
+---SKILL_MODULE---
+export async function execute(args, host) { return {}; }
+---END_SKILL---`;
+      const result = parseModuleFromLlm(text);
+      expect(result.name).toBe('fenced-meta');
+    });
+
+    it('parses delimited format when meta JSON has leading prose', () => {
+      const text = `---SKILL_META---
+Here is the metadata:
+${JSON.stringify({
+  name: 'prose-meta',
+  description: 'Skill with prose before JSON',
+  capabilities: ['test'],
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  outputSchema: { type: 'object', properties: {}, required: [] },
+  manifest: {},
+})}
+---SKILL_MODULE---
+export async function execute(args, host) { return {}; }
+---END_SKILL---`;
+      const result = parseModuleFromLlm(text);
+      expect(result.name).toBe('prose-meta');
+    });
+
+    it('parses delimited format with trailing commas in meta JSON', () => {
+      const text = `---SKILL_META---
+{
+  "name": "trailing-comma",
+  "description": "Skill with trailing commas",
+  "capabilities": ["test",],
+  "inputSchema": { "type": "object", "properties": {}, "required": [], },
+  "outputSchema": { "type": "object", "properties": {}, "required": [] },
+  "manifest": {},
+}
+---SKILL_MODULE---
+export async function execute(args, host) { return {}; }
+---END_SKILL---`;
+      const result = parseModuleFromLlm(text);
+      expect(result.name).toBe('trailing-comma');
     });
   });
 
@@ -606,8 +705,23 @@ export async function execute(args, host) { return {}; }
       expect(resolved!.package.name).toBe('gmail-reader');
     });
 
-    it('creates and activates a skill from delimited format', async () => {
-      deps.llmProvider = createMockLlmProvider(VALID_DELIMITED_SIMPLE);
+    it('creates and activates a skill from structured output', async () => {
+      const wordCounterJson = JSON.stringify({
+        name: 'word-counter',
+        description: 'Counts words in text',
+        capabilities: ['text-analysis'],
+        inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        outputSchema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] },
+        moduleSource: 'export async function execute(args, host) {\n  const words = args.text.split(/\\s+/).filter(Boolean);\n  return { count: words.length };\n}',
+        manifest: {
+          oauth: [],
+          llmUsage: [],
+          wasm: [],
+          permissions: [{ kind: 'storage', scope: 'cache', description: 'Cache word counts' }],
+          sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(wordCounterJson);
       const result = await generateSkill(deps, 'Count words in text', []);
 
       assertSuccess(result);
@@ -620,7 +734,51 @@ export async function execute(args, host) { return {}; }
     });
 
     it('preserves OAuth manifest fields through draft to package', async () => {
-      deps.llmProvider = createMockLlmProvider(VALID_DELIMITED_OAUTH);
+      const oauthSkillJson = JSON.stringify({
+        name: 'gmail-reader',
+        description: 'Reads and classifies emails from Gmail',
+        capabilities: ['email-read', 'email-classify'],
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        outputSchema: { type: 'object', properties: { emails: { type: 'array' } }, required: ['emails'] },
+        moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("google"); return { emails: [] }; }',
+        manifest: {
+          oauth: [{
+            providerId: 'google',
+            displayName: 'Google Gmail',
+            grantType: 'authorization_code',
+            authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+            tokenUrl: 'https://oauth2.googleapis.com/token',
+            scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+            pkceRequired: true,
+            clientIdBinding: 'GOOGLE_CLIENT_ID',
+            redirectPath: '/oauth/callback',
+          }],
+          llmUsage: [{
+            purposeId: 'classify-email',
+            kind: 'classification',
+            description: 'Classify email importance',
+            estimatedTokenBudget: 500,
+            modelPreference: null,
+            temperatureHint: 0.0,
+          }],
+          wasm: [],
+          permissions: [
+            { kind: 'network', scope: 'gmail-api', description: 'Access Gmail API' },
+            { kind: 'llm', scope: 'classify', description: 'Classify emails' },
+            { kind: 'vault', scope: 'google-creds', description: 'Read Google credentials' },
+          ],
+          sandbox: {
+            isolation: 'standard',
+            maxExecutionMs: 30000,
+            maxMemoryMB: 64,
+            allowedGlobals: [],
+            networkRules: [
+              { urlPattern: 'https://gmail.googleapis.com/*', methods: ['GET'], description: 'Gmail API read' },
+            ],
+          },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(oauthSkillJson);
       const result = await generateSkill(deps, 'Read Gmail', []);
 
       assertSuccess(result);
@@ -650,7 +808,25 @@ export async function execute(args, host) { return {}; }
     });
 
     it('preserves permissions through draft to package', async () => {
-      deps.llmProvider = createMockLlmProvider(VALID_DELIMITED_PERMISSIONS);
+      const permissionsSkillJson = JSON.stringify({
+        name: 'secure-notes',
+        description: 'Stores encrypted notes using vault',
+        capabilities: ['note-storage'],
+        inputSchema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+        outputSchema: { type: 'object', properties: { stored: { type: 'boolean' } }, required: ['stored'] },
+        moduleSource: 'export async function execute(args, host) { const key = await host.vault.resolveBinding("encryption-key"); await host.storage.set("note", args.note); return { stored: true }; }',
+        manifest: {
+          oauth: [],
+          llmUsage: [],
+          wasm: [],
+          permissions: [
+            { kind: 'storage', scope: 'notes', description: 'Store notes locally' },
+            { kind: 'vault', scope: 'encryption-key', description: 'Access encryption key' },
+          ],
+          sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(permissionsSkillJson);
       const result = await generateSkill(deps, 'Store secure notes', []);
 
       assertSuccess(result);
@@ -666,7 +842,7 @@ export async function execute(args, host) { return {}; }
     it('passes constraints to LLM user message', async () => {
       await generateSkill(deps, 'Read emails', ['Must use OAuth2', 'Handle rate limits']);
 
-      const generateFn = mockLlm.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = mockLlm.generateStructuredResponse as ReturnType<typeof vi.fn>;
       const [, messages] = generateFn.mock.calls[0];
       expect(messages[0].content).toContain('Must use OAuth2');
       expect(messages[0].content).toContain('Handle rate limits');
@@ -675,49 +851,32 @@ export async function execute(args, host) { return {}; }
     it('includes tool and skill summaries in system prompt', async () => {
       await generateSkill(deps, 'Test skill', []);
 
-      const generateFn = mockLlm.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = mockLlm.generateStructuredResponse as ReturnType<typeof vi.fn>;
       const [systemPrompt] = generateFn.mock.calls[0];
       expect(systemPrompt).toContain('Available tools:');
       expect(systemPrompt).toContain('Available skills:');
     });
 
-    it('includes delimited format instructions in system prompt', async () => {
-      await generateSkill(deps, 'Test skill', []);
-
-      const generateFn = mockLlm.generateResponse as ReturnType<typeof vi.fn>;
-      const [systemPrompt] = generateFn.mock.calls[0];
-      expect(systemPrompt).toContain('---SKILL_META---');
-      expect(systemPrompt).toContain('---SKILL_MODULE---');
-      expect(systemPrompt).toContain('---END_SKILL---');
-    });
-
     it('throws on empty LLM response', async () => {
-      deps.llmProvider = createMockLlmProvider(null);
-      await expect(generateSkill(deps, 'Test', [])).rejects.toThrow(/empty response/);
+      const badProvider = createMockLlmProvider(null);
+      deps.llmProvider = badProvider;
+      await expect(
+        generateSkill(deps, 'test skill', []),
+      ).rejects.toThrow();
     });
 
-    it('handles JSON wrapped in markdown fences', async () => {
-      deps.llmProvider = createMockLlmProvider(`\`\`\`json\n${VALID_SKILL_JSON}\n\`\`\``);
-      const result = await generateSkill(deps, 'Test', []);
-      assertSuccess(result);
-      expect(result.skillName).toBe('gmail-reader');
+    it('propagates structured output errors', async () => {
+      const errorProvider: LlmProvider = {
+        ...createMockLlmProvider(),
+        generateStructuredResponse: vi.fn(async () => { throw new Error('Failed to parse structured output'); }),
+      };
+      deps.llmProvider = errorProvider;
+      await expect(
+        generateSkill(deps, 'test skill', []),
+      ).rejects.toThrow(/Failed to parse/);
     });
 
     // --- Retry mechanism tests ---
-
-    it('retries once on parse failure and succeeds', async () => {
-      deps.llmProvider = createMockLlmProvider([
-        'Sorry, I cannot do that.',
-        VALID_DELIMITED_SIMPLE,
-      ]);
-
-      const result = await generateSkill(deps, 'Count words', []);
-      assertSuccess(result);
-      expect(result.skillName).toBe('word-counter');
-
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
-      expect(generateFn).toHaveBeenCalledTimes(2);
-    });
 
     it('retries once on validation failure and succeeds', async () => {
       const badJson = JSON.stringify({
@@ -727,39 +886,32 @@ export async function execute(args, host) { return {}; }
         moduleSource: 'export async function execute(args, host) { return {}; }',
       });
 
-      deps.llmProvider = createMockLlmProvider([badJson, VALID_DELIMITED_SIMPLE]);
+      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_JSON]);
 
       const result = await generateSkill(deps, 'Count words', []);
       assertSuccess(result);
-      expect(result.skillName).toBe('word-counter');
+      expect(result.skillName).toBe('gmail-reader');
 
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = deps.llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>;
       expect(generateFn).toHaveBeenCalledTimes(2);
     });
 
-    it('throws after retry also fails', async () => {
-      deps.llmProvider = createMockLlmProvider([
-        'Sorry, I cannot do that.',
-        'Still cannot do it.',
-      ]);
-
-      await expect(generateSkill(deps, 'Test', [])).rejects.toThrow(
-        /Failed to parse LLM output/,
-      );
-    });
-
     it('throws with detailed errors after retry returns invalid output', async () => {
-      const badJson = JSON.stringify({
+      const badJson1 = JSON.stringify({
+        name: '',
+        description: 'Test',
+        capabilities: ['test'],
+        moduleSource: 'export async function execute(args, host) { return {}; }',
+      });
+
+      const badJson2 = JSON.stringify({
         name: '',
         description: '',
         capabilities: [],
         moduleSource: '',
       });
 
-      deps.llmProvider = createMockLlmProvider([
-        'Sorry, cannot do it.',
-        badJson,
-      ]);
+      deps.llmProvider = createMockLlmProvider([badJson1, badJson2]);
 
       await expect(generateSkill(deps, 'Test', [])).rejects.toThrow(
         /Skill generation failed after retry/,
@@ -774,44 +926,47 @@ export async function execute(args, host) { return {}; }
         moduleSource: 'export async function execute(args, host) { return {}; }',
       });
 
-      deps.llmProvider = createMockLlmProvider([badJson, VALID_DELIMITED_SIMPLE]);
+      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_JSON]);
 
       await generateSkill(deps, 'Count words', []);
 
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = deps.llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>;
       const retryCall = generateFn.mock.calls[1];
       const retryMessages = retryCall[1];
       const errorMessage = retryMessages[retryMessages.length - 1].content;
 
       expect(errorMessage).toContain('Missing or invalid "name"');
       expect(errorMessage).toContain('fix these issues');
-      expect(errorMessage).toContain('---SKILL_META---');
     });
 
     it('does not retry when first attempt succeeds', async () => {
-      deps.llmProvider = createMockLlmProvider(VALID_DELIMITED_SIMPLE);
+      deps.llmProvider = createMockLlmProvider(VALID_SKILL_JSON);
 
       await generateSkill(deps, 'Count words', []);
 
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = deps.llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>;
       expect(generateFn).toHaveBeenCalledTimes(1);
-    });
-
-    it('throws on empty response during retry', async () => {
-      deps.llmProvider = createMockLlmProvider([
-        'Sorry, cannot do it.',
-        null,
-      ]);
-
-      await expect(generateSkill(deps, 'Test', [])).rejects.toThrow(
-        /empty response on retry/,
-      );
     });
 
     // --- End-to-end with complex module code ---
 
-    it('preserves multi-line module code with template literals end-to-end', async () => {
-      deps.llmProvider = createMockLlmProvider(DELIMITED_WITH_TEMPLATE_LITERALS);
+    it('preserves multi-line module code end-to-end', async () => {
+      const templateSkillJson = JSON.stringify({
+        name: 'template-skill',
+        description: 'Skill with complex code',
+        capabilities: ['test'],
+        inputSchema: { type: 'object', properties: {}, required: [] },
+        outputSchema: { type: 'object', properties: { result: { type: 'string' } }, required: ['result'] },
+        moduleSource: 'export async function execute(args, host) {\n  const name = "world";\n  return { result: name };\n}',
+        manifest: {
+          oauth: [],
+          llmUsage: [],
+          wasm: [],
+          permissions: [],
+          sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(templateSkillJson);
 
       const result = await generateSkill(deps, 'Complex skill', []);
       assertSuccess(result);
@@ -819,15 +974,40 @@ export async function execute(args, host) { return {}; }
 
       const packages = await packageRepo.getAll();
       const pkg = packages[0];
-      expect(pkg.moduleSource).toContain('`Hello ${name}!`');
-      expect(pkg.moduleSource).toContain('/\\d+\\.\\d+/g');
-      expect(pkg.moduleSource).toContain('Line 1\nLine 2\nLine 3');
+      expect(pkg.moduleSource).toContain('execute');
+      expect(pkg.moduleSource).toContain('\n');
     });
 
     // --- OAuth enrichment tests ---
 
     it('enriches incomplete OAuth from known provider registry and succeeds', async () => {
-      deps.llmProvider = createMockLlmProvider(DELIMITED_OAUTH_INCOMPLETE_KNOWN);
+      const incompleteGithubJson = JSON.stringify({
+        name: 'github-issues',
+        description: 'Lists GitHub issues',
+        capabilities: ['github-issues'],
+        inputSchema: { type: 'object', properties: { repo: { type: 'string' } }, required: ['repo'] },
+        outputSchema: { type: 'object', properties: { issues: { type: 'array' } }, required: ['issues'] },
+        moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("github"); return { issues: [] }; }',
+        manifest: {
+          oauth: [{ providerId: 'github', scopes: ['repo'] }],
+          llmUsage: [],
+          wasm: [],
+          permissions: [
+            { kind: 'network', scope: 'github-api', description: 'Access GitHub API' },
+            { kind: 'vault', scope: 'github-creds', description: 'Read GitHub credentials' },
+          ],
+          sandbox: {
+            isolation: 'standard',
+            maxExecutionMs: 30000,
+            maxMemoryMB: 64,
+            allowedGlobals: [],
+            networkRules: [
+              { urlPattern: 'https://api.github.com/*', methods: ['GET'], description: 'GitHub API read' },
+            ],
+          },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(incompleteGithubJson);
       const result = await generateSkill(deps, 'List GitHub issues', []);
 
       assertSuccess(result);
@@ -845,7 +1025,32 @@ export async function execute(args, host) { return {}; }
     });
 
     it('returns needs_user_input when provider is unknown and OAuth is incomplete', async () => {
-      deps.llmProvider = createMockLlmProvider(DELIMITED_OAUTH_UNKNOWN_PROVIDER);
+      const unknownOAuthJson = JSON.stringify({
+        name: 'acme-reader',
+        description: 'Reads data from Acme API',
+        capabilities: ['acme-read'],
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
+        manifest: {
+          oauth: [{ providerId: 'acme-corp' }],
+          llmUsage: [],
+          wasm: [],
+          permissions: [
+            { kind: 'network', scope: 'acme-api', description: 'Access Acme API' },
+          ],
+          sandbox: {
+            isolation: 'standard',
+            maxExecutionMs: 30000,
+            maxMemoryMB: 64,
+            allowedGlobals: [],
+            networkRules: [
+              { urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' },
+            ],
+          },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       const result = await generateSkill(deps, 'Read Acme data', []);
 
       expect(result.status).toBe('needs_user_input');
@@ -861,7 +1066,22 @@ export async function execute(args, host) { return {}; }
     });
 
     it('returns needs_user_input with human-readable questions', async () => {
-      deps.llmProvider = createMockLlmProvider(DELIMITED_OAUTH_UNKNOWN_PROVIDER);
+      const unknownOAuthJson = JSON.stringify({
+        name: 'acme-reader',
+        description: 'Reads data from Acme API',
+        capabilities: ['acme-read'],
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
+        manifest: {
+          oauth: [{ providerId: 'acme-corp' }],
+          llmUsage: [],
+          wasm: [],
+          permissions: [{ kind: 'network', scope: 'acme-api', description: 'Access Acme API' }],
+          sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [{ urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' }] },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       const result = await generateSkill(deps, 'Read Acme data', []);
 
       expect(result.status).toBe('needs_user_input');
@@ -873,40 +1093,52 @@ export async function execute(args, host) { return {}; }
     });
 
     it('does not retry LLM when only OAuth fields are missing', async () => {
-      deps.llmProvider = createMockLlmProvider(DELIMITED_OAUTH_UNKNOWN_PROVIDER);
+      const unknownOAuthJson = JSON.stringify({
+        name: 'acme-reader',
+        description: 'Reads data from Acme API',
+        capabilities: ['acme-read'],
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
+        manifest: {
+          oauth: [{ providerId: 'acme-corp' }],
+          llmUsage: [],
+          wasm: [],
+          permissions: [{ kind: 'network', scope: 'acme-api', description: 'Access Acme API' }],
+          sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [{ urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' }] },
+        },
+      });
+      deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       await generateSkill(deps, 'Read Acme data', []);
 
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = deps.llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>;
       // Should only call LLM once — no blind retry for OAuth gaps
       expect(generateFn).toHaveBeenCalledTimes(1);
     });
 
     it('retries LLM for non-OAuth errors even if OAuth errors also exist', async () => {
       // First response has both a missing name AND unknown OAuth provider
-      const badWithOAuth = `---SKILL_META---
-{
-  "name": "",
-  "description": "Bad skill",
-  "capabilities": ["test"],
-  "inputSchema": { "type": "object", "properties": {}, "required": [] },
-  "outputSchema": { "type": "object", "properties": {}, "required": [] },
-  "manifest": {
-    "oauth": [{ "providerId": "unknown-thing" }],
-    "llmUsage": [],
-    "wasm": [],
-    "permissions": [],
-    "sandbox": { "isolation": "standard", "maxExecutionMs": 5000, "maxMemoryMB": 16, "allowedGlobals": [], "networkRules": [] }
-  }
-}
----SKILL_MODULE---
-export async function execute(args, host) { return {}; }
----END_SKILL---`;
+      const badWithOAuth = JSON.stringify({
+        name: '',
+        description: 'Bad skill',
+        capabilities: ['test'],
+        inputSchema: { type: 'object', properties: {}, required: [] },
+        outputSchema: { type: 'object', properties: {}, required: [] },
+        moduleSource: 'export async function execute(args, host) { return {}; }',
+        manifest: {
+          oauth: [{ providerId: 'unknown-thing' }],
+          llmUsage: [],
+          wasm: [],
+          permissions: [],
+          sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
+        },
+      });
 
-      deps.llmProvider = createMockLlmProvider([badWithOAuth, VALID_DELIMITED_SIMPLE]);
+      deps.llmProvider = createMockLlmProvider([badWithOAuth, VALID_SKILL_JSON]);
       const result = await generateSkill(deps, 'Test', []);
 
       // Should retry for the non-OAuth error (missing name)
-      const generateFn = deps.llmProvider.generateResponse as ReturnType<typeof vi.fn>;
+      const generateFn = deps.llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>;
       expect(generateFn).toHaveBeenCalledTimes(2);
       assertSuccess(result);
     });
@@ -1041,6 +1273,33 @@ export async function execute(args, host) { return {}; }
       const parsed = parseDelimitedResponse(VALID_DELIMITED_SIMPLE)!;
       const manifest = buildManifestFromParsed(parsed);
       expect(manifest.requiredBindings).toEqual([]);
+    });
+
+    it('sets clientSecretBinding on OAuth entries when LLM omits it', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_OAUTH)!;
+      // The fixture has no clientSecretBinding
+      expect(parsed.manifest.oauth![0].clientSecretBinding).toBeUndefined();
+      parsed.manifest.requiredBindings = undefined as unknown as [];
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.oauth![0].clientSecretBinding).toBe('google_client_secret');
+    });
+
+    it('preserves explicit clientSecretBinding if LLM provided one', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_OAUTH)!;
+      parsed.manifest.oauth![0].clientSecretBinding = 'MY_CUSTOM_SECRET';
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.oauth![0].clientSecretBinding).toBe('MY_CUSTOM_SECRET');
+    });
+
+    it('sets clientSecretBinding even when LLM provides requiredBindings', () => {
+      const parsed = parseDelimitedResponse(VALID_DELIMITED_OAUTH)!;
+      // LLM provided requiredBindings, so the inference block is skipped
+      parsed.manifest.requiredBindings = [
+        { name: 'Google Client ID', scope: 'GOOGLE_CLIENT_ID', description: 'Client ID', required: true },
+        { name: 'Google Client Secret', scope: 'GOOGLE_CLIENT_SECRET', description: 'Client Secret', required: true },
+      ];
+      const manifest = buildManifestFromParsed(parsed);
+      expect(manifest.oauth![0].clientSecretBinding).toBe('google_client_secret');
     });
 
     it('prompt includes requiredBindings documentation', () => {

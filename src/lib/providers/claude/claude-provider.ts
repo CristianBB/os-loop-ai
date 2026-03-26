@@ -6,6 +6,7 @@ import type {
   ToolDefinition,
   ToolCallRequest,
   NormalizedMessage,
+  StructuredOutputSchema,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
@@ -65,6 +66,7 @@ export class ClaudeProvider implements LlmProvider {
     this.capabilities = {
       streaming: config.model.supportsStreaming,
       functionCalling: config.model.supportsFunctionCalling,
+      structuredOutput: config.model.supportsStructuredOutput ?? false,
       vision: config.model.supportsVision,
       maxContextTokens: config.model.maxContextTokens,
     };
@@ -219,6 +221,65 @@ export class ClaudeProvider implements LlmProvider {
     }
 
     yield { type: 'done', stopReason };
+  }
+
+  async generateStructuredResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    outputSchema: StructuredOutputSchema,
+  ): Promise<Record<string, unknown>> {
+    const apiKey = await this.getApiKey();
+    const { system, messages: claudeMessages } = toClaudeRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const body: Record<string, unknown> = {
+      model: this.config.model.modelId,
+      max_tokens: DEFAULT_MAX_TOKENS,
+      system,
+      messages: claudeMessages,
+      output_config: {
+        format: {
+          type: 'json_schema',
+          schema: outputSchema.schema,
+        },
+      },
+    };
+
+    const response = await this.fetchWithErrorHandling(
+      `${this.baseUrl}/messages`,
+      {
+        method: 'POST',
+        headers: this.buildHeaders(apiKey),
+        body: JSON.stringify(body),
+      },
+    );
+
+    const result = (await response.json()) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+
+    const textBlock = result.content?.find((b) => b.type === 'text');
+    if (!textBlock?.text) {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'No text in structured output response',
+        providerId: this.id,
+        vendor: 'claude',
+      });
+    }
+
+    try {
+      return JSON.parse(textBlock.text) as Record<string, unknown>;
+    } catch {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'Failed to parse structured output as JSON',
+        providerId: this.id,
+        vendor: 'claude',
+      });
+    }
   }
 
   private buildHeaders(apiKey: string): Record<string, string> {

@@ -22,6 +22,7 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
       maxContextTokens: 200000,
       supportsVision: true,
       supportsFunctionCalling: true,
+      supportsStructuredOutput: true,
       supportsStreaming: true,
     },
     apiKeySecretName: 'claude-key',
@@ -223,5 +224,40 @@ describe('ClaudeProvider', () => {
     await provider.generateResponse('system', [], []);
     expect(capturedBody.max_tokens).toBeDefined();
     expect(typeof capturedBody.max_tokens).toBe('number');
+  });
+
+  it('generateStructuredResponse sends output_config and returns parsed JSON', async () => {
+    let capturedBody: Record<string, unknown> = {};
+    server.use(
+      http.post(`${BASE_URL}/messages`, async ({ request }) => {
+        capturedBody = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({
+          content: [{ type: 'text', text: '{"name":"test-skill","value":42}' }],
+          stop_reason: 'end_turn',
+        });
+      }),
+    );
+
+    const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
+    const result = await provider.generateStructuredResponse(
+      'system prompt',
+      [{ role: 'user', content: 'generate' }],
+      { name: 'test_schema', schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] } },
+    );
+
+    expect(result).toEqual({ name: 'test-skill', value: 42 });
+    expect(capturedBody.output_config).toEqual({
+      format: {
+        type: 'json_schema',
+        schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] },
+      },
+    });
+    // Should NOT have tools
+    expect(capturedBody.tools).toBeUndefined();
+  });
+
+  it('declares structuredOutput capability', () => {
+    const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
+    expect(provider.capabilities.structuredOutput).toBe(true);
   });
 });

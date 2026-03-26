@@ -134,6 +134,7 @@ function createStubToolRegistry() {
 function createStubSkillRegistry() {
   return {
     register: () => {},
+    registerLegacy: () => {},
     unregister: () => {},
     get: () => undefined,
     getAll: () => [],

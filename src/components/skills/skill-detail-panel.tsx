@@ -13,11 +13,21 @@ import { SkillStateBadge } from './skill-state-badge';
 import { Button } from '@/components/ui/button';
 import { SourceCodeViewer } from './source-code-viewer';
 import { BindingSetupStatus } from './binding-setup-status';
+import { VersionList } from './version-list';
+import { InstanceList } from './instance-list';
+import { InstanceDetail } from './instance-detail';
+import type { UUIDv7 } from '@/types';
 
 export function SkillDetailPanel() {
   const detailMode = useSkillStore((s) => s.detailMode);
   const activeSkillId = useSkillStore((s) => s.activeSkillId);
+  const activeDefinitionId = useSkillStore((s) => s.activeDefinitionId);
   const packages = useSkillStore((s) => s.packages);
+
+  // New domain model takes priority
+  if (activeDefinitionId && detailMode === 'skill') {
+    return <FamilyDetailView />;
+  }
 
   if (detailMode === 'skill') {
     const selectedPackage = packages.find((pkg) => pkg.id === activeSkillId);
@@ -35,6 +45,87 @@ export function SkillDetailPanel() {
   return (
     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
       Select a skill to view details
+    </div>
+  );
+}
+
+function FamilyDetailView() {
+  const detail = useSkillStore((s) => s.selectedFamilyDetail);
+  const [selectedInstanceId, setSelectedInstanceId] = useState<UUIDv7 | null>(null);
+
+  if (!detail) {
+    return <div className="p-4 text-sm text-muted-foreground">Loading family details...</div>;
+  }
+
+  const { family, versions, instances } = detail;
+  const selectedInstance = selectedInstanceId
+    ? instances.find((i) => i.skillInstanceId === selectedInstanceId)
+    : null;
+
+  // Draft family — show draft editing experience
+  if (family.lifecycleStatus === 'draft') {
+    return (
+      <div className="space-y-4 p-4">
+        <SkillActionsBar />
+        <DraftEditor />
+        <div className="border-t pt-4">
+          <h3 className="mb-2 text-sm font-semibold">Validation</h3>
+          <ValidationPanel />
+        </div>
+        <div className="border-t pt-4">
+          <h3 className="mb-2 text-sm font-semibold">Test Execution</h3>
+          <ExecutionPanel />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-4">
+      <SkillActionsBar />
+
+      <div className="rounded-lg border p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{family.displayName}</h2>
+            <p className="text-xs text-muted-foreground">
+              {family.slug} &middot; {family.sourceType}
+              {family.latestVersion && ` &middot; v${family.latestVersion}`}
+            </p>
+          </div>
+          <SkillStateBadge state={family.lifecycleStatus} />
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">{family.description}</p>
+      </div>
+
+      <details open>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Versions ({versions.length})
+        </summary>
+        <div className="mt-3">
+          <VersionList versions={versions} />
+        </div>
+      </details>
+
+      <details open>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Instances ({instances.length})
+        </summary>
+        <div className="mt-3">
+          <InstanceList
+            instances={instances}
+            selectedInstanceId={selectedInstanceId}
+            onSelect={setSelectedInstanceId}
+          />
+        </div>
+      </details>
+
+      {selectedInstance && (
+        <div className="border-t pt-4">
+          <h3 className="mb-2 text-sm font-semibold">Instance Detail</h3>
+          <InstanceDetail instance={selectedInstance} versions={versions} />
+        </div>
+      )}
     </div>
   );
 }

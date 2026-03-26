@@ -57,9 +57,9 @@ export function StepDetailView({ className }: { className?: string }) {
           <h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Tool Call</h3>
           <div className="rounded-lg border border-border p-3 text-sm">
             <p className="font-medium">{step.toolName}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Args: {JSON.stringify(step.args).slice(0, 200)}
-            </p>
+            <pre className="mt-1 overflow-x-auto text-xs text-muted-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
+              {JSON.stringify(step.args, null, 2)}
+            </pre>
           </div>
         </div>
 
@@ -70,7 +70,9 @@ export function StepDetailView({ className }: { className?: string }) {
             {step.isError ? (
               <p className="text-destructive">Error: {step.result}</p>
             ) : (
-              <p className="text-muted-foreground">{truncate(step.result, 300)}</p>
+              <pre className="overflow-x-auto text-xs text-muted-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
+                {tryFormatJson(step.result)}
+              </pre>
             )}
           </div>
         </div>
@@ -89,6 +91,10 @@ export function StepDetailView({ className }: { className?: string }) {
   );
 }
 
-function truncate(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max) + '...' : text;
+function tryFormatJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
 }

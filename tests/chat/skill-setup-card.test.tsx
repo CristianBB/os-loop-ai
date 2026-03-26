@@ -41,7 +41,7 @@ function createTestVaultDeps(): VaultStoreDeps {
       async delete(id) { secretStore.delete(id); },
       async count() { return secretStore.size; },
       async clear() { secretStore.clear(); },
-      async getByName(name) { return [...secretStore.values()].find((s: { name: string }) => s.name === name) as Awaited<ReturnType<VaultStoreDeps['secretRepo']['getByName']>>; },
+      async getByName(name) { return [...secretStore.values()].find((s) => (s as { name: string }).name === name) as Awaited<ReturnType<VaultStoreDeps['secretRepo']['getByName']>>; },
     } as VaultStoreDeps['secretRepo'],
     bindingRepo: {
       async get(id) { return bindingStore.get(id); },
