@@ -1143,7 +1143,43 @@ The system prompt is assembled from three layers:
 
 Capability states: `active` (working now), `not_configured` (needs user action), `unavailable` (not in environment).
 
+The snapshot now also includes environment-aware data:
+
+| Capability | State Logic |
+|------------|-------------|
+| MCP Servers | List of connected servers with name, status, and tool count |
+| Filesystem Handles | Count of granted file/directory handles |
+| Scheduled Tasks | Count of active scheduler tasks |
+| Wake Lock | Available/active state plus user preference |
+
+These are formatted in the system prompt so the agent sees connected MCP servers, filesystem access, and scheduler state in every turn.
+
 The agent is instructed to only describe capabilities that appear in its Runtime Status section and to never claim capabilities it cannot verify.
+
+### Capability Awareness & Environment State
+
+The agent self-evolution system (`src/lib/runtime/environment-state/`) provides reactive, event-driven awareness of the runtime environment.
+
+**EnvironmentStateStore** — An in-memory store created per agent run that:
+- Seeds initial state from MCP connection manager, filesystem handle repo, scheduler task repo, and wake lock manager
+- Subscribes to `RuntimeEventBus` events for live incremental updates (MCP connect/disconnect, wake lock acquire/release, scheduler triggers)
+- Returns a frozen `EnvironmentState` snapshot on demand via `getState()`
+- Disposes all subscriptions when the run completes
+
+**Agent Tooling for Environment Management:**
+
+| Tool | Purpose |
+|------|---------|
+| `runtime_get_capability_snapshot` | Comprehensive snapshot of all capabilities: MCP servers (with tools/resources/prompts), filesystem handles, wake lock, scheduler tasks, policy constraints. Supports `skillScope` for filtered views. |
+| `runtime_assess_long_running_risk` | Advisory tool: assesses risk level (low/medium/high/critical) based on task duration and interruption sensitivity. Returns wake lock recommendation, mitigations, and resumability notes. Never auto-acquires wake lock. |
+| `runtime_get_capability_overview` | Basic overview: tool count, MCP server count, wake lock status, handle count, task count. |
+
+**Skill-Aware Capability Filtering:** When `runtime_get_capability_snapshot` is called with a `skillScope` parameter, it filters filesystem handles to those granted to the skill and evaluates policy to determine which MCP tools the skill can access.
+
+**Key files:**
+- `src/lib/runtime/environment-state/environment-state-store.ts` — Reactive state store
+- `src/lib/tools/handlers/runtime/runtime-get-capability-snapshot.ts` — Comprehensive snapshot tool
+- `src/lib/tools/handlers/runtime/runtime-assess-long-running-risk.ts` — Wake lock advisory tool
 
 ### Policy Engine
 
@@ -1534,8 +1570,10 @@ These tools are registered per-run and provide the model with its full capabilit
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
 | `device_request_wake_lock` | Request screen wake lock to prevent device sleep during long tasks | Never |
 | `device_release_wake_lock` | Release a previously acquired screen wake lock | Never |
+| `runtime_get_capability_snapshot` | Comprehensive snapshot of all capabilities: MCP servers, filesystem handles, wake lock, scheduler, tools, policy constraints. Supports skill-scoped filtering. | Never |
+| `runtime_assess_long_running_risk` | Advisory tool: assess risk of long-running task and get wake lock recommendation, mitigations, and resumability notes. Does not auto-acquire wake lock. | Never |
 
-Total: **20 tools** (3 built-in + 17 runtime)
+Total: **22 tools** (3 built-in + 19 runtime)
 
 ### Tool Manifest
 

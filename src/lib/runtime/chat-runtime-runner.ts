@@ -96,6 +96,9 @@ import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-conn
 import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
 import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
 import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
+import { createEnvironmentStateStore } from '@/lib/runtime/environment-state';
+import { createRuntimeGetCapabilitySnapshotHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-snapshot';
+import { createRuntimeAssessLongRunningRiskHandler } from '@/lib/tools/handlers/runtime/runtime-assess-long-running-risk';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -686,6 +689,42 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
       }
 
+      // Create EnvironmentStateStore for reactive capability awareness
+      const environmentState = await createEnvironmentStateStore({
+        eventBus: deps.eventBus,
+        mcpConnectionManager: deps.mcpConnectionManager,
+        filesystemHandleRepo: deps.filesystemHandleRepo,
+        scheduledTaskRepo: deps.scheduledTaskRepo,
+        wakeLockManager: deps.wakeLockManager,
+        getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+        tsGen: deps.tsGen,
+      });
+
+      // Register capability awareness tools
+      if (deps.wakeLockManager) {
+        toolRegistry.register(createRuntimeGetCapabilitySnapshotHandler({
+          environmentState,
+          toolRegistry,
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          mcpConnectionManager: deps.mcpConnectionManager,
+        }));
+        toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Build environment data from state store for system prompt
+      const envState = environmentState.getState();
+      const mcpServerSummaries = [...envState.mcpServers.values()].map(s => ({
+        serverId: s.serverId,
+        serverName: s.serverName,
+        status: s.status,
+        toolCount: s.toolCount,
+      }));
+
       const toolSummaries = toolRegistry.summaries();
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
@@ -702,6 +741,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
         wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        mcpServers: mcpServerSummaries,
+        filesystemHandleCount: envState.filesystemHandles.size,
+        schedulerTaskCount: envState.schedulerTasks.size,
       });
 
       await executeRun(
@@ -1022,6 +1064,41 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
       }
 
+      // Create EnvironmentStateStore for resume path
+      const environmentState = await createEnvironmentStateStore({
+        eventBus: deps.eventBus,
+        mcpConnectionManager: deps.mcpConnectionManager,
+        filesystemHandleRepo: deps.filesystemHandleRepo,
+        scheduledTaskRepo: deps.scheduledTaskRepo,
+        wakeLockManager: deps.wakeLockManager,
+        getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+        tsGen: deps.tsGen,
+      });
+
+      // Register capability awareness tools (resume path)
+      if (deps.wakeLockManager) {
+        toolRegistry.register(createRuntimeGetCapabilitySnapshotHandler({
+          environmentState,
+          toolRegistry,
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          mcpConnectionManager: deps.mcpConnectionManager,
+        }));
+        toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      const envState = environmentState.getState();
+      const mcpServerSummaries = [...envState.mcpServers.values()].map(s => ({
+        serverId: s.serverId,
+        serverName: s.serverName,
+        status: s.status,
+        toolCount: s.toolCount,
+      }));
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -1034,6 +1111,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
         wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        mcpServers: mcpServerSummaries,
+        filesystemHandleCount: envState.filesystemHandles.size,
+        schedulerTaskCount: envState.schedulerTasks.size,
       });
 
       await executeRunFromCheckpoint(

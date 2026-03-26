@@ -78,3 +78,9 @@ export { createRuntimeGetWakeLockStatusHandler, RUNTIME_GET_WAKE_LOCK_STATUS_MAN
 
 export type { McpServerListExposedDeps } from './mcp-server-list-exposed';
 export { createMcpServerListExposedHandler, MCP_SERVER_LIST_EXPOSED_MANIFEST } from './mcp-server-list-exposed';
+
+export type { RuntimeGetCapabilitySnapshotDeps } from './runtime-get-capability-snapshot';
+export { createRuntimeGetCapabilitySnapshotHandler, RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST } from './runtime-get-capability-snapshot';
+
+export type { RuntimeAssessLongRunningRiskDeps } from './runtime-assess-long-running-risk';
+export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST } from './runtime-assess-long-running-risk';

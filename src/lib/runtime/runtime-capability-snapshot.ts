@@ -8,6 +8,13 @@ export interface CapabilityEntry {
   detail: string;
 }
 
+export interface McpServerSummaryEntry {
+  serverId: string;
+  serverName: string;
+  status: string;
+  toolCount: number;
+}
+
 export interface RuntimeCapabilitySnapshot {
   llmProvider: CapabilityEntry;
   voice: CapabilityEntry;
@@ -19,6 +26,9 @@ export interface RuntimeCapabilitySnapshot {
   wakeLock: CapabilityEntry;
   tools: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; capabilities: string[] }>;
+  mcpServers: McpServerSummaryEntry[];
+  filesystemHandleCount: number;
+  schedulerTaskCount: number;
   onboardingStage: string;
   locale: string;
   pendingApprovalCount: number;
@@ -42,6 +52,10 @@ export interface RuntimeCapabilitySnapshotInput {
   locale: string;
   pendingApprovalCount: number;
   wakeLockAvailable?: boolean;
+  mcpServers?: McpServerSummaryEntry[];
+  filesystemHandleCount?: number;
+  schedulerTaskCount?: number;
+  schedulerTaskNames?: string[];
 }
 
 export function buildRuntimeCapabilitySnapshot(
@@ -162,6 +176,9 @@ export function buildRuntimeCapabilitySnapshot(
       description: s.description,
       capabilities: s.capabilities,
     })),
+    mcpServers: input.mcpServers ?? [],
+    filesystemHandleCount: input.filesystemHandleCount ?? 0,
+    schedulerTaskCount: input.schedulerTaskCount ?? 0,
     onboardingStage: input.onboardingStage,
     locale: input.locale,
     pendingApprovalCount: input.pendingApprovalCount,
@@ -200,6 +217,24 @@ export function formatCapabilitySnapshotForPrompt(
   sections.push(`- Language: ${snapshot.locale}`);
   if (snapshot.pendingApprovalCount > 0) {
     sections.push(`- Pending Approvals: ${snapshot.pendingApprovalCount}`);
+  }
+
+  // MCP Servers section
+  if (snapshot.mcpServers.length > 0) {
+    const serverLines = snapshot.mcpServers
+      .map((s) => `- ${s.serverName} [${s.status}] (${s.toolCount} tools)`)
+      .join('\n');
+    sections.push(`\n### Connected MCP Servers\n${serverLines}`);
+  }
+
+  // Filesystem section
+  if (snapshot.filesystemHandleCount > 0) {
+    sections.push(`- Filesystem Handles: ${snapshot.filesystemHandleCount} granted`);
+  }
+
+  // Scheduler section
+  if (snapshot.schedulerTaskCount > 0) {
+    sections.push(`- Scheduled Tasks: ${snapshot.schedulerTaskCount} active`);
   }
 
   if (snapshot.tools.length > 0) {
