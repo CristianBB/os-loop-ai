@@ -60,7 +60,13 @@ export type RuntimeEventType =
   | 'mcp.server.disconnected'
   | 'mcp.server.error'
   | 'mcp.tool.called'
-  | 'mcp.capabilities.discovered';
+  | 'mcp.capabilities.discovered'
+  | 'mcp-server.started'
+  | 'mcp-server.stopped'
+  | 'mcp-server.tool.called'
+  | 'mcp-server.tool.denied'
+  | 'mcp-server.resource.read'
+  | 'mcp-server.resource.denied';
 
 // --- Payload interfaces for each event type ---
 
@@ -419,6 +425,37 @@ export interface McpCapabilitiesDiscoveredPayload {
   promptCount: number;
 }
 
+// --- MCP server (local) event payloads ---
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface McpLocalServerStartedPayload {}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface McpLocalServerStoppedPayload {}
+
+export interface McpLocalServerToolCalledPayload {
+  toolName: string;
+  argsSanitized: Record<string, unknown>;
+  resultSummary: string;
+  duration: number;
+  success: boolean;
+  error: string | null;
+}
+
+export interface McpLocalServerToolDeniedPayload {
+  toolName: string;
+  reason: string;
+}
+
+export interface McpLocalServerResourceReadPayload {
+  uri: string;
+}
+
+export interface McpLocalServerResourceDeniedPayload {
+  uri: string;
+  reason: string;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -479,6 +516,12 @@ export interface RuntimeEventPayloadMap {
   'mcp.server.error': McpServerErrorPayload;
   'mcp.tool.called': McpToolCalledPayload;
   'mcp.capabilities.discovered': McpCapabilitiesDiscoveredPayload;
+  'mcp-server.started': McpLocalServerStartedPayload;
+  'mcp-server.stopped': McpLocalServerStoppedPayload;
+  'mcp-server.tool.called': McpLocalServerToolCalledPayload;
+  'mcp-server.tool.denied': McpLocalServerToolDeniedPayload;
+  'mcp-server.resource.read': McpLocalServerResourceReadPayload;
+  'mcp-server.resource.denied': McpLocalServerResourceDeniedPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -556,3 +599,9 @@ export type McpServerDisconnectedEvent = RuntimeEventOf<'mcp.server.disconnected
 export type McpServerErrorEvent = RuntimeEventOf<'mcp.server.error'>;
 export type McpToolCalledEvent = RuntimeEventOf<'mcp.tool.called'>;
 export type McpCapabilitiesDiscoveredEvent = RuntimeEventOf<'mcp.capabilities.discovered'>;
+export type McpLocalServerStartedEvent = RuntimeEventOf<'mcp-server.started'>;
+export type McpLocalServerStoppedEvent = RuntimeEventOf<'mcp-server.stopped'>;
+export type McpLocalServerToolCalledEvent = RuntimeEventOf<'mcp-server.tool.called'>;
+export type McpLocalServerToolDeniedEvent = RuntimeEventOf<'mcp-server.tool.denied'>;
+export type McpLocalServerResourceReadEvent = RuntimeEventOf<'mcp-server.resource.read'>;
+export type McpLocalServerResourceDeniedEvent = RuntimeEventOf<'mcp-server.resource.denied'>;

@@ -2220,6 +2220,68 @@ Skills can declare MCP requirements:
 
 ---
 
+## MCP (Model Context Protocol) Server
+
+OS Loop AI also exposes itself as a local MCP server, allowing external MCP clients (browser extensions, other tabs, embedded agents) to access OS Loop AI's capabilities through a controlled interface.
+
+### Architecture
+
+```
+External MCP Client (browser ext / other tab)
+        │
+        ▼  (BroadcastChannel / MessageChannel)
+  LocalMcpServer
+        │
+        ├── CapabilityFirewall (allowlist + rules)
+        │
+        ├── Tools
+        │     ├── osloop.search_memory  → MemorySearchService
+        │     ├── osloop.run_skill      → SkillExecutionService
+        │     └── osloop.get_run_status → RunRuntimeManager
+        │
+        ├── Resources
+        │     ├── memory://recent       → Recent memories
+        │     ├── skills://installed    → Installed skill summaries
+        │     └── runs://active         → Active run projections
+        │
+        └── Event Bus (audit: mcp-server.* events)
+```
+
+### Key Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `LocalMcpServer` | `src/lib/mcp-server/core/local-mcp-server.ts` | JSON-RPC 2.0 request router with lifecycle |
+| `McpServerTransport` | `src/lib/mcp-server/core/mcp-server-transport.ts` | MessageChannel + BroadcastChannel transports |
+| `CapabilityFirewall` | `src/lib/mcp-server/firewall/capability-firewall.ts` | Allowlist + rule-based access control |
+| `SearchMemoryTool` | `src/lib/mcp-server/tools/search-memory-tool.ts` | Exposes memory search to external clients |
+| `RunSkillTool` | `src/lib/mcp-server/tools/run-skill-tool.ts` | Exposes skill execution to external clients |
+| `GetRunStatusTool` | `src/lib/mcp-server/tools/get-run-status-tool.ts` | Exposes run status to external clients |
+
+### Capability Firewall
+
+The firewall enforces strict access control:
+
+- **Allowlist-based**: only explicitly allowed tools and resources are accessible
+- **External MCP block**: tools prefixed with `mcp_` are always blocked to prevent MCP client → OS Loop server → MCP external chaining
+- **Sensitive URI block**: `vault://`, `credentials://`, `filesystem://` resources are always blocked
+- **Custom rules**: extend via `FirewallRule` interface (mirrors `PolicyRule` pattern)
+- **Default deny**: any tool/resource not explicitly allowed is blocked
+
+### Data Sanitization
+
+All outputs are sanitized before returning to external clients:
+- Embedding vectors (`Float32Array`) stripped from memory results
+- Internal state (`eventBuffer`, `abortController`) stripped from run handles
+- Tool arguments sanitized via existing `sanitizeToolArgs`
+- Results summarized via existing `summarizeToolResult`
+
+### Events
+
+6 MCP server event types: `mcp-server.started`, `mcp-server.stopped`, `mcp-server.tool.called`, `mcp-server.tool.denied`, `mcp-server.resource.read`, `mcp-server.resource.denied`
+
+---
+
 ## Voice Interaction System
 
 Voice interactions run through the same normalized event-driven runtime as text chat. Voice is an input/output modality layer — transcribed speech feeds into the chat runtime runner as a normal user message, and TTS synthesizes the response. The runtime engine is unmodified; voice state is tracked separately and synchronized via the event bus.
