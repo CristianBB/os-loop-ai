@@ -2420,7 +2420,7 @@ All outputs are sanitized before returning to external clients:
 
 ## OS Loop Bridge (Optional Native Companion)
 
-The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, sleep prevention (awake), and native task scheduling. The bridge is entirely optional — the web app functions fully without it.
+The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, and sleep prevention (awake). The bridge is entirely optional — the web app functions fully without it.
 
 ### Architecture
 
@@ -2448,7 +2448,7 @@ Web App (browser)
 - **Discovery**: Ordered probe of ports 46321–46330 at `http://127.0.0.1:{port}/api/v1/health`
 - **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
 - **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
-- **WebSocket**: 16 event types for MCP, awake, scheduler, filesystem, and session lifecycle
+- **WebSocket**: 11 event types for MCP, awake, filesystem, and session lifecycle
 - **Origins**: `localhost`/`127.0.0.1` in dev; `https://osloop.ai` and `https://www.osloop.ai` in prod
 
 ### Modules
