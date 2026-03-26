@@ -57,6 +57,70 @@ export const BRIDGE_DOWNLOAD_URLS: Readonly<Record<BridgePlatform, string>> = {
   linux: 'https://downloads.osloop.ai/bridge/latest/osloop-bridge-linux-x64.AppImage',
 } as const;
 
+// --- Bridge status ---
+
+export type BridgeStatus =
+  | 'unknown'
+  | 'not_installed'
+  | 'not_running'
+  | 'available'
+  | 'outdated'
+  | 'handshake_failed'
+  | 'session_expired';
+
+export const BRIDGE_STATUS_VALUES: readonly BridgeStatus[] = [
+  'unknown',
+  'not_installed',
+  'not_running',
+  'available',
+  'outdated',
+  'handshake_failed',
+  'session_expired',
+] as const;
+
+export interface BridgeStatusInput {
+  readonly discoveryResult: { protocolVersion: string } | null;
+  readonly sessionState: 'idle' | 'handshaking' | 'active' | 'refreshing' | 'expired' | 'error';
+  readonly errorCode: string | null;
+}
+
+export function deriveBridgeStatus(input: BridgeStatusInput): BridgeStatus {
+  // No discovery attempted yet
+  if (input.discoveryResult === null && input.sessionState === 'idle' && input.errorCode === null) {
+    return 'unknown';
+  }
+
+  // Discovery failed — no bridge found
+  if (input.discoveryResult === null) {
+    return 'not_installed';
+  }
+
+  // Protocol version mismatch
+  if (input.discoveryResult.protocolVersion !== BRIDGE_PROTOCOL_VERSION) {
+    return 'outdated';
+  }
+
+  // Session expired
+  if (input.sessionState === 'expired') {
+    return 'session_expired';
+  }
+
+  // Error states
+  if (input.sessionState === 'error') {
+    if (input.errorCode === 'SESSION_EXPIRED') return 'session_expired';
+    if (input.errorCode === 'HANDSHAKE_FAILED') return 'handshake_failed';
+    return 'handshake_failed';
+  }
+
+  // Active/refreshing session
+  if (input.sessionState === 'active' || input.sessionState === 'refreshing') {
+    return 'available';
+  }
+
+  // Handshaking or idle with valid discovery — bridge is reachable
+  return 'available';
+}
+
 // --- Allowed origins ---
 
 export const BRIDGE_ALLOWED_ORIGINS = {

@@ -47,6 +47,24 @@ describe('BridgeRuntime', () => {
     expect(runtime.getClient()).toBeNull();
   });
 
+  it('initialize treats protocol-mismatched bridge as unavailable', async () => {
+    const health = makeBridgeHealthResponse({ protocolVersion: 'osloop.bridge.v0' });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/health')) {
+        return new Response(JSON.stringify(health), { status: 200 });
+      }
+      throw new TypeError('Failed to fetch');
+    });
+
+    const runtime = createBridgeRuntime(makeDeps());
+    await runtime.initialize();
+
+    expect(runtime.isAvailable()).toBe(false);
+    expect(runtime.getClient()).toBeNull();
+  });
+
   it('initialize completes full lifecycle when bridge available', async () => {
     const health = makeBridgeHealthResponse();
     const handshake = makeBridgeHandshakeResponse();

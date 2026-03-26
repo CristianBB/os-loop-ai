@@ -56,7 +56,7 @@ export function createBridgeRuntime(deps: BridgeRuntimeDeps): BridgeRuntime {
 
   async function initialize(options?: BridgeDiscoveryOptions): Promise<void> {
     const result = await discoverBridge(options);
-    if (!result) {
+    if (!result || !result.protocolMatch) {
       available = false;
       return;
     }

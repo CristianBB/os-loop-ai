@@ -40,6 +40,7 @@ describe('BridgeStore', () => {
       discoverBridge: vi.fn(async () => ({
         port: 46321,
         health: makeBridgeHealthResponse(),
+        protocolMatch: true,
       })),
       createSessionManager: vi.fn(() => makeMockSessionManager()),
       createHttpClient: vi.fn(() => ({}) as BridgeHttpClient),
@@ -50,10 +51,11 @@ describe('BridgeStore', () => {
     };
   }
 
-  it('initial state is disconnected', () => {
+  it('initial state is unknown with loading false', () => {
     const store = createBridgeStore(makeDeps());
     const state = store.getState();
-    expect(state.status).toBe('disconnected');
+    expect(state.bridgeStatus).toBe('unknown');
+    expect(state.loading).toBe(false);
     expect(state.bridgeHealth).toBeNull();
     expect(state.port).toBeNull();
     expect(state.error).toBeNull();
@@ -69,32 +71,50 @@ describe('BridgeStore', () => {
     expect(store.getState().downloadUrl).toBeNull();
   });
 
-  it('scan transitions scanning -> connected when bridge found', async () => {
+  it('scan transitions to available when bridge found', async () => {
     const store = createBridgeStore(makeDeps());
     await store.getState().scan();
 
-    expect(store.getState().status).toBe('connected');
+    expect(store.getState().bridgeStatus).toBe('available');
+    expect(store.getState().loading).toBe(false);
     expect(store.getState().port).toBe(46321);
     expect(store.getState().bridgeHealth).not.toBeNull();
   });
 
-  it('scan transitions scanning -> disconnected when no bridge', async () => {
+  it('scan transitions to not_installed when no bridge', async () => {
     const store = createBridgeStore(makeDeps({
       discoverBridge: vi.fn(async () => null),
     }));
     await store.getState().scan();
 
-    expect(store.getState().status).toBe('disconnected');
+    expect(store.getState().bridgeStatus).toBe('not_installed');
+    expect(store.getState().loading).toBe(false);
   });
 
-  it('scan transitions to error on failure', async () => {
+  it('scan transitions to not_installed on discovery error', async () => {
     const store = createBridgeStore(makeDeps({
       discoverBridge: vi.fn(async () => { throw new Error('network error'); }),
     }));
     await store.getState().scan();
 
-    expect(store.getState().status).toBe('error');
+    expect(store.getState().bridgeStatus).toBe('not_installed');
     expect(store.getState().error).toBe('network error');
+    expect(store.getState().loading).toBe(false);
+  });
+
+  it('scan transitions to outdated on protocol mismatch', async () => {
+    const store = createBridgeStore(makeDeps({
+      discoverBridge: vi.fn(async () => ({
+        port: 46321,
+        health: makeBridgeHealthResponse({ protocolVersion: 'osloop.bridge.v0' }),
+        protocolMatch: false,
+      })),
+    }));
+    await store.getState().scan();
+
+    expect(store.getState().bridgeStatus).toBe('outdated');
+    expect(store.getState().loading).toBe(false);
+    expect(store.getState().port).toBe(46321);
   });
 
   it('connect performs handshake and sets up WS', async () => {
@@ -113,11 +133,12 @@ describe('BridgeStore', () => {
     expect(mockSessionManager.handshake).toHaveBeenCalled();
     expect(mockEventSource.connect).toHaveBeenCalled();
     expect(mockEventRelay.start).toHaveBeenCalled();
-    expect(store.getState().status).toBe('connected');
+    expect(store.getState().bridgeStatus).toBe('available');
     expect(store.getState().sessionState).toBe('active');
+    expect(store.getState().loading).toBe(false);
   });
 
-  it('connect error sets error state', async () => {
+  it('connect error sets handshake_failed status', async () => {
     const failingSessionManager = makeMockSessionManager();
     failingSessionManager.handshake = vi.fn(async () => { throw new Error('handshake failed'); });
 
@@ -125,11 +146,11 @@ describe('BridgeStore', () => {
       createSessionManager: vi.fn(() => failingSessionManager),
     }));
 
-    // First discover, then connect will fail
     await store.getState().scan();
 
-    expect(store.getState().status).toBe('error');
+    expect(store.getState().bridgeStatus).toBe('handshake_failed');
     expect(store.getState().error).toBe('handshake failed');
+    expect(store.getState().loading).toBe(false);
   });
 
   it('disconnect cleans up and resets state', async () => {
@@ -144,15 +165,43 @@ describe('BridgeStore', () => {
     }));
 
     await store.getState().scan();
-    expect(store.getState().status).toBe('connected');
+    expect(store.getState().bridgeStatus).toBe('available');
 
     await store.getState().disconnect();
 
     expect(mockEventRelay.stop).toHaveBeenCalled();
     expect(mockEventSource.disconnect).toHaveBeenCalled();
     expect(mockSessionManager.dispose).toHaveBeenCalled();
-    expect(store.getState().status).toBe('disconnected');
+    expect(store.getState().bridgeStatus).toBe('unknown');
+    expect(store.getState().loading).toBe(false);
     expect(store.getState().bridgeHealth).toBeNull();
     expect(store.getState().port).toBeNull();
+  });
+
+  it('launchBridge calls setLocation with osloop://open', () => {
+    const setLocation = vi.fn();
+    const store = createBridgeStore(makeDeps({
+      protocolLaunchDeps: { setLocation },
+    }));
+    store.getState().launchBridge();
+    expect(setLocation).toHaveBeenCalledWith('osloop://open');
+  });
+
+  it('focusBridge calls setLocation with osloop://focus', () => {
+    const setLocation = vi.fn();
+    const store = createBridgeStore(makeDeps({
+      protocolLaunchDeps: { setLocation },
+    }));
+    store.getState().focusBridge();
+    expect(setLocation).toHaveBeenCalledWith('osloop://focus');
+  });
+
+  it('openBridgeSettings calls setLocation with osloop://settings', () => {
+    const setLocation = vi.fn();
+    const store = createBridgeStore(makeDeps({
+      protocolLaunchDeps: { setLocation },
+    }));
+    store.getState().openBridgeSettings();
+    expect(setLocation).toHaveBeenCalledWith('osloop://settings');
   });
 });

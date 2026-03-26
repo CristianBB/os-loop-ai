@@ -29,6 +29,7 @@ describe('discoverBridge', () => {
     expect(result).not.toBeNull();
     expect(result!.port).toBe(46321);
     expect(result!.health.protocolVersion).toBe(BRIDGE_PROTOCOL_VERSION);
+    expect(result!.protocolMatch).toBe(true);
   });
 
   it('returns null when no port responds', async () => {
@@ -59,9 +60,8 @@ describe('discoverBridge', () => {
     expect(result!.port).toBe(46325);
   });
 
-  it('rejects mismatched protocol versions', async () => {
+  it('returns result with protocolMatch false on version mismatch', async () => {
     const badHealth = makeBridgeHealthResponse();
-    // Override protocolVersion to something wrong
     const modified = { ...badHealth, protocolVersion: 'osloop.bridge.v999' };
 
     globalThis.fetch = vi.fn(async () => {
@@ -72,7 +72,9 @@ describe('discoverBridge', () => {
     });
 
     const result = await discoverBridge({ timeoutMs: 200 });
-    expect(result).toBeNull();
+    expect(result).not.toBeNull();
+    expect(result!.protocolMatch).toBe(false);
+    expect(result!.health.protocolVersion).toBe('osloop.bridge.v999');
   });
 
   it('respects AbortSignal', async () => {

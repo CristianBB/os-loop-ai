@@ -9,9 +9,11 @@ import {
   BRIDGE_ALLOWED_ORIGINS,
   BRIDGE_ROUTES,
   BRIDGE_WS_EVENT_TYPES,
+  BRIDGE_STATUS_VALUES,
   BridgeError,
   buildCustomProtocolUrl,
   resolveRoutePath,
+  deriveBridgeStatus,
 } from '@/lib/bridge/contracts';
 import type {
   BridgeHealthResponse,
@@ -21,6 +23,7 @@ import type {
   BridgeWsEventEnvelope,
   BridgePlatform,
   BridgeCapabilityName,
+  BridgeStatus,
 } from '@/lib/bridge/contracts';
 import {
   makeBridgeHealthResponse,
@@ -377,5 +380,92 @@ describe('BridgeCapabilityName exhaustiveness', () => {
       'mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version',
     ];
     expect(allCapabilities).toHaveLength(6);
+  });
+});
+
+// --- BridgeStatus ---
+
+describe('BridgeStatus', () => {
+  it('BRIDGE_STATUS_VALUES has exactly 7 entries', () => {
+    expect(BRIDGE_STATUS_VALUES).toHaveLength(7);
+    const expected: BridgeStatus[] = [
+      'unknown', 'not_installed', 'not_running', 'available',
+      'outdated', 'handshake_failed', 'session_expired',
+    ];
+    for (const s of expected) {
+      expect(BRIDGE_STATUS_VALUES).toContain(s);
+    }
+  });
+
+  it('returns unknown for initial state', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: null,
+      sessionState: 'idle',
+      errorCode: null,
+    })).toBe('unknown');
+  });
+
+  it('returns not_installed when discovery finds no bridge', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: null,
+      sessionState: 'idle',
+      errorCode: 'CONNECTION_REFUSED',
+    })).toBe('not_installed');
+  });
+
+  it('returns not_installed when discovery completes with no result and no error', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: null,
+      sessionState: 'idle',
+      errorCode: 'BRIDGE_NOT_FOUND',
+    })).toBe('not_installed');
+  });
+
+  it('returns outdated when protocol version mismatches', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v0' },
+      sessionState: 'idle',
+      errorCode: null,
+    })).toBe('outdated');
+  });
+
+  it('returns available when session is active', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v1' },
+      sessionState: 'active',
+      errorCode: null,
+    })).toBe('available');
+  });
+
+  it('returns available when session is refreshing', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v1' },
+      sessionState: 'refreshing',
+      errorCode: null,
+    })).toBe('available');
+  });
+
+  it('returns handshake_failed on handshake error', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v1' },
+      sessionState: 'error',
+      errorCode: 'HANDSHAKE_FAILED',
+    })).toBe('handshake_failed');
+  });
+
+  it('returns session_expired when session state is expired', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v1' },
+      sessionState: 'expired',
+      errorCode: null,
+    })).toBe('session_expired');
+  });
+
+  it('returns session_expired on SESSION_EXPIRED error', () => {
+    expect(deriveBridgeStatus({
+      discoveryResult: { protocolVersion: 'osloop.bridge.v1' },
+      sessionState: 'error',
+      errorCode: 'SESSION_EXPIRED',
+    })).toBe('session_expired');
   });
 });

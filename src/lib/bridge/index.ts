@@ -41,6 +41,16 @@ export type {
   BridgeEventRelayDeps,
 } from './events/bridge-event-relay';
 
+// Protocol launch
+export {
+  launchBridgeProtocol,
+  launchBridge,
+  focusBridge,
+  openBridgeSettings,
+  ensureBridgeServer,
+} from './protocol/bridge-protocol-launch';
+export type { ProtocolLaunchDeps } from './protocol/bridge-protocol-launch';
+
 // Runtime
 export { createBridgeRuntime } from './runtime/bridge-runtime';
 export type {

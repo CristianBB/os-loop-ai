@@ -12,6 +12,7 @@ import type { BridgeHealthResponse } from '../contracts';
 export interface BridgeDiscoveryResult {
   readonly port: number;
   readonly health: BridgeHealthResponse;
+  readonly protocolMatch: boolean;
 }
 
 export interface BridgeDiscoveryOptions {
@@ -89,15 +90,9 @@ async function probePort(
       }
 
       const health = (await response.json()) as BridgeHealthResponse;
+      const protocolMatch = health.protocolVersion === BRIDGE_PROTOCOL_VERSION;
 
-      // Validate protocol version
-      if (health.protocolVersion !== BRIDGE_PROTOCOL_VERSION) {
-        throw new Error(
-          `Protocol mismatch: expected ${BRIDGE_PROTOCOL_VERSION}, got ${health.protocolVersion}`,
-        );
-      }
-
-      return { port, health };
+      return { port, health, protocolMatch };
     } finally {
       clearTimeout(timeoutTimer);
       signal.removeEventListener('abort', onParentAbort);

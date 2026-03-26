@@ -12,13 +12,17 @@ export {
   BRIDGE_AUTH_HEADER,
   BRIDGE_DOWNLOAD_URLS,
   BRIDGE_ALLOWED_ORIGINS,
+  BRIDGE_STATUS_VALUES,
   buildCustomProtocolUrl,
+  deriveBridgeStatus,
 } from './protocol';
 export type {
   BridgeDiscoveryPort,
   BridgePlatform,
   BridgeCapabilityName,
   BridgeCustomProtocolAction,
+  BridgeStatus,
+  BridgeStatusInput,
 } from './protocol';
 
 export type { BridgeOsInfo, BridgeHealthResponse } from './health';

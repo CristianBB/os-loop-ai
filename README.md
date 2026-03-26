@@ -2432,12 +2432,29 @@ Web App (browser)
 | Module | Path | Description |
 |---|---|---|
 | Contracts | `src/lib/bridge/contracts/` | Canonical TypeScript types matching the exact bridge protocol |
-| Discovery | `src/lib/bridge/discovery/` | Parallel port scanning to find running bridge |
+| Discovery | `src/lib/bridge/discovery/` | Parallel port scanning to find running bridge (returns `protocolMatch` flag) |
 | Session | `src/lib/bridge/session/` | Handshake, token management, auto-refresh at 80% TTL |
 | HTTP Client | `src/lib/bridge/client/` | Typed methods for all bridge API routes |
 | Event Source | `src/lib/bridge/events/` | WebSocket event handling + relay to RuntimeEventBus |
+| Protocol Launch | `src/lib/bridge/protocol/` | Custom protocol launch (`osloop://open`, `focus`, `settings`, `ensure-server`) |
 | Runtime | `src/lib/bridge/runtime/` | Orchestrator + MCP adapter for bridge-proxied servers |
-| Store | `src/stores/bridge-store.ts` | Zustand store for bridge connection state |
+| Store | `src/stores/bridge-store.ts` | Zustand store with semantic `BridgeStatus` model and protocol launch actions |
+
+### Bridge Status Model
+
+The store exposes a `bridgeStatus: BridgeStatus` field with these semantic values:
+
+| Status | Meaning |
+|---|---|
+| `unknown` | Initial state, no discovery attempted |
+| `not_installed` | Discovery completed, no bridge found |
+| `not_running` | Bridge installed but not responding (maps to `not_installed` currently) |
+| `available` | Bridge healthy, session active |
+| `outdated` | Bridge found but protocol version mismatches |
+| `handshake_failed` | Bridge found but handshake returned error |
+| `session_expired` | Session token expired |
+
+A `loading: boolean` flag indicates when scan/connect is in progress. The pure `deriveBridgeStatus()` function maps discovery result + session state + error code to the correct status.
 
 ### API Routes
 
@@ -2800,4 +2817,5 @@ Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth auth
 Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
 Phase 26 complete: provider-agnostic OAuth resolution in skill generation — new oauth-provider-resolution-service with well-known provider registry (15 providers: Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch), automatic enrichment of incomplete OAuth manifests from registry, smart retry logic (OAuth gaps → user clarification, non-OAuth errors → LLM retry), extended tool response contract (success | needs_user_input | error), generateSkillWithContext for retry with user-provided OAuth data, strengthened validation (permission scope and OAuth scopes array must be non-empty), updated generation prompt with OAuth rules — 29 new resolution service tests + 13 new generation service tests, 2169 total tests across 219 test files.
 Phase 27 complete: OS Loop Bridge integration contract — canonical bridge protocol types, discovery (port 46321-46330 scanning), session management (handshake + auto-refresh), typed HTTP client for all bridge API routes, WebSocket event source with reconnect, event relay to RuntimeEventBus, Zustand bridge store, runtime orchestrator with MCP adapter, contract documentation — 107 new tests across 7 test files.
+Phase 28 complete: Bridge status model, protocol launch & store integration — semantic BridgeStatus type (unknown/not_installed/not_running/available/outdated/handshake_failed/session_expired) with pure deriveBridgeStatus mapping function, custom protocol launch functions (osloop://open, focus, settings, ensure-server) with DI for testability, discovery protocolMatch flag for outdated detection, bridge store upgraded to BridgeStatus + loading flag + protocol launch actions — 30 new tests across 10 test files, 3621 total tests across 350 test files.
 Architecture documentation is locked.
