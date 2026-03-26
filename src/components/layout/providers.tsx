@@ -59,6 +59,7 @@ import { createMemoryStore } from '@/stores/memory-store';
 import { MemoryStoreContext } from '@/stores/memory-store-context';
 import { createVaultStore } from '@/stores/vault-store';
 import { VaultStoreContext } from '@/stores/vault-store-context';
+import { decryptSecret } from '@/lib/vault/vault-management-service';
 import { createAgentDocumentStore } from '@/stores/agent-document-store';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
@@ -201,8 +202,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       resolveCredential: async (bindingId) => {
         const binding = await bindingRepo.get(bindingId);
         if (!binding) return null;
-        const secret = await secretRepo.get(binding.secretId);
-        return secret?.encryptedValue ?? null;
+        try {
+          return await decryptSecret(binding.secretId, secretRepo);
+        } catch {
+          return null;
+        }
       },
       createClient: createSdkMcpClient,
       createTransport: (config, resolvedHeaders) =>
@@ -263,6 +267,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       secretBindingRepo,
       wakeLockManager,
       mcpConnectionManager,
+      mcpRegistry,
       filesystemHandleRepo,
       exposureConfigRepo,
       scheduledTaskRepo,

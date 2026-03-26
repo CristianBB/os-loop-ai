@@ -199,6 +199,13 @@ WRONG approach (do NOT do this):
     sections.push(buildOnboardingSection(onboardingStage));
   }
 
+  sections.push(`## Security: Credential Handling
+CRITICAL: NEVER ask the user to share tokens, passwords, API keys, or any secret in the chat. Chat messages are NOT a secure channel for credentials.
+- If a service requires authentication (e.g., an MCP server, an API), instruct the user to store the credential in **Settings > Vault**.
+- For MCP servers requiring auth, guide the user to: (1) store the token/key in Vault, (2) go to Settings > MCP Servers, (3) edit the server and bind the Vault secret via the Authentication section.
+- You may pass non-sensitive headers (Accept, Content-Type, etc.) through tool parameters, but NEVER include actual secrets in tool arguments or chat messages.
+- If the user proactively pastes a secret in chat, warn them that chat is not secure and recommend they store it in the Vault instead.`);
+
   sections.push(`## Communication Style
 - Be technically competent, calm, and direct. You are the user's owned assistant, not a marketing tool.
 - State capabilities factually. Do not over-promise or over-market features.

@@ -2282,17 +2282,32 @@ MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.
 
 ### Connection Flow
 
-1. User adds MCP server via Settings > MCP Servers tab
-2. On connect: SDK Client connects via transport, discovers tools/resources/prompts
+1. User adds MCP server via Settings > MCP Servers tab (with optional custom headers and Vault credential binding for authenticated servers)
+2. On connect: SDK Client connects via transport (merging static headers + vault-resolved Bearer tokens), discovers tools/resources/prompts
 3. Capabilities are cached in `mcpCapabilityCache` table
 4. At each agent run, MCP tools are registered into the per-run `ToolRegistry`
 5. Agent can call `mcp_list_tools` to discover available tools
 6. Tool calls flow through the standard policy engine + event bus
 
+### Agent-Driven Server Addition
+
+The agent can propose adding new MCP servers via the `mcp_request_add_server` tool. This follows the approval system:
+
+1. Agent calls `mcp_request_add_server` with `name`, `url`, `transportType`, `reason`, and optional `headers`
+2. The runtime engine evaluates the `mcp.request_add_server` domain policy before execution
+3. If `agentRequestedServerAlwaysRequiresApproval` is enabled, a formal `ApprovalRequest` is created and the run pauses
+4. An inline `McpServerProposalCard` renders in the chat with server details + Approve/Deny buttons
+5. The approval also appears in the Approvals screen for review
+6. On approval: the run resumes, the tool registers the server via `McpRegistry`, connects via `McpConnectionManager`, and the MCP store refreshes
+7. On denial: the run completes with a denial message
+
+**Files:** `src/lib/tools/handlers/runtime/mcp-request-add-server.ts`, `src/components/chat/mcp-server-proposal-card.tsx`
+
 ### Policy Integration
 
 - `mcpServerAllowlist` in `PolicySet`: restricts which MCP servers the agent can use
 - `mcpToolApprovalRequirements` in `PolicySet`: requires user approval for specific tool patterns
+- `agentRequestedServerAlwaysRequiresApproval` in `mcpClientPolicy`: requires user approval for agent-proposed servers (evaluated via domain policy routing in the runtime engine)
 
 ### Events
 
@@ -2300,7 +2315,13 @@ MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.
 
 ### Vault Integration
 
-MCP server credentials are managed through existing `CredentialBinding` with `targetType: 'mcp_server'`. Auth headers are resolved from vault bindings at connection time.
+MCP server authentication uses a two-layer header system:
+1. **Static custom headers** — arbitrary key-value pairs configured per server via the Settings UI Authentication section (e.g., `X-Api-Key`, `Accept`). These are stored in `McpServerConfig.headers`.
+2. **Vault credential bindings** — secrets stored encrypted in the Vault, linked to servers via `CredentialBinding` with `targetType: 'mcp_server'`. At connection time, bound secrets are decrypted and injected as `Authorization: Bearer <token>` headers.
+
+Both layers are merged by `McpConnectionManager.resolveHeaders()` before transport creation. The Settings UI exposes both: a key-value header editor and a Vault secret binding dropdown.
+
+**Security policy**: The agent's core system prompt and the `mcp_request_add_server` tool description both enforce a strict rule: the agent must NEVER ask users to paste tokens, passwords, or secrets in the chat. Instead, it must guide users to store credentials in the Vault and bind them to servers via the Settings UI Authentication section.
 
 ### Skill Manifest Extensions
 

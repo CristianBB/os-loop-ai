@@ -105,8 +105,10 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       }
     }
 
-    // Clean up existing connection if any
+    // Clean up existing connection if any, preserving retry state during reconnects
     const existing = connections.get(serverId);
+    const isReconnecting = existing?.status === 'reconnecting';
+    const preservedRetryCount = isReconnecting ? existing.retryCount : 0;
     if (existing) {
       if (existing.retryTimer) clearTimeout(existing.retryTimer);
       try { await existing.client.close(); } catch { /* ignore */ }
@@ -118,7 +120,7 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       config,
       status: 'connecting',
       capabilities: null,
-      retryCount: 0,
+      retryCount: preservedRetryCount,
       retryTimer: null,
     };
     connections.set(serverId, conn);
@@ -128,6 +130,7 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       conn.transport = deps.createTransport(config, resolvedHeaders);
       await conn.client.connect(conn.transport);
       conn.status = 'connected';
+      conn.retryCount = 0;
 
       const capabilities = await discoverCapabilities(conn.client);
       conn.capabilities = capabilities;
@@ -187,14 +190,20 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
         },
       });
 
-      scheduleReconnect(serverId, conn);
+      scheduleReconnect(serverId, conn, error);
       throw error;
     }
   }
 
-  function scheduleReconnect(serverId: UUIDv7, conn: ServerConnection): void {
+  function isNonRetryableError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    // CORS errors, DNS failures, and policy denials won't resolve on retry
+    return /CORS|cors|Failed to fetch|NetworkError|net::ERR_FAILED|Policy denied/.test(message);
+  }
+
+  function scheduleReconnect(serverId: UUIDv7, conn: ServerConnection, lastError?: unknown): void {
     const policy = conn.config.reconnectPolicy;
-    if (conn.retryCount >= policy.maxRetries) {
+    if (conn.retryCount >= policy.maxRetries || isNonRetryableError(lastError)) {
       conn.status = 'error';
       return;
     }

@@ -266,6 +266,7 @@ export interface ApprovalRequestedPayload {
   action: string;
   reason: string;
   options: string[];
+  gatedAction?: Record<string, unknown>;
 }
 
 export interface ApprovalResolvedPayload {
@@ -522,6 +523,7 @@ export interface McpServerAdditionRequestedPayload {
   proposedUrl: string;
   proposedTransportType: string;
   reason: string;
+  proposedHeaders?: Record<string, string>;
 }
 
 // --- Policy event payloads ---

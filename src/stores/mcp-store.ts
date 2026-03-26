@@ -160,11 +160,16 @@ export function createMcpStore(deps: McpStoreDeps): McpStore {
           url: payload.proposedUrl,
           transportType: payload.proposedTransportType as 'streamable-http' | 'sse',
           enabled: true,
-          headers: {},
+          headers: payload.proposedHeaders ?? {},
           credentialBindingIds: [],
           reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
         },
       });
+    });
+
+    // Refresh server list when a new server connects (e.g. after approval-driven registration)
+    deps.eventBus.subscribe('mcp.server.connected', () => {
+      store.getState().loadServers();
     });
   }
 

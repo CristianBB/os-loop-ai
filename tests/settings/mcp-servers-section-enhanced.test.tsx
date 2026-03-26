@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { createStore } from 'zustand/vanilla';
 import type { McpStoreState } from '@/stores/mcp-store';
+import type { VaultStoreState } from '@/stores/vault-store';
 import { McpStoreContext } from '@/stores/mcp-store-context';
+import { VaultStoreContext } from '@/stores/vault-store-context';
 import { McpServersSection } from '@/components/settings/mcp-servers-section';
 import type { McpServerConfig, IsoDateString, UUIDv7 } from '@/types';
 
@@ -54,10 +56,28 @@ const SERVER_B: McpServerConfig = {
   updatedAt: '2025-02-01T00:00:00.000Z' as IsoDateString,
 };
 
+const emptyVaultStore = createStore<VaultStoreState>()(() => ({
+  secrets: [],
+  bindings: [],
+  loading: false,
+  error: null,
+  loadSecrets: vi.fn(),
+  loadBindings: vi.fn(),
+  addSecret: vi.fn(),
+  updateSecret: vi.fn(),
+  decryptSecret: vi.fn(),
+  deleteSecret: vi.fn(),
+  createBinding: vi.fn(),
+  revokeBinding: vi.fn(),
+  getBindingsForSecret: vi.fn().mockResolvedValue([]),
+}));
+
 function renderWithStore(store: ReturnType<typeof makeMcpStore>) {
   return render(
     <McpStoreContext.Provider value={store}>
-      <McpServersSection />
+      <VaultStoreContext.Provider value={emptyVaultStore}>
+        <McpServersSection />
+      </VaultStoreContext.Provider>
     </McpStoreContext.Provider>,
   );
 }

@@ -1,4 +1,6 @@
 import type { McpServerConfig } from '@/types';
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 export interface McpTransport {
   start(): Promise<void>;
@@ -18,19 +20,16 @@ export function createTransport(
     ...deps.resolvedHeaders,
   };
 
+  const url = new URL(config.url);
+
   if (config.transportType === 'sse') {
-    // Lazy import to allow mocking and tree-shaking
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { SSEClientTransport } = require('@modelcontextprotocol/sdk/client/sse.js');
-    return new SSEClientTransport(new URL(config.url), {
+    return new SSEClientTransport(url, {
       requestInit: { headers },
     }) as McpTransport;
   }
 
   // Default: streamable-http
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
-  return new StreamableHTTPClientTransport(new URL(config.url), {
+  return new StreamableHTTPClientTransport(url, {
     requestInit: { headers },
   }) as McpTransport;
 }

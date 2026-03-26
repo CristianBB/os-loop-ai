@@ -3,6 +3,7 @@
 import type { RuntimeEvent } from '@/types';
 import { cn } from '@/lib/ui/cn';
 import { SkillSetupCard } from './skill-setup-card';
+import { McpServerProposalCard } from './mcp-server-proposal-card';
 
 export interface RuntimeActivityCardProps {
   event: RuntimeEvent;
@@ -197,6 +198,11 @@ function renderContent(
       return <SkillSetupCard payload={event.payload} />;
 
     case 'approval.requested': {
+      // Render domain-specific approval cards when gatedAction metadata is present
+      if (event.payload.gatedAction?.mcpServerProposal) {
+        return <McpServerProposalCard payload={event.payload} onApprove={onApprove} onDeny={onDeny} />;
+      }
+
       const actionLabel = formatApprovalAction(event.payload.action);
       return (
         <div className="space-y-2 overflow-hidden">

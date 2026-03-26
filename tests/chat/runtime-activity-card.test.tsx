@@ -113,4 +113,56 @@ describe('RuntimeActivityCard', () => {
     render(<RuntimeActivityCard event={event} />);
     expect(screen.getByText('some_tool')).toBeInTheDocument();
   });
+
+  it('approval.requested with mcpServerProposal renders MCP server proposal card', () => {
+    const onApprove = vi.fn();
+    const onDeny = vi.fn();
+    const event = makeRuntimeEvent('approval.requested', {
+      requestId: '01942e8f-8e3a-7000-8000-000000000099',
+      action: 'mcp_request_add_server: {"name":"Google Cloud"}',
+      reason: 'Agent-requested MCP server addition requires approval',
+      options: ['approve', 'deny'],
+      gatedAction: {
+        toolCallId: 'tc-1',
+        toolName: 'mcp_request_add_server',
+        args: { name: 'Google Cloud', url: 'https://mcp.gcloud.com', transportType: 'streamable-http', reason: 'Need Cloud Run access' },
+        mcpServerProposal: {
+          name: 'Google Cloud',
+          url: 'https://mcp.gcloud.com',
+          transportType: 'streamable-http',
+          reason: 'Need Cloud Run access',
+        },
+      },
+    });
+    render(<RuntimeActivityCard event={event} onApprove={onApprove} onDeny={onDeny} />);
+
+    expect(screen.getByText('Add MCP Server')).toBeInTheDocument();
+    expect(screen.getByText('Google Cloud')).toBeInTheDocument();
+    expect(screen.getByText('https://mcp.gcloud.com')).toBeInTheDocument();
+    expect(screen.getByText('streamable-http')).toBeInTheDocument();
+    expect(screen.getByText('Need Cloud Run access')).toBeInTheDocument();
+
+    screen.getByRole('button', { name: 'Approve' }).click();
+    expect(onApprove).toHaveBeenCalledWith('01942e8f-8e3a-7000-8000-000000000099');
+
+    screen.getByRole('button', { name: 'Deny' }).click();
+    expect(onDeny).toHaveBeenCalledWith('01942e8f-8e3a-7000-8000-000000000099');
+  });
+
+  it('approval.requested without mcpServerProposal renders generic approval card', () => {
+    const event = makeRuntimeEvent('approval.requested', {
+      requestId: '01942e8f-8e3a-7000-8000-000000000099',
+      action: 'some_tool: args',
+      reason: 'Policy requires approval',
+      options: ['approve', 'deny'],
+      gatedAction: {
+        toolCallId: 'tc-1',
+        toolName: 'some_tool',
+        args: {},
+      },
+    });
+    render(<RuntimeActivityCard event={event} />);
+    expect(screen.queryByText('Add MCP Server')).not.toBeInTheDocument();
+    expect(screen.getByText('some_tool: args')).toBeInTheDocument();
+  });
 });

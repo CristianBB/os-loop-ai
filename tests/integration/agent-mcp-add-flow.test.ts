@@ -122,7 +122,7 @@ describe('Agent MCP Add Flow Integration', () => {
 
     expect(result).toEqual({
       requested: true,
-      message: 'Server addition proposed to user for approval',
+      message: expect.stringContaining('Server addition proposed to user for approval'),
     });
 
     // Verify the event was emitted

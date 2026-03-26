@@ -2,8 +2,14 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useMcpStore } from '@/stores/mcp-store-context';
+import { useVaultStore } from '@/stores/vault-store-context';
 import { cn } from '@/lib/ui/cn';
-import type { McpTransportType, McpServerConnectionStatus } from '@/types';
+import type { McpTransportType, McpServerConnectionStatus, UUIDv7 } from '@/types';
+
+interface HeaderRow {
+  key: string;
+  value: string;
+}
 
 const STATUS_COLORS: Record<McpServerConnectionStatus, string> = {
   connected: 'bg-green-500',
@@ -30,6 +36,153 @@ function ConnectionStatusBadge({ status }: { status: McpServerConnectionStatus }
   );
 }
 
+function headersToRecord(rows: HeaderRow[]): Record<string, string> {
+  return Object.fromEntries(
+    rows.filter((h) => h.key.trim()).map((h) => [h.key.trim(), h.value]),
+  );
+}
+
+function recordToRows(headers: Record<string, string>): HeaderRow[] {
+  return Object.entries(headers).map(([key, value]) => ({ key, value }));
+}
+
+function HeadersEditor({
+  headers,
+  onChange,
+}: {
+  headers: HeaderRow[];
+  onChange: (headers: HeaderRow[]) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <span className="text-xs font-medium text-muted-foreground">Custom Headers</span>
+      {headers.map((row, idx) => (
+        <div key={idx} className="flex items-center gap-2">
+          <input
+            type="text"
+            value={row.key}
+            onChange={(e) => {
+              const next = [...headers];
+              next[idx] = { ...next[idx], key: e.target.value };
+              onChange(next);
+            }}
+            placeholder="Header name"
+            className="flex-1 px-2 py-1 text-xs border border-input rounded-md bg-background text-foreground"
+          />
+          <input
+            type="text"
+            value={row.value}
+            onChange={(e) => {
+              const next = [...headers];
+              next[idx] = { ...next[idx], value: e.target.value };
+              onChange(next);
+            }}
+            placeholder="Header value"
+            className="flex-1 px-2 py-1 text-xs border border-input rounded-md bg-background text-foreground"
+          />
+          <button
+            onClick={() => onChange(headers.filter((_, i) => i !== idx))}
+            className="px-1.5 py-0.5 text-xs text-destructive border border-destructive/30 rounded hover:bg-destructive/10"
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        onClick={() => onChange([...headers, { key: '', value: '' }])}
+        className="text-xs text-primary hover:underline"
+      >
+        Add Header
+      </button>
+    </div>
+  );
+}
+
+function CredentialBindingEditor({
+  serverId,
+  credentialBindingIds,
+  secrets,
+  bindings,
+  onBind,
+  onUnbind,
+}: {
+  serverId: string;
+  credentialBindingIds: UUIDv7[];
+  secrets: Array<{ id: UUIDv7; name: string }>;
+  bindings: Array<{ id: UUIDv7; secretId: UUIDv7; targetType: string; targetId: string }>;
+  onBind: (secretId: UUIDv7) => void;
+  onUnbind: (bindingId: UUIDv7) => void;
+}) {
+  const [selectedSecretId, setSelectedSecretId] = useState('');
+
+  const serverBindings = bindings.filter(
+    (b) => b.targetType === 'mcp_server' && b.targetId === serverId,
+  );
+
+  return (
+    <div className="space-y-2 mt-3">
+      <span className="text-xs font-medium text-muted-foreground">Bearer Token (from Vault)</span>
+
+      {/* Existing bindings */}
+      {serverBindings.map((binding) => {
+        const secret = secrets.find((s) => s.id === binding.secretId);
+        return (
+          <div key={binding.id} className="flex items-center gap-2 text-xs">
+            <span className="text-foreground">{secret?.name ?? binding.secretId}</span>
+            <button
+              onClick={() => onUnbind(binding.id)}
+              className="px-1.5 py-0.5 text-xs text-destructive border border-destructive/30 rounded hover:bg-destructive/10"
+            >
+              Unbind
+            </button>
+          </div>
+        );
+      })}
+
+      {/* Add new binding */}
+      {secrets.length > 0 && serverBindings.length === 0 && (
+        <div className="flex items-center gap-2">
+          <label htmlFor={`vault-secret-${serverId}`} className="sr-only">
+            Vault Secret
+          </label>
+          <select
+            id={`vault-secret-${serverId}`}
+            aria-label="Vault Secret"
+            value={selectedSecretId}
+            onChange={(e) => setSelectedSecretId(e.target.value)}
+            className="flex-1 px-2 py-1 text-xs border border-input rounded-md bg-background text-foreground"
+          >
+            <option value="">Select a secret...</option>
+            {secrets.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={!selectedSecretId}
+            onClick={() => {
+              if (selectedSecretId) {
+                onBind(selectedSecretId as UUIDv7);
+                setSelectedSecretId('');
+              }
+            }}
+            className="px-2 py-1 text-xs font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90 disabled:opacity-50"
+          >
+            Bind Secret
+          </button>
+        </div>
+      )}
+
+      {secrets.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          No secrets in Vault. Add a secret in the Vault section first.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function McpServersSection() {
   const servers = useMcpStore((s) => s.servers);
   const connectionStatuses = useMcpStore((s) => s.connectionStatuses);
@@ -46,21 +199,34 @@ export function McpServersSection() {
   const acceptProposal = useMcpStore((s) => s.acceptProposal);
   const dismissProposal = useMcpStore((s) => s.dismissProposal);
 
+  const vaultSecrets = useVaultStore((s) => s.secrets);
+  const vaultBindings = useVaultStore((s) => s.bindings);
+  const createBinding = useVaultStore((s) => s.createBinding);
+  const revokeBinding = useVaultStore((s) => s.revokeBinding);
+  const loadVaultSecrets = useVaultStore((s) => s.loadSecrets);
+  const loadVaultBindings = useVaultStore((s) => s.loadBindings);
+
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [newTransport, setNewTransport] = useState<McpTransportType>('streamable-http');
+  const [newHeaders, setNewHeaders] = useState<HeaderRow[]>([]);
+  const [newAuthOpen, setNewAuthOpen] = useState(false);
 
   const [editingServerId, setEditingServerId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editTransport, setEditTransport] = useState<McpTransportType>('streamable-http');
+  const [editHeaders, setEditHeaders] = useState<HeaderRow[]>([]);
+  const [editAuthOpen, setEditAuthOpen] = useState(false);
 
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
 
   useEffect(() => {
     void loadServers();
-  }, [loadServers]);
+    void loadVaultSecrets();
+    void loadVaultBindings();
+  }, [loadServers, loadVaultSecrets, loadVaultBindings]);
 
   const handleAdd = useCallback(async () => {
     if (!newName.trim() || !newUrl.trim()) return;
@@ -70,7 +236,7 @@ export function McpServersSection() {
       url: newUrl.trim(),
       transportType: newTransport,
       enabled: true,
-      headers: {},
+      headers: headersToRecord(newHeaders),
       credentialBindingIds: [],
       reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
     });
@@ -78,8 +244,10 @@ export function McpServersSection() {
     setNewName('');
     setNewUrl('');
     setNewTransport('streamable-http');
+    setNewHeaders([]);
+    setNewAuthOpen(false);
     setShowAddForm(false);
-  }, [newName, newUrl, newTransport, addServer]);
+  }, [newName, newUrl, newTransport, newHeaders, addServer]);
 
   const handleStartEdit = useCallback(
     (serverId: string) => {
@@ -89,6 +257,10 @@ export function McpServersSection() {
       setEditName(server.name);
       setEditUrl(server.url);
       setEditTransport(server.transportType);
+      setEditHeaders(recordToRows(server.headers));
+      const hasHeaders = Object.keys(server.headers).length > 0;
+      const hasBindings = server.credentialBindingIds.length > 0;
+      setEditAuthOpen(hasHeaders || hasBindings);
     },
     [servers],
   );
@@ -100,10 +272,33 @@ export function McpServersSection() {
       name: editName.trim(),
       url: editUrl.trim(),
       transportType: editTransport,
+      headers: headersToRecord(editHeaders),
     });
 
     setEditingServerId(null);
-  }, [editingServerId, editName, editUrl, editTransport, updateServer]);
+  }, [editingServerId, editName, editUrl, editTransport, editHeaders, updateServer]);
+
+  const handleBindSecret = useCallback(
+    async (serverId: string, secretId: UUIDv7) => {
+      await createBinding({
+        secretId,
+        targetType: 'mcp_server',
+        targetId: serverId,
+        scope: 'bearer_token',
+        allowedDomains: [],
+        allowedTools: [],
+      });
+      await loadVaultBindings();
+    },
+    [createBinding, loadVaultBindings],
+  );
+
+  const handleUnbindSecret = useCallback(
+    async (bindingId: UUIDv7) => {
+      await revokeBinding(bindingId);
+    },
+    [revokeBinding],
+  );
 
   const handleCancelEdit = useCallback(() => {
     setEditingServerId(null);
@@ -119,6 +314,10 @@ export function McpServersSection() {
   if (loading) {
     return <div className="text-sm text-muted-foreground">Loading MCP servers...</div>;
   }
+
+  const proposalHeaderCount = pendingServerProposal
+    ? Object.keys(pendingServerProposal.headers).length
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -162,6 +361,12 @@ export function McpServersSection() {
               <span className="font-medium text-foreground">Transport:</span>{' '}
               {pendingServerProposal.transportType}
             </div>
+            {proposalHeaderCount > 0 && (
+              <div>
+                <span className="font-medium text-foreground">Headers:</span>{' '}
+                {proposalHeaderCount} custom header{proposalHeaderCount !== 1 ? 's' : ''}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -227,6 +432,23 @@ export function McpServersSection() {
               <option value="sse">SSE</option>
             </select>
           </div>
+
+          {/* Authentication section */}
+          <div className="border-t border-border pt-3">
+            <button
+              type="button"
+              onClick={() => setNewAuthOpen(!newAuthOpen)}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Authentication {newAuthOpen ? '\u25B2' : '\u25BC'}
+            </button>
+            {newAuthOpen && (
+              <div className="mt-2 space-y-3">
+                <HeadersEditor headers={newHeaders} onChange={setNewHeaders} />
+              </div>
+            )}
+          </div>
+
           <button
             onClick={() => void handleAdd()}
             disabled={!newName.trim() || !newUrl.trim()}
@@ -293,6 +515,31 @@ export function McpServersSection() {
                       <option value="sse">SSE</option>
                     </select>
                   </div>
+
+                  {/* Authentication section (edit) */}
+                  <div className="border-t border-border pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditAuthOpen(!editAuthOpen)}
+                      className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      Authentication {editAuthOpen ? '\u25B2' : '\u25BC'}
+                    </button>
+                    {editAuthOpen && (
+                      <div className="mt-2 space-y-3">
+                        <HeadersEditor headers={editHeaders} onChange={setEditHeaders} />
+                        <CredentialBindingEditor
+                          serverId={server.id}
+                          credentialBindingIds={server.credentialBindingIds}
+                          secrets={vaultSecrets}
+                          bindings={vaultBindings}
+                          onBind={(secretId) => void handleBindSecret(server.id, secretId)}
+                          onUnbind={(bindingId) => void handleUnbindSecret(bindingId)}
+                        />
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => void handleSaveEdit()}

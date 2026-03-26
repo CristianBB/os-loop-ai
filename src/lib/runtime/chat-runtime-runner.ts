@@ -93,6 +93,7 @@ import type { FilesystemHandleRepository } from '@/lib/db/repositories/interface
 import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
 import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
+import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
 import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
 import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
 import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
@@ -157,6 +158,7 @@ export interface ChatRuntimeRunnerDeps {
   filesystemHandleRepo?: FilesystemHandleRepository;
   wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
   mcpConnectionManager?: McpConnectionManager;
+  mcpRegistry?: McpRegistry;
   scheduledTaskRepo?: ScheduledTaskRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
   idGen: () => UUIDv7;
@@ -1199,6 +1201,8 @@ function registerDefaultTools(
     eventBus: deps.eventBus,
     idGen: deps.idGen,
     tsGen: deps.tsGen,
+    mcpRegistry: deps.mcpRegistry,
+    mcpConnectionManager: deps.mcpConnectionManager,
   }));
 
   // MCP server inspection
