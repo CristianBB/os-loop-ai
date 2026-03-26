@@ -1,9 +1,10 @@
-import type { ToolManifest, UUIDv7, PolicySet } from '@/types';
+import type { ToolManifest, UUIDv7 } from '@/types';
 
 export interface ToolExecutionContext {
   readonly runId: UUIDv7;
   readonly executionId: UUIDv7;
-  readonly policySet: PolicySet | null;
+  /** @deprecated Policy is now checked at the engine level before handler execution. */
+  readonly policySet?: unknown;
   readonly predecessorRunId?: UUIDv7;
 }
 

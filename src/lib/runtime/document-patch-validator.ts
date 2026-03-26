@@ -14,7 +14,6 @@ const DEFAULT_PATCH_RULES: Record<AgentDocumentType, DocumentPatchRule> = {
       'defaultProvider',
       'maxTokens',
       'preferredLanguage',
-      'uiPreferences',
       'compactionThresholds',
       'memoryRetrievalLimits',
       'defaultModelPerProvider',

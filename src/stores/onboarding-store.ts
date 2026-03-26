@@ -33,6 +33,7 @@ export interface OnboardingStoreState {
   setDetectedLanguage: (lang: string) => void;
   runBootstrap: () => Promise<void>;
   configureProvider: (vendor: ProviderVendor, apiKey: string) => Promise<void>;
+  importWorkspace: (file: File) => Promise<void>;
   startFirstChat: () => Promise<UUIDv7>;
   resetAll: () => Promise<void>;
   retryBootstrap: () => Promise<void>;
@@ -191,6 +192,17 @@ export function createOnboardingStore(deps: OnboardingStoreDeps): StoreApi<Onboa
 
       set({ stage: 'onboarding_complete' });
       return sessionId;
+    },
+
+    importWorkspace: async (file: File) => {
+      if (!db) throw new Error('Database not available');
+      const { importWorkspace: doImport } = await import('@/lib/workspace/workspace-import-service');
+      const result = await doImport(db, file);
+      if (!result.success) {
+        throw new Error(result.warnings.join('; ') || 'Import failed');
+      }
+      // After import, re-detect the onboarding stage from imported data
+      await get().detect();
     },
 
     resetAll: async () => {

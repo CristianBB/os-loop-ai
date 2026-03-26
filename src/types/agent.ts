@@ -1,5 +1,12 @@
 import type { IsoDateString, UUIDv7, Timestamped, Versioned } from './common';
 import type { SyncPreferences } from './sync';
+import type {
+  FilesystemPolicyConfig,
+  McpClientPolicyConfig,
+  McpServerPolicyConfig,
+  SchedulerPolicyConfig,
+  SkillPolicyOverride,
+} from '@/lib/policy/types';
 
 export type AgentDocumentType =
   | 'agent_profile'
@@ -54,7 +61,16 @@ export interface PolicySet extends Timestamped, Versioned {
   toolApprovalRequirements: Record<string, unknown>;
   dataSensitivityClassifications: Record<string, string>;
   autonomyLimits: Record<string, unknown>;
+  mcpServerAllowlist?: Record<string, string[]>;
+  mcpToolApprovalRequirements?: Record<string, boolean>;
+  filesystemPolicy?: FilesystemPolicyConfig;
+  mcpClientPolicy?: McpClientPolicyConfig;
+  mcpServerPolicy?: McpServerPolicyConfig;
+  schedulerPolicy?: SchedulerPolicyConfig;
+  skillPolicyOverrides?: Record<string, SkillPolicyOverride>;
 }
+
+export type WakeLockPreference = 'ask_every_time' | 'allow_agent' | 'never';
 
 export interface AgentSettings extends Timestamped, Versioned {
   readonly id: UUIDv7;
@@ -75,15 +91,12 @@ export interface AgentSettings extends Timestamped, Versioned {
     maxResults: number;
     minRelevanceScore: number;
   };
-  uiPreferences: {
-    theme: 'light' | 'dark' | 'system';
-    compactMode: boolean;
-  };
   syncPreferences: SyncPreferences;
   marketplacePreferences: {
     autoUpdateInstalled: boolean;
     allowPrerelease: boolean;
   };
+  wakeLockPreference: WakeLockPreference;
 }
 
 export interface BootDefinition extends Timestamped, Versioned {

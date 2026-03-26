@@ -30,16 +30,24 @@ function createPackageRepo(): SkillPackageRepository {
   };
 }
 
-const UPDATED_SKILL_JSON = JSON.stringify({
+const UPDATED_SKILL_RAW_JSON = JSON.stringify({
   name: 'gmail-reader-v2',
   description: 'Reads and filters emails from Gmail',
   capabilities: ['email-read', 'email-filter'],
-  inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-  outputSchema: { type: 'object', properties: { emails: { type: 'array' } }, required: ['emails'] },
+  inputSchema: [{ name: 'query', type: 'string', description: 'Search query', required: true }],
+  outputSchema: [{ name: 'emails', type: 'array', description: 'Email results', required: true }],
   moduleSource: 'export async function execute(args, host) { const result = await host.llm.complete({ purposeId: "search-filter", systemPrompt: "Search and filter Gmail", messages: [{ role: "user", content: args.query }] }); return { emails: [result] }; }',
+  manifestJson: JSON.stringify({
+    oauth: [],
+    llmUsage: [],
+    wasm: [],
+    permissions: [],
+    requiredBindings: [],
+    sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+  }),
 });
 
-function createMockLlmProvider(textContent: string | null = UPDATED_SKILL_JSON): LlmProvider {
+function createMockLlmProvider(textContent: string | null = UPDATED_SKILL_RAW_JSON): LlmProvider {
   return {
     id: 'test-provider',
     name: 'Test Provider',

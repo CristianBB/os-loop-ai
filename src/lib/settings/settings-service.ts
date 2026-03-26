@@ -14,7 +14,7 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
     id: idGen(),
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -24,18 +24,14 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
       preserveRecentTurns: 10,
     },
     defaultModelPerProvider: {
-      openai: 'gpt-4o',
-      gemini: 'gemini-1.5-pro',
-      claude: 'claude-sonnet-4-20250514',
+      openai: 'gpt-5.4',
+      gemini: 'gemini-2.5-flash',
+      claude: 'claude-sonnet-4-6',
     },
     preferredLanguage: 'en',
     memoryRetrievalLimits: {
       maxResults: 10,
       minRelevanceScore: 0.5,
-    },
-    uiPreferences: {
-      theme: 'system',
-      compactMode: false,
     },
     syncPreferences: {
       enabled: false,
@@ -47,6 +43,7 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
       autoUpdateInstalled: true,
       allowPrerelease: false,
     },
+    wakeLockPreference: 'ask_every_time',
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -93,10 +90,6 @@ export async function updateSettings(
     memoryRetrievalLimits: {
       ...current.memoryRetrievalLimits,
       ...(partial.memoryRetrievalLimits ?? {}),
-    },
-    uiPreferences: {
-      ...current.uiPreferences,
-      ...(partial.uiPreferences ?? {}),
     },
     syncPreferences: {
       ...current.syncPreferences,

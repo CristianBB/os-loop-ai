@@ -42,3 +42,45 @@ export { createSkillUninstallHandler, SKILL_UNINSTALL_MANIFEST } from './skill-u
 
 export type { SkillSearchInstalledDeps } from './skill-search-installed';
 export { createSkillSearchInstalledHandler, SKILL_SEARCH_INSTALLED_MANIFEST } from './skill-search-installed';
+
+export type { FilesystemOpenFileDeps } from './filesystem-open-file';
+export { createFilesystemOpenFileHandler, FILESYSTEM_OPEN_FILE_MANIFEST } from './filesystem-open-file';
+
+export type { FilesystemOpenDirectoryDeps } from './filesystem-open-directory';
+export { createFilesystemOpenDirectoryHandler, FILESYSTEM_OPEN_DIRECTORY_MANIFEST } from './filesystem-open-directory';
+
+export type { FilesystemReadFileDeps } from './filesystem-read-file';
+export { createFilesystemReadFileHandler, FILESYSTEM_READ_FILE_MANIFEST } from './filesystem-read-file';
+
+export type { FilesystemWriteFileDeps } from './filesystem-write-file';
+export { createFilesystemWriteFileHandler, FILESYSTEM_WRITE_FILE_MANIFEST } from './filesystem-write-file';
+
+export type { SchedulerManageDeps } from './scheduler-manage';
+export { createSchedulerManageHandler, SCHEDULER_MANAGE_MANIFEST } from './scheduler-manage';
+
+export type { McpRequestAddServerDeps } from './mcp-request-add-server';
+export { createMcpRequestAddServerHandler, MCP_REQUEST_ADD_SERVER_MANIFEST } from './mcp-request-add-server';
+
+export type { McpInspectServerCapabilitiesDeps } from './mcp-inspect-server-capabilities';
+export { createMcpInspectServerCapabilitiesHandler, MCP_INSPECT_SERVER_CAPABILITIES_MANIFEST } from './mcp-inspect-server-capabilities';
+
+export type { FilesystemListGrantedHandlesDeps } from './filesystem-list-granted-handles';
+export { createFilesystemListGrantedHandlesHandler, FILESYSTEM_LIST_GRANTED_HANDLES_MANIFEST } from './filesystem-list-granted-handles';
+
+export type { FilesystemRequestRelinkHandleDeps } from './filesystem-request-relink-handle';
+export { createFilesystemRequestRelinkHandleHandler, FILESYSTEM_REQUEST_RELINK_HANDLE_MANIFEST } from './filesystem-request-relink-handle';
+
+export type { RuntimeGetCapabilityOverviewDeps } from './runtime-get-capability-overview';
+export { createRuntimeGetCapabilityOverviewHandler, RUNTIME_GET_CAPABILITY_OVERVIEW_MANIFEST } from './runtime-get-capability-overview';
+
+export type { RuntimeGetWakeLockStatusDeps } from './runtime-get-wake-lock-status';
+export { createRuntimeGetWakeLockStatusHandler, RUNTIME_GET_WAKE_LOCK_STATUS_MANIFEST } from './runtime-get-wake-lock-status';
+
+export type { McpServerListExposedDeps } from './mcp-server-list-exposed';
+export { createMcpServerListExposedHandler, MCP_SERVER_LIST_EXPOSED_MANIFEST } from './mcp-server-list-exposed';
+
+export type { RuntimeGetCapabilitySnapshotDeps } from './runtime-get-capability-snapshot';
+export { createRuntimeGetCapabilitySnapshotHandler, RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST } from './runtime-get-capability-snapshot';
+
+export type { RuntimeAssessLongRunningRiskDeps } from './runtime-assess-long-running-risk';
+export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST } from './runtime-assess-long-running-risk';

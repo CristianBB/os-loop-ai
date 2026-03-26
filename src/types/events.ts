@@ -49,7 +49,34 @@ export type RuntimeEventType =
   | 'conversation.compacted'
   | 'document.changed'
   | 'document.rolledback'
-  | 'voice.state.changed';
+  | 'voice.state.changed'
+  | 'filesystem.permission_required'
+  | 'filesystem.handle_missing'
+  | 'wake_lock.acquired'
+  | 'wake_lock.released'
+  | 'wake_lock.rejected'
+  | 'wake_lock.reacquired'
+  | 'scheduler.task_triggered'
+  | 'scheduler.task_catchup_executed'
+  | 'scheduler.task_created'
+  | 'scheduler.task_updated'
+  | 'scheduler.task_deleted'
+  | 'filesystem.handle_opened'
+  | 'filesystem.handle_revoked'
+  | 'mcp.server.connected'
+  | 'mcp.server.disconnected'
+  | 'mcp.server.error'
+  | 'mcp.tool.called'
+  | 'mcp.capabilities.discovered'
+  | 'mcp-server.started'
+  | 'mcp-server.stopped'
+  | 'mcp-server.tool.called'
+  | 'mcp-server.tool.denied'
+  | 'mcp-server.resource.read'
+  | 'mcp-server.resource.denied'
+  | 'mcp.server_addition_requested'
+  | 'policy.evaluated'
+  | 'environment.state.refreshed';
 
 // --- Payload interfaces for each event type ---
 
@@ -239,6 +266,7 @@ export interface ApprovalRequestedPayload {
   action: string;
   reason: string;
   options: string[];
+  gatedAction?: Record<string, unknown>;
 }
 
 export interface ApprovalResolvedPayload {
@@ -310,7 +338,8 @@ export interface RunPausedPayload {
 
 export interface RunResumedPayload {
   runId: string;
-  approvalRequestId: string;
+  approvalRequestId?: string;
+  checkpointId?: string;
 }
 
 export interface ApprovalCreatedPayload {
@@ -331,6 +360,189 @@ export interface DocumentRolledbackPayload {
   changeLogId: string;
   documentType: string;
   documentId: string;
+}
+
+export interface FilesystemPermissionRequiredPayload {
+  handleId: string;
+  handleName: string;
+  skillId: string;
+  mode: 'read' | 'readwrite';
+}
+
+export interface FilesystemHandleMissingPayload {
+  handleId: string;
+  skillId: string;
+  operation: 'read' | 'write';
+}
+
+export type WakeLockReleaseReason = 'explicit' | 'system' | 'visibility' | 'run_completed';
+
+export interface WakeLockAcquiredPayload {
+  runId: string;
+}
+
+export interface WakeLockReleasedPayload {
+  runId: string;
+  reason: WakeLockReleaseReason;
+}
+
+export interface WakeLockRejectedPayload {
+  runId: string;
+  error: string;
+}
+
+export interface WakeLockReacquiredPayload {
+  runId: string;
+}
+
+// --- Scheduler event payloads ---
+
+export interface SchedulerTaskTriggeredPayload {
+  taskId: string;
+  taskName: string;
+  runId: string;
+  scheduledAt: IsoDateString;
+  triggerType: 'scheduled' | 'retry';
+}
+
+export interface SchedulerTaskCatchupExecutedPayload {
+  taskId: string;
+  taskName: string;
+  missedRunCount: number;
+  runIds: string[];
+  oldestMissedAt: IsoDateString;
+  policy: 'catch_up' | 'replay' | 'skip';
+}
+
+export interface SchedulerTaskCreatedPayload {
+  taskId: string;
+  taskName: string;
+  scheduleType: string;
+  enabled: boolean;
+}
+
+export interface SchedulerTaskUpdatedPayload {
+  taskId: string;
+  taskName: string;
+  changes: string[];
+}
+
+export interface SchedulerTaskDeletedPayload {
+  taskId: string;
+  taskName: string;
+}
+
+// --- Filesystem handle lifecycle payloads ---
+
+export interface FilesystemHandleOpenedPayload {
+  handleId: string;
+  name: string;
+  kind: 'file' | 'directory';
+  skillId: string;
+}
+
+export interface FilesystemHandleRevokedPayload {
+  handleId: string;
+  reason: string;
+}
+
+// --- MCP event payloads ---
+
+export interface McpServerConnectedPayload {
+  serverId: string;
+  serverName: string;
+  toolCount: number;
+  resourceCount: number;
+  promptCount: number;
+}
+
+export interface McpServerDisconnectedPayload {
+  serverId: string;
+  serverName: string;
+  reason: string;
+}
+
+export interface McpServerErrorPayload {
+  serverId: string;
+  serverName: string;
+  error: string;
+}
+
+export interface McpToolCalledPayload {
+  serverId: string;
+  serverName: string;
+  toolName: string;
+  argsSanitized: Record<string, unknown>;
+  resultSummary: string;
+  duration: number;
+  success: boolean;
+  error: string | null;
+}
+
+export interface McpCapabilitiesDiscoveredPayload {
+  serverId: string;
+  serverName: string;
+  toolCount: number;
+  resourceCount: number;
+  promptCount: number;
+}
+
+// --- MCP server (local) event payloads ---
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface McpLocalServerStartedPayload {}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface McpLocalServerStoppedPayload {}
+
+export interface McpLocalServerToolCalledPayload {
+  toolName: string;
+  argsSanitized: Record<string, unknown>;
+  resultSummary: string;
+  duration: number;
+  success: boolean;
+  error: string | null;
+}
+
+export interface McpLocalServerToolDeniedPayload {
+  toolName: string;
+  reason: string;
+}
+
+export interface McpLocalServerResourceReadPayload {
+  uri: string;
+}
+
+export interface McpLocalServerResourceDeniedPayload {
+  uri: string;
+  reason: string;
+}
+
+export interface McpServerAdditionRequestedPayload {
+  proposedName: string;
+  proposedUrl: string;
+  proposedTransportType: string;
+  reason: string;
+  proposedHeaders?: Record<string, string>;
+}
+
+// --- Policy event payloads ---
+
+export interface PolicyEvaluatedPayload {
+  action: string;
+  contextSummary: Record<string, unknown>;
+  decision: string;
+  reasonCode: string;
+  matchedRule: string;
+}
+
+// --- Environment state event payloads ---
+
+export interface EnvironmentStateRefreshedPayload {
+  mcpServerCount: number;
+  filesystemHandleCount: number;
+  schedulerTaskCount: number;
+  wakeLockActive: boolean;
 }
 
 // --- Mapped type: event type string -> payload ---
@@ -382,6 +594,33 @@ export interface RuntimeEventPayloadMap {
   'document.changed': DocumentChangedPayload;
   'document.rolledback': DocumentRolledbackPayload;
   'voice.state.changed': VoiceStateChangedPayload;
+  'filesystem.permission_required': FilesystemPermissionRequiredPayload;
+  'filesystem.handle_missing': FilesystemHandleMissingPayload;
+  'wake_lock.acquired': WakeLockAcquiredPayload;
+  'wake_lock.released': WakeLockReleasedPayload;
+  'wake_lock.rejected': WakeLockRejectedPayload;
+  'wake_lock.reacquired': WakeLockReacquiredPayload;
+  'scheduler.task_triggered': SchedulerTaskTriggeredPayload;
+  'scheduler.task_catchup_executed': SchedulerTaskCatchupExecutedPayload;
+  'scheduler.task_created': SchedulerTaskCreatedPayload;
+  'scheduler.task_updated': SchedulerTaskUpdatedPayload;
+  'scheduler.task_deleted': SchedulerTaskDeletedPayload;
+  'filesystem.handle_opened': FilesystemHandleOpenedPayload;
+  'filesystem.handle_revoked': FilesystemHandleRevokedPayload;
+  'mcp.server.connected': McpServerConnectedPayload;
+  'mcp.server.disconnected': McpServerDisconnectedPayload;
+  'mcp.server.error': McpServerErrorPayload;
+  'mcp.tool.called': McpToolCalledPayload;
+  'mcp.capabilities.discovered': McpCapabilitiesDiscoveredPayload;
+  'mcp-server.started': McpLocalServerStartedPayload;
+  'mcp-server.stopped': McpLocalServerStoppedPayload;
+  'mcp-server.tool.called': McpLocalServerToolCalledPayload;
+  'mcp-server.tool.denied': McpLocalServerToolDeniedPayload;
+  'mcp-server.resource.read': McpLocalServerResourceReadPayload;
+  'mcp-server.resource.denied': McpLocalServerResourceDeniedPayload;
+  'mcp.server_addition_requested': McpServerAdditionRequestedPayload;
+  'policy.evaluated': PolicyEvaluatedPayload;
+  'environment.state.refreshed': EnvironmentStateRefreshedPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -448,3 +687,30 @@ export type ConversationCompactedEvent = RuntimeEventOf<'conversation.compacted'
 export type DocumentChangedEvent = RuntimeEventOf<'document.changed'>;
 export type DocumentRolledbackEvent = RuntimeEventOf<'document.rolledback'>;
 export type VoiceStateChangedEvent = RuntimeEventOf<'voice.state.changed'>;
+export type FilesystemPermissionRequiredEvent = RuntimeEventOf<'filesystem.permission_required'>;
+export type FilesystemHandleMissingEvent = RuntimeEventOf<'filesystem.handle_missing'>;
+export type WakeLockAcquiredEvent = RuntimeEventOf<'wake_lock.acquired'>;
+export type WakeLockReleasedEvent = RuntimeEventOf<'wake_lock.released'>;
+export type WakeLockRejectedEvent = RuntimeEventOf<'wake_lock.rejected'>;
+export type WakeLockReacquiredEvent = RuntimeEventOf<'wake_lock.reacquired'>;
+export type McpServerConnectedEvent = RuntimeEventOf<'mcp.server.connected'>;
+export type McpServerDisconnectedEvent = RuntimeEventOf<'mcp.server.disconnected'>;
+export type McpServerErrorEvent = RuntimeEventOf<'mcp.server.error'>;
+export type McpToolCalledEvent = RuntimeEventOf<'mcp.tool.called'>;
+export type McpCapabilitiesDiscoveredEvent = RuntimeEventOf<'mcp.capabilities.discovered'>;
+export type McpLocalServerStartedEvent = RuntimeEventOf<'mcp-server.started'>;
+export type McpLocalServerStoppedEvent = RuntimeEventOf<'mcp-server.stopped'>;
+export type McpLocalServerToolCalledEvent = RuntimeEventOf<'mcp-server.tool.called'>;
+export type McpLocalServerToolDeniedEvent = RuntimeEventOf<'mcp-server.tool.denied'>;
+export type McpLocalServerResourceReadEvent = RuntimeEventOf<'mcp-server.resource.read'>;
+export type McpLocalServerResourceDeniedEvent = RuntimeEventOf<'mcp-server.resource.denied'>;
+export type SchedulerTaskTriggeredEvent = RuntimeEventOf<'scheduler.task_triggered'>;
+export type SchedulerTaskCatchupExecutedEvent = RuntimeEventOf<'scheduler.task_catchup_executed'>;
+export type SchedulerTaskCreatedEvent = RuntimeEventOf<'scheduler.task_created'>;
+export type SchedulerTaskUpdatedEvent = RuntimeEventOf<'scheduler.task_updated'>;
+export type SchedulerTaskDeletedEvent = RuntimeEventOf<'scheduler.task_deleted'>;
+export type FilesystemHandleOpenedEvent = RuntimeEventOf<'filesystem.handle_opened'>;
+export type FilesystemHandleRevokedEvent = RuntimeEventOf<'filesystem.handle_revoked'>;
+export type McpServerAdditionRequestedEvent = RuntimeEventOf<'mcp.server_addition_requested'>;
+export type PolicyEvaluatedEvent = RuntimeEventOf<'policy.evaluated'>;
+export type EnvironmentStateRefreshedEvent = RuntimeEventOf<'environment.state.refreshed'>;

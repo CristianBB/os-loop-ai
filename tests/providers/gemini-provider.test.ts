@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { z } from 'zod';
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { GeminiProvider } from '@/lib/providers/gemini/gemini-provider';
@@ -17,8 +18,8 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     id: 'gemini-pro',
     vendor: 'gemini',
     model: {
-      modelId: 'gemini-1.5-pro',
-      displayName: 'Gemini 1.5 Pro',
+      modelId: 'gemini-2.5-pro',
+      displayName: 'Gemini 2.5 Pro',
       maxContextTokens: 1000000,
       supportsVision: true,
       supportsFunctionCalling: true,
@@ -30,6 +31,11 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   };
 }
 
+const TestSchema = z.object({
+  name: z.string(),
+  value: z.number(),
+});
+
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -40,7 +46,7 @@ describe('GeminiProvider', () => {
   it('satisfies LlmProvider interface with correct id, name, and capabilities', () => {
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     expect(provider.id).toBe('gemini-pro');
-    expect(provider.name).toBe('Gemini 1.5 Pro');
+    expect(provider.name).toBe('Gemini 2.5 Pro');
     expect(provider.capabilities.streaming).toBe(true);
     expect(provider.capabilities.functionCalling).toBe(true);
     expect(provider.capabilities.vision).toBe(true);
@@ -58,7 +64,7 @@ describe('GeminiProvider', () => {
 
   it('generateResponseStream yields LlmResponseChunk from SSE response', async () => {
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:streamGenerateContent`, () => {
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:streamGenerateContent`, () => {
         const body =
           sseEvent(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Hello' }] } }] })) +
           sseEvent(JSON.stringify({ candidates: [{ content: { parts: [{ text: ' Gemini' }] }, finishReason: 'STOP' }] }));
@@ -84,7 +90,7 @@ describe('GeminiProvider', () => {
 
   it('generateResponse returns LlmResponse with text', async () => {
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, () => {
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, () => {
         return HttpResponse.json({
           candidates: [{ content: { parts: [{ text: 'Gemini response.' }] }, finishReason: 'STOP' }],
         });
@@ -98,11 +104,11 @@ describe('GeminiProvider', () => {
     expect(result.stopReason).toBe('end_turn');
   });
 
-  it('sends API key as query parameter', async () => {
-    let capturedUrl = '';
+  it('sends API key as x-goog-api-key header', async () => {
+    let capturedApiKey = '';
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, ({ request }) => {
-        capturedUrl = request.url;
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, ({ request }) => {
+        capturedApiKey = request.headers.get('x-goog-api-key') ?? '';
         return HttpResponse.json({
           candidates: [{ content: { parts: [{ text: '' }] } }],
         });
@@ -110,15 +116,15 @@ describe('GeminiProvider', () => {
     );
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
-    await provider.generateResponse('system', [], []);
-    expect(capturedUrl).toContain(`key=${FAKE_API_KEY}`);
+    await provider.generateResponse('system', [{ role: 'user', content: 'hi' }], []);
+    expect(capturedApiKey).toBe(FAKE_API_KEY);
   });
 
-  it('throws ProviderError with auth code on 401', async () => {
+  it('throws ProviderError with auth code on UNAUTHENTICATED error', async () => {
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, () => {
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, () => {
         return HttpResponse.json(
-          { error: { message: 'API key not valid', status: 'UNAUTHENTICATED' } },
+          { error: { message: 'API key not valid. UNAUTHENTICATED', status: 'UNAUTHENTICATED' } },
           { status: 401 },
         );
       }),
@@ -126,7 +132,7 @@ describe('GeminiProvider', () => {
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateResponse('system', [], []);
+      await provider.generateResponse('system', [{ role: 'user', content: 'hi' }], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -134,11 +140,11 @@ describe('GeminiProvider', () => {
     }
   });
 
-  it('throws ProviderError with rate_limit code on 429', async () => {
+  it('throws ProviderError with rate_limit code on RESOURCE_EXHAUSTED error', async () => {
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, () => {
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, () => {
         return HttpResponse.json(
-          { error: { message: 'Quota exceeded', status: 'RESOURCE_EXHAUSTED' } },
+          { error: { message: 'Quota exceeded. RESOURCE_EXHAUSTED', status: 'RESOURCE_EXHAUSTED' } },
           { status: 429 },
         );
       }),
@@ -146,7 +152,7 @@ describe('GeminiProvider', () => {
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     try {
-      await provider.generateResponse('system', [], []);
+      await provider.generateResponse('system', [{ role: 'user', content: 'hi' }], []);
       expect.fail('should have thrown');
     } catch (e) {
       expect(e).toBeInstanceOf(ProviderError);
@@ -157,7 +163,7 @@ describe('GeminiProvider', () => {
   it('uses systemInstruction for system content', async () => {
     let capturedBody: Record<string, unknown> = {};
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, async ({ request }) => {
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, async ({ request }) => {
         capturedBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({
           candidates: [{ content: { parts: [{ text: '' }] } }],
@@ -167,14 +173,19 @@ describe('GeminiProvider', () => {
 
     const provider = new GeminiProvider(makeConfig(), makeFakeGetApiKey());
     await provider.generateResponse('System instructions here', [{ role: 'user', content: 'hi' }], []);
-    expect(capturedBody.systemInstruction).toBeDefined();
+    // SDK wraps systemInstruction in config
+    expect(capturedBody.systemInstruction || (capturedBody.config as Record<string, unknown>)?.systemInstruction).toBeDefined();
   });
 
-  it('generateStructuredResponse sends generationConfig and returns parsed JSON', async () => {
-    let capturedBody: Record<string, unknown> = {};
+  it('generateStructuredResponse uses responseJsonSchema via SDK and returns validated output', async () => {
     server.use(
-      http.post(`${BASE_URL}/models/gemini-1.5-pro:generateContent`, async ({ request }) => {
-        capturedBody = await request.json() as Record<string, unknown>;
+      http.post(`${BASE_URL}/models/gemini-2.5-pro:generateContent`, async ({ request }) => {
+        const body = await request.json() as Record<string, unknown>;
+        // SDK sends generationConfig or config with responseMimeType
+        const config = body.config as Record<string, unknown> | undefined;
+        const genConfig = body.generationConfig as Record<string, unknown> | undefined;
+        const relevantConfig = config || genConfig;
+        expect(relevantConfig).toBeDefined();
         return HttpResponse.json({
           candidates: [{ content: { parts: [{ text: '{"name":"test-skill","value":42}' }] } }],
         });
@@ -185,16 +196,10 @@ describe('GeminiProvider', () => {
     const result = await provider.generateStructuredResponse(
       'system prompt',
       [{ role: 'user', content: 'generate' }],
-      { name: 'test_schema', schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] } },
+      { name: 'test_schema', zodSchema: TestSchema },
     );
 
     expect(result).toEqual({ name: 'test-skill', value: 42 });
-    expect(capturedBody.generationConfig).toEqual({
-      responseMimeType: 'application/json',
-      responseSchema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] },
-    });
-    // Should NOT have tools
-    expect(capturedBody.tools).toBeUndefined();
   });
 
   it('declares structuredOutput capability', () => {

@@ -83,7 +83,7 @@ describe('createDefaultBootstrapDocuments', () => {
     const docs = createDefaultBootstrapDocuments(idGen, tsGen);
     const settings = docs.find((d) => d.documentType === 'agent_settings') as AgentSettings;
     expect(settings.defaultProvider).toBe('openai');
-    expect(settings.model).toBe('gpt-4o');
+    expect(settings.model).toBe('gpt-5.4');
     expect(settings.temperature).toBe(0.7);
     expect(settings.maxTokens).toBe(4096);
     expect(settings.compactionThresholds.maxTurns).toBe(50);

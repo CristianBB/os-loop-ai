@@ -22,6 +22,7 @@ import type {
   SkillVersionRepository,
   SkillInstanceRepository,
   SecretBindingRepository,
+  ScheduledTaskRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -46,7 +47,22 @@ import {
   createMarketplaceGetDetailsHandler,
   createSkillUninstallHandler,
   createSkillSearchInstalledHandler,
+  createFilesystemOpenFileHandler,
+  createFilesystemOpenDirectoryHandler,
+  createFilesystemReadFileHandler,
+  createFilesystemWriteFileHandler,
+  createSchedulerManageHandler,
 } from '@/lib/tools';
+import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
+import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
+import { createMcpRequestAddServerHandler } from '@/lib/tools/handlers/runtime/mcp-request-add-server';
+import { createMcpInspectServerCapabilitiesHandler } from '@/lib/tools/handlers/runtime/mcp-inspect-server-capabilities';
+import { createFilesystemListGrantedHandlesHandler } from '@/lib/tools/handlers/runtime/filesystem-list-granted-handles';
+import { createFilesystemRequestRelinkHandleHandler } from '@/lib/tools/handlers/runtime/filesystem-request-relink-handle';
+import { createRuntimeGetCapabilityOverviewHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-overview';
+import { createRuntimeGetWakeLockStatusHandler } from '@/lib/tools/handlers/runtime/runtime-get-wake-lock-status';
+import { createMcpServerListExposedHandler } from '@/lib/tools/handlers/runtime/mcp-server-list-exposed';
+import type { McpServerExposureConfigRepository } from '@/lib/db/repositories/interfaces';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
@@ -73,6 +89,21 @@ import { resolveBinding } from '@/lib/vault/vault-management-service';
 import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
 import { runCompaction } from '@/lib/conversations/compaction-service';
 import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
+import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
+import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
+import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
+import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
+import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
+import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
+import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
+import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
+import { createEnvironmentStateStore } from '@/lib/runtime/environment-state';
+import { createRuntimeGetCapabilitySnapshotHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-snapshot';
+import { createRuntimeAssessLongRunningRiskHandler } from '@/lib/tools/handlers/runtime/runtime-assess-long-running-risk';
+import {
+  createScheduledTask as buildScheduledTask,
+  computeNextRunAt,
+} from '@/lib/scheduler/core/scheduler-service';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -124,6 +155,12 @@ export interface ChatRuntimeRunnerDeps {
   versionRepo?: SkillVersionRepository;
   instanceRepo?: SkillInstanceRepository;
   secretBindingRepo?: SecretBindingRepository;
+  filesystemHandleRepo?: FilesystemHandleRepository;
+  wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
+  mcpConnectionManager?: McpConnectionManager;
+  mcpRegistry?: McpRegistry;
+  scheduledTaskRepo?: ScheduledTaskRepository;
+  exposureConfigRepo?: McpServerExposureConfigRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -182,6 +219,37 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Register built-in tools
       registerDefaultTools(toolRegistry, deps);
+
+      // Register MCP tools from connected servers
+      if (deps.mcpConnectionManager) {
+        registerMcpTools(toolRegistry, deps.mcpConnectionManager, {
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        });
+        const mcpCM = deps.mcpConnectionManager;
+        toolRegistry.register(createMcpListToolsHandler({
+          listConnectedServers: () => {
+            const caps = mcpCM.getAllConnectedCapabilities();
+            return [...caps.entries()].map(([id, { serverName }]) => ({
+              serverId: id,
+              name: serverName,
+              status: mcpCM.getStatus(id),
+            }));
+          },
+          listToolsForServer: (serverId) => {
+            const caps = mcpCM.getCapabilities(serverId as UUIDv7);
+            if (!caps) return [];
+            const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+            const serverName = entry?.serverName ?? serverId;
+            return caps.tools.map(t => ({
+              name: t.name,
+              description: t.description,
+              registeredAs: mcpToolName(serverName, t.name),
+            }));
+          },
+        }));
+      }
 
       // Register runtime tool handlers
       toolRegistry.register(createSelfModifyDocumentHandler({
@@ -574,6 +642,91 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       }));
 
+      // Scheduler management tool
+      if (deps.scheduledTaskRepo) {
+        const scheduledTaskRepo = deps.scheduledTaskRepo;
+        toolRegistry.register(createSchedulerManageHandler({
+          createTask: async (input) => {
+            const task = buildScheduledTask(input, deps.idGen, deps.tsGen);
+            await scheduledTaskRepo.put(task);
+            return task.id;
+          },
+          updateTask: async (id, patch) => {
+            const existing = await scheduledTaskRepo.get(id);
+            if (!existing) throw new Error(`Task not found: ${id}`);
+            const updated = { ...existing, ...patch, updatedAt: deps.tsGen() };
+            if (patch.schedule) {
+              updated.nextRunAt = computeNextRunAt(patch.schedule, deps.tsGen());
+            }
+            await scheduledTaskRepo.put(updated);
+          },
+          deleteTask: async (id) => { await scheduledTaskRepo.delete(id); },
+          listTasks: async () => scheduledTaskRepo.getAll(),
+          getTask: async (id) => scheduledTaskRepo.get(id),
+        }));
+      }
+
+      // Filesystem capability tools
+      if (deps.filesystemHandleRepo) {
+        const fsPermissionManager = createPermissionManager({
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+          runId: deps.idGen(),
+        });
+        const fsProvider = createFileSystemCapabilityProvider({
+          handleRepo: deps.filesystemHandleRepo,
+          permissionManager: fsPermissionManager,
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+          runId: deps.idGen(),
+          showOpenFilePicker: () => window.showOpenFilePicker(),
+          showDirectoryPicker: () => window.showDirectoryPicker(),
+        });
+        const fsSkillId = deps.agentId;
+        toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemReadFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+      }
+
+      // Create EnvironmentStateStore for reactive capability awareness
+      const environmentState = await createEnvironmentStateStore({
+        eventBus: deps.eventBus,
+        mcpConnectionManager: deps.mcpConnectionManager,
+        filesystemHandleRepo: deps.filesystemHandleRepo,
+        scheduledTaskRepo: deps.scheduledTaskRepo,
+        wakeLockManager: deps.wakeLockManager,
+        getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+        tsGen: deps.tsGen,
+      });
+
+      // Register capability awareness tools
+      if (deps.wakeLockManager) {
+        toolRegistry.register(createRuntimeGetCapabilitySnapshotHandler({
+          environmentState,
+          toolRegistry,
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          mcpConnectionManager: deps.mcpConnectionManager,
+        }));
+        toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Build environment data from state store for system prompt
+      const envState = environmentState.getState();
+      const mcpServerSummaries = [...envState.mcpServers.values()].map(s => ({
+        serverId: s.serverId,
+        serverName: s.serverName,
+        status: s.status,
+        toolCount: s.toolCount,
+      }));
+
       const toolSummaries = toolRegistry.summaries();
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
@@ -589,6 +742,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
+        wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        mcpServers: mcpServerSummaries,
+        filesystemHandleCount: envState.filesystemHandles.size,
+        schedulerTaskCount: envState.schedulerTasks.size,
       });
 
       await executeRun(
@@ -656,6 +813,37 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Register all tools (same as run)
       registerDefaultTools(toolRegistry, deps);
+
+      // Register MCP tools from connected servers (resume path)
+      if (deps.mcpConnectionManager) {
+        registerMcpTools(toolRegistry, deps.mcpConnectionManager, {
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+        });
+        const mcpCM = deps.mcpConnectionManager;
+        toolRegistry.register(createMcpListToolsHandler({
+          listConnectedServers: () => {
+            const caps = mcpCM.getAllConnectedCapabilities();
+            return [...caps.entries()].map(([id, { serverName }]) => ({
+              serverId: id,
+              name: serverName,
+              status: mcpCM.getStatus(id),
+            }));
+          },
+          listToolsForServer: (serverId) => {
+            const caps = mcpCM.getCapabilities(serverId as UUIDv7);
+            if (!caps) return [];
+            const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+            const serverName = entry?.serverName ?? serverId;
+            return caps.tools.map(t => ({
+              name: t.name,
+              description: t.description,
+              registeredAs: mcpToolName(serverName, t.name),
+            }));
+          },
+        }));
+      }
 
       toolRegistry.register(createSelfModifyDocumentHandler({
         applyPatch: async (documentType, patch) => {
@@ -836,6 +1024,83 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         ),
       }));
 
+      // Scheduler management tool
+      if (deps.scheduledTaskRepo) {
+        const scheduledTaskRepo = deps.scheduledTaskRepo;
+        toolRegistry.register(createSchedulerManageHandler({
+          createTask: async (input) => {
+            const task = buildScheduledTask(input, deps.idGen, deps.tsGen);
+            await scheduledTaskRepo.put(task);
+            return task.id;
+          },
+          updateTask: async (id, patch) => {
+            const existing = await scheduledTaskRepo.get(id);
+            if (!existing) throw new Error(`Task not found: ${id}`);
+            const updated = { ...existing, ...patch, updatedAt: deps.tsGen() };
+            if (patch.schedule) {
+              updated.nextRunAt = computeNextRunAt(patch.schedule, deps.tsGen());
+            }
+            await scheduledTaskRepo.put(updated);
+          },
+          deleteTask: async (id) => { await scheduledTaskRepo.delete(id); },
+          listTasks: async () => scheduledTaskRepo.getAll(),
+          getTask: async (id) => scheduledTaskRepo.get(id),
+        }));
+      }
+
+      // Filesystem capability tools
+      if (deps.filesystemHandleRepo) {
+        const fsPermissionManager = createPermissionManager({
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+        });
+        const fsProvider = createFileSystemCapabilityProvider({
+          handleRepo: deps.filesystemHandleRepo, permissionManager: fsPermissionManager,
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+          showOpenFilePicker: () => window.showOpenFilePicker(),
+          showDirectoryPicker: () => window.showDirectoryPicker(),
+        });
+        const fsSkillId = deps.agentId;
+        toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemReadFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+      }
+
+      // Create EnvironmentStateStore for resume path
+      const environmentState = await createEnvironmentStateStore({
+        eventBus: deps.eventBus,
+        mcpConnectionManager: deps.mcpConnectionManager,
+        filesystemHandleRepo: deps.filesystemHandleRepo,
+        scheduledTaskRepo: deps.scheduledTaskRepo,
+        wakeLockManager: deps.wakeLockManager,
+        getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+        tsGen: deps.tsGen,
+      });
+
+      // Register capability awareness tools (resume path)
+      if (deps.wakeLockManager) {
+        toolRegistry.register(createRuntimeGetCapabilitySnapshotHandler({
+          environmentState,
+          toolRegistry,
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          mcpConnectionManager: deps.mcpConnectionManager,
+        }));
+        toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
+          wakeLockManager: deps.wakeLockManager,
+          getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
+          wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      const envState = environmentState.getState();
+      const mcpServerSummaries = [...envState.mcpServers.values()].map(s => ({
+        serverId: s.serverId,
+        serverName: s.serverName,
+        status: s.status,
+        toolCount: s.toolCount,
+      }));
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -847,6 +1112,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         onboardingStage: resolveOnboardingStage(agentState.bootstrapDefinition),
         locale: agentState.settings?.preferredLanguage ?? 'en',
         pendingApprovalCount: 0,
+        wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        mcpServers: mcpServerSummaries,
+        filesystemHandleCount: envState.filesystemHandles.size,
+        schedulerTaskCount: envState.schedulerTasks.size,
       });
 
       await executeRunFromCheckpoint(
@@ -920,6 +1189,74 @@ function registerDefaultTools(
       },
     }),
   );
+
+  if (deps.wakeLockManager) {
+    toolRegistry.register(createDeviceRequestWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
+    toolRegistry.register(createDeviceReleaseWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
+    toolRegistry.register(createRuntimeGetWakeLockStatusHandler({ wakeLockManager: deps.wakeLockManager }));
+  }
+
+  // Agent-driven MCP server addition
+  toolRegistry.register(createMcpRequestAddServerHandler({
+    eventBus: deps.eventBus,
+    idGen: deps.idGen,
+    tsGen: deps.tsGen,
+    mcpRegistry: deps.mcpRegistry,
+    mcpConnectionManager: deps.mcpConnectionManager,
+  }));
+
+  // MCP server inspection
+  if (deps.mcpConnectionManager) {
+    const mcpCM = deps.mcpConnectionManager;
+    toolRegistry.register(createMcpInspectServerCapabilitiesHandler({
+      getServerStatus: (serverId) => mcpCM.getStatus(serverId as UUIDv7),
+      getServerCapabilities: (serverId) => mcpCM.getCapabilities(serverId as UUIDv7),
+      getServerName: (serverId) => {
+        const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+        return entry?.serverName;
+      },
+    }));
+  }
+
+  // Filesystem handles listing and relink
+  if (deps.filesystemHandleRepo) {
+    toolRegistry.register(createFilesystemListGrantedHandlesHandler({
+      handleRepo: deps.filesystemHandleRepo,
+    }));
+    toolRegistry.register(createFilesystemRequestRelinkHandleHandler({
+      handleRepo: deps.filesystemHandleRepo,
+      eventBus: deps.eventBus,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+    }));
+  }
+
+  // Capability overview
+  if (deps.wakeLockManager && deps.mcpConnectionManager) {
+    const mcpCM = deps.mcpConnectionManager;
+    toolRegistry.register(createRuntimeGetCapabilityOverviewHandler({
+      toolRegistry,
+      listMcpServers: () => {
+        const allCaps = mcpCM.getAllConnectedCapabilities();
+        return [...allCaps.entries()].map(([id, { serverName, capabilities }]) => ({
+          serverId: id,
+          name: serverName,
+          status: mcpCM.getStatus(id),
+          toolCount: capabilities.tools.length,
+        }));
+      },
+      wakeLockManager: deps.wakeLockManager,
+      taskRepo: deps.scheduledTaskRepo ?? { getAll: async () => [], get: async () => undefined, put: async () => '', bulkPut: async () => [], delete: async () => {}, count: async () => 0, clear: async () => {}, getDueBy: async () => [] },
+      handleRepo: deps.filesystemHandleRepo ?? { getAll: async () => [], get: async () => undefined, put: async () => '', bulkPut: async () => [], delete: async () => {}, count: async () => 0, clear: async () => {}, getBySkillId: async () => [], grantToSkill: async () => {}, revokeFromSkill: async () => {}, deleteBySkillId: async () => {} },
+    }));
+  }
+
+  // Local MCP server exposure listing
+  if (deps.exposureConfigRepo) {
+    toolRegistry.register(createMcpServerListExposedHandler({
+      exposureConfigRepo: deps.exposureConfigRepo,
+    }));
+  }
 }
 
 function createDefaultSummarizer(): Summarizer {

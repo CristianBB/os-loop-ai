@@ -1,3 +1,5 @@
+import { GoogleGenAI, type Content, type Part, type FunctionDeclaration, type GenerateContentResponse } from '@google/genai';
+import { zodToJsonSchema } from 'zod-to-json-schema';
 import type {
   LlmProvider,
   LlmProviderCapabilities,
@@ -9,31 +11,11 @@ import type {
   StructuredOutputSchema,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
-import { DEFAULT_BASE_URLS } from '../provider-config';
-import { ProviderError, classifyHttpError } from '../provider-error';
-import { readSseStream } from '../sse-reader';
+import { ProviderError } from '../provider-error';
 
-// --- Vendor-local types (not exported) ---
-
-interface GeminiContent {
-  role: 'user' | 'model';
-  parts: GeminiPart[];
-}
-
-interface GeminiPart {
-  text?: string;
-  functionCall?: { name: string; args: Record<string, unknown> };
-  functionResponse?: { name: string; response: Record<string, unknown> };
-}
-
-interface GeminiStreamChunk {
-  candidates: Array<{
-    content: { parts: GeminiPart[] };
-    finishReason?: string;
-  }>;
-}
-
-// --- Provider ---
+const __DEV__ = process.env.NODE_ENV === 'development';
+const TAG = '%c[LLM:gemini]';
+const TAG_CSS = 'color:#4285f4;font-weight:bold';
 
 export class GeminiProvider implements LlmProvider {
   readonly id: string;
@@ -42,14 +24,13 @@ export class GeminiProvider implements LlmProvider {
 
   private readonly config: ProviderConfig;
   private readonly getApiKey: () => Promise<string>;
-  private readonly baseUrl: string;
+  private client: GoogleGenAI | null = null;
 
   constructor(config: ProviderConfig, getApiKey: () => Promise<string>) {
     this.config = config;
     this.getApiKey = getApiKey;
     this.id = config.id;
     this.name = config.model.displayName;
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URLS.gemini;
 
     this.capabilities = {
       streaming: config.model.supportsStreaming,
@@ -60,73 +41,60 @@ export class GeminiProvider implements LlmProvider {
     };
   }
 
+  private async getClient(): Promise<GoogleGenAI> {
+    if (!this.client) {
+      const apiKey = await this.getApiKey();
+      this.client = new GoogleGenAI({ apiKey });
+    }
+    return this.client;
+  }
+
   async generateResponse(
     systemPrompt: string,
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): Promise<LlmResponse> {
-    const apiKey = await this.getApiKey();
-    const { systemInstruction, contents } = toGeminiRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const { systemInstruction, contents } = toGeminiRequest(messages);
 
-    const url = `${this.baseUrl}/models/${this.config.model.modelId}:generateContent?key=${apiKey}`;
+    try {
+      const config: Record<string, unknown> = {};
+      if (systemPrompt) {
+        config.systemInstruction = systemPrompt;
+      }
+      if (tools.length > 0) {
+        config.tools = [{
+          functionDeclarations: tools.map(toGeminiFunctionDeclaration),
+        }];
+      }
 
-    const body: Record<string, unknown> = {
-      systemInstruction,
-      contents,
-    };
-
-    if (tools.length > 0) {
-      body.tools = [{
-        functionDeclarations: tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          parameters: t.inputSchema,
-        })),
-      }];
-    }
-
-    const response = await this.fetchWithErrorHandling(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    const result = (await response.json()) as {
-      candidates: Array<{ content: { parts: GeminiPart[] }; finishReason?: string }>;
-    };
-
-    const candidate = result.candidates?.[0];
-    if (!candidate) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No candidates in Gemini response',
-        providerId: this.id,
-        vendor: 'gemini',
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
+        model: this.config.model.modelId,
+        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
+        contents,
+        tools: tools.map((t) => t.name),
       });
+
+      const response = await client.models.generateContent({
+        model: this.config.model.modelId,
+        contents,
+        config,
+      });
+
+      const result = mapResponse(response);
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
+        stopReason: result.stopReason,
+        textLength: result.textContent?.length ?? 0,
+        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
+        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
+      });
+
+      return result;
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
+      throw this.mapError(err);
     }
-
-    let textContent: string | null = null;
-    const toolCalls: ToolCallRequest[] = [];
-    let callCounter = 0;
-
-    for (const part of candidate.content?.parts ?? []) {
-      if (part.text) {
-        textContent = (textContent ?? '') + part.text;
-      }
-      if (part.functionCall) {
-        toolCalls.push({
-          id: `gemini_call_${callCounter++}`,
-          name: part.functionCall.name,
-          args: part.functionCall.args,
-        });
-      }
-    }
-
-    const stopReason = toolCalls.length > 0 ? 'tool_use' : 'end_turn';
-    return { textContent, toolCalls, stopReason };
   }
 
   async *generateResponseStream(
@@ -134,71 +102,71 @@ export class GeminiProvider implements LlmProvider {
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): AsyncGenerator<LlmResponseChunk> {
-    const apiKey = await this.getApiKey();
-    const { systemInstruction, contents } = toGeminiRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const { systemInstruction, contents } = toGeminiRequest(messages);
 
-    const url = `${this.baseUrl}/models/${this.config.model.modelId}:streamGenerateContent?alt=sse&key=${apiKey}`;
+    try {
+      const config: Record<string, unknown> = {};
+      if (systemPrompt) {
+        config.systemInstruction = systemPrompt;
+      }
+      if (tools.length > 0) {
+        config.tools = [{
+          functionDeclarations: tools.map(toGeminiFunctionDeclaration),
+        }];
+      }
 
-    const body: Record<string, unknown> = {
-      systemInstruction,
-      contents,
-    };
-
-    if (tools.length > 0) {
-      body.tools = [{
-        functionDeclarations: tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          parameters: t.inputSchema,
-        })),
-      }];
-    }
-
-    const response = await this.fetchWithErrorHandling(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.body) {
-      throw new ProviderError({
-        code: 'network',
-        message: 'Response body is null',
-        providerId: this.id,
-        vendor: 'gemini',
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
+        model: this.config.model.modelId,
+        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
+        messageCount: contents.length,
+        tools: tools.map((t) => t.name),
       });
-    }
 
-    let hasToolCalls = false;
-    let callCounter = 0;
+      const response = await client.models.generateContentStream({
+        model: this.config.model.modelId,
+        contents,
+        config,
+      });
 
-    for await (const event of readSseStream(response.body)) {
-      const chunk = JSON.parse(event.data) as GeminiStreamChunk;
-      const candidate = chunk.candidates?.[0];
-      if (!candidate) continue;
+      let hasToolCalls = false;
+      let callCounter = 0;
+      let streamedTextLength = 0;
 
-      for (const part of candidate.content?.parts ?? []) {
-        if (part.text) {
-          yield { type: 'text_delta', content: part.text };
+      for await (const chunk of response) {
+        const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+
+        for (const part of parts) {
+          if (part.text) {
+            streamedTextLength += part.text.length;
+            yield { type: 'text_delta', content: part.text };
+          }
+          if (part.functionCall) {
+            hasToolCalls = true;
+            const callId = `gemini_call_${callCounter++}`;
+            yield { type: 'tool_call_start', callId, name: part.functionCall.name ?? '' };
+            yield { type: 'tool_call_delta', callId, argsFragment: JSON.stringify(part.functionCall.args ?? {}) };
+            yield { type: 'tool_call_end', callId };
+          }
         }
-        if (part.functionCall) {
-          hasToolCalls = true;
-          const callId = `gemini_call_${callCounter++}`;
-          yield { type: 'tool_call_start', callId, name: part.functionCall.name };
-          yield { type: 'tool_call_delta', callId, argsFragment: JSON.stringify(part.functionCall.args) };
-          yield { type: 'tool_call_end', callId };
+
+        const finishReason = chunk.candidates?.[0]?.finishReason;
+        if (finishReason != null && finishReason !== 'FINISH_REASON_UNSPECIFIED') {
+          break;
         }
       }
 
-      if (candidate.finishReason != null) {
-        break;
-      }
-    }
+      const stopReason = hasToolCalls ? 'tool_use' : 'end_turn';
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
+        stopReason,
+        streamedTextLength,
+      });
 
-    yield { type: 'done', stopReason: hasToolCalls ? 'tool_use' : 'end_turn' };
+      yield { type: 'done', stopReason };
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
+      throw this.mapError(err);
+    }
   }
 
   async generateStructuredResponse(
@@ -206,98 +174,114 @@ export class GeminiProvider implements LlmProvider {
     messages: NormalizedMessage[],
     outputSchema: StructuredOutputSchema,
   ): Promise<Record<string, unknown>> {
-    const apiKey = await this.getApiKey();
-    const { systemInstruction, contents } = toGeminiRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const { contents } = toGeminiRequest(messages);
 
-    const url = `${this.baseUrl}/models/${this.config.model.modelId}:generateContent?key=${apiKey}`;
+    const jsonSchema = zodToJsonSchema(outputSchema.zodSchema);
 
-    const body: Record<string, unknown> = {
-      systemInstruction,
+    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
+      model: this.config.model.modelId,
+      schema: outputSchema.name,
+      system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
       contents,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: outputSchema.schema,
-      },
-    };
-
-    const response = await this.fetchWithErrorHandling(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      jsonSchema,
     });
 
-    const result = (await response.json()) as {
-      candidates: Array<{ content: { parts: GeminiPart[] } }>;
-    };
-
-    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No text in structured output response',
-        providerId: this.id,
-        vendor: 'gemini',
-      });
-    }
-
     try {
-      return JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'Failed to parse structured output as JSON',
-        providerId: this.id,
-        vendor: 'gemini',
+      const response = await client.models.generateContent({
+        model: this.config.model.modelId,
+        contents,
+        config: {
+          systemInstruction: systemPrompt,
+          responseMimeType: 'application/json',
+          responseJsonSchema: jsonSchema,
+        },
       });
+
+      const text = response.text;
+      if (!text) {
+        throw new ProviderError({
+          code: 'invalid_response',
+          message: 'No text in structured output response',
+          providerId: this.id,
+          vendor: 'gemini',
+        });
+      }
+
+      const result = outputSchema.zodSchema.parse(JSON.parse(text)) as Record<string, unknown>;
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
+        schema: outputSchema.name,
+        rawTextLength: text.length,
+        result,
+      });
+
+      return result;
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
+      if (err instanceof ProviderError) throw err;
+      throw this.mapError(err);
     }
   }
 
-  private async fetchWithErrorHandling(
-    url: string,
-    init: RequestInit,
-  ): Promise<Response> {
-    let response: Response;
-    try {
-      response = await fetch(url, init);
-    } catch (err) {
-      throw new ProviderError({
-        code: 'network',
-        message: `Network error calling Gemini: ${(err as Error).message}`,
+  private mapError(err: unknown): ProviderError {
+    const message = (err as Error).message ?? String(err);
+    const status = (err as { status?: number }).status;
+
+    if (status === 401 || status === 403 || message.includes('UNAUTHENTICATED')) {
+      return new ProviderError({
+        code: 'auth',
+        message: `Gemini API auth error: ${message}`,
+        providerId: this.id,
+        httpStatus: status,
+        vendor: 'gemini',
+        cause: err,
+      });
+    }
+
+    if (status === 429 || message.includes('RESOURCE_EXHAUSTED')) {
+      return new ProviderError({
+        code: 'rate_limit',
+        message: `Gemini API rate limit: ${message}`,
+        providerId: this.id,
+        httpStatus: status,
+        vendor: 'gemini',
+        cause: err,
+      });
+    }
+
+    if (message.includes('context') || message.includes('token')) {
+      return new ProviderError({
+        code: 'context_length',
+        message: `Gemini API context error: ${message}`,
         providerId: this.id,
         vendor: 'gemini',
         cause: err,
       });
     }
 
-    if (!response.ok) {
-      const bodyText = await response.text();
-      const code = classifyHttpError(response.status, bodyText, 'gemini');
-      throw new ProviderError({
-        code,
-        message: `Gemini API error ${response.status}: ${bodyText.slice(0, 500)}`,
-        providerId: this.id,
-        httpStatus: response.status,
-        vendor: 'gemini',
-      });
-    }
-
-    return response;
+    return new ProviderError({
+      code: 'network',
+      message: `Gemini API error: ${message}`,
+      providerId: this.id,
+      vendor: 'gemini',
+      cause: err,
+    });
   }
 }
 
+// ── Message adapters ────────────────────────────────────────────────
+
 function toGeminiRequest(normalized: NormalizedMessage[]): {
-  systemInstruction: { parts: GeminiPart[] } | undefined;
-  contents: GeminiContent[];
+  systemInstruction: string | undefined;
+  contents: Content[];
 } {
-  let systemInstruction: { parts: GeminiPart[] } | undefined;
-  const contents: GeminiContent[] = [];
+  let systemInstruction: string | undefined;
+  const contents: Content[] = [];
 
   for (const msg of normalized) {
     if (msg.role === 'system') {
-      systemInstruction = { parts: [{ text: msg.content }] };
+      systemInstruction = msg.content;
       continue;
     }
 
@@ -317,7 +301,7 @@ function toGeminiRequest(normalized: NormalizedMessage[]): {
     }
 
     const role: 'user' | 'model' = msg.role === 'assistant' ? 'model' : 'user';
-    const parts: GeminiPart[] = [];
+    const parts: Part[] = [];
 
     if (msg.content) {
       parts.push({ text: msg.content });
@@ -335,4 +319,39 @@ function toGeminiRequest(normalized: NormalizedMessage[]): {
   }
 
   return { systemInstruction, contents };
+}
+
+function toGeminiFunctionDeclaration(tool: ToolDefinition): FunctionDeclaration {
+  return {
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.inputSchema as FunctionDeclaration['parameters'],
+  };
+}
+
+function mapResponse(response: GenerateContentResponse): LlmResponse {
+  const candidate = response.candidates?.[0];
+  if (!candidate) {
+    return { textContent: null, toolCalls: [], stopReason: 'end_turn' };
+  }
+
+  let textContent: string | null = null;
+  const toolCalls: ToolCallRequest[] = [];
+  let callCounter = 0;
+
+  for (const part of candidate.content?.parts ?? []) {
+    if (part.text) {
+      textContent = (textContent ?? '') + part.text;
+    }
+    if (part.functionCall) {
+      toolCalls.push({
+        id: `gemini_call_${callCounter++}`,
+        name: part.functionCall.name ?? '',
+        args: (part.functionCall.args ?? {}) as Record<string, unknown>,
+      });
+    }
+  }
+
+  const stopReason = toolCalls.length > 0 ? 'tool_use' as const : 'end_turn' as const;
+  return { textContent, toolCalls, stopReason };
 }

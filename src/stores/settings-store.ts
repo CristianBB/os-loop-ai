@@ -1,22 +1,25 @@
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
-import type { AgentSettings, UUIDv7, IsoDateString } from '@/types';
+import type { AgentSettings, UUIDv7, IsoDateString, WakeLockPreference } from '@/types';
 import type {
   AgentDocumentRepository,
   SecretRecordRepository,
   CredentialBindingRepository,
 } from '@/lib/db/repositories/interfaces';
+import type { AppDatabase } from '@/lib/db/database';
 import { loadSettings, updateSettings } from '@/lib/settings/settings-service';
 import {
   saveProviderApiKey as saveKey,
   removeProviderApiKey as removeKey,
   hasProviderApiKey as hasKey,
 } from '@/lib/settings/provider-config-service';
+import { SUPPORTED_LANGUAGES } from '@/lib/settings/supported-languages';
 
 export interface SettingsStoreDeps {
   agentDocumentRepo: AgentDocumentRepository;
   secretRepo: SecretRecordRepository;
   bindingRepo: CredentialBindingRepository;
+  db: AppDatabase | null;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -28,26 +31,32 @@ export interface SettingsStoreState {
   error: string | null;
   validationErrors: string[];
   providerKeyStatus: Record<string, boolean>;
+  pendingProviderSwitch: string | null;
 
   loadSettings: () => Promise<void>;
   updateProvider: (provider: string) => Promise<void>;
+  completePendingProviderSwitch: () => Promise<void>;
+  cancelPendingProviderSwitch: () => void;
   updateModel: (provider: string, model: string) => Promise<void>;
+  updatePreferredLanguage: (lang: string) => Promise<void>;
   updateCompactionThresholds: (thresholds: AgentSettings['compactionThresholds']) => Promise<void>;
   updateMemoryRetrievalLimits: (limits: AgentSettings['memoryRetrievalLimits']) => Promise<void>;
-  updateUiPreferences: (prefs: Partial<AgentSettings['uiPreferences']>) => Promise<void>;
   updateSyncPreferences: (prefs: Partial<AgentSettings['syncPreferences']>) => Promise<void>;
   updateMarketplacePreferences: (
     prefs: Partial<AgentSettings['marketplacePreferences']>,
   ) => Promise<void>;
+  updateWakeLockPreference: (pref: WakeLockPreference) => Promise<void>;
   saveProviderApiKey: (vendor: string, apiKey: string) => Promise<void>;
   removeProviderApiKey: (vendor: string) => Promise<void>;
   checkProviderApiKeys: () => Promise<void>;
+  exportWorkspace: () => Promise<Blob>;
+  importWorkspace: (file: File) => Promise<import('@/lib/workspace/workspace-archive-types').ImportResult>;
 }
 
 const VENDORS = ['openai', 'gemini', 'claude'] as const;
 
 export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsStoreState> {
-  const { agentDocumentRepo, secretRepo, bindingRepo, idGen, tsGen } = deps;
+  const { agentDocumentRepo, secretRepo, bindingRepo, db, idGen, tsGen } = deps;
   const settingsDeps = { agentDocumentRepo, idGen, tsGen };
   const providerDeps = { secretRepo, bindingRepo, idGen, tsGen };
 
@@ -58,6 +67,7 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
     error: null,
     validationErrors: [],
     providerKeyStatus: {},
+    pendingProviderSwitch: null,
 
     async loadSettings() {
       set({ loading: true, error: null });
@@ -66,6 +76,14 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
     },
 
     async updateProvider(provider: string) {
+      const keyStatus = get().providerKeyStatus;
+      const isConfigured = keyStatus[provider] ?? false;
+
+      if (!isConfigured) {
+        set({ pendingProviderSwitch: provider });
+        return;
+      }
+
       set({ saving: true, validationErrors: [] });
       try {
         const updated = await updateSettings(settingsDeps, { defaultProvider: provider });
@@ -76,6 +94,24 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
       }
     },
 
+    async completePendingProviderSwitch() {
+      const pending = get().pendingProviderSwitch;
+      if (!pending) return;
+
+      set({ saving: true, validationErrors: [], pendingProviderSwitch: null });
+      try {
+        const updated = await updateSettings(settingsDeps, { defaultProvider: pending });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    cancelPendingProviderSwitch() {
+      set({ pendingProviderSwitch: null });
+    },
+
     async updateModel(provider: string, model: string) {
       set({ saving: true, validationErrors: [] });
       try {
@@ -84,6 +120,22 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
         const updated = await updateSettings(settingsDeps, {
           defaultModelPerProvider: { ...current.defaultModelPerProvider, [provider]: model },
         });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updatePreferredLanguage(lang: string) {
+      const isValid = SUPPORTED_LANGUAGES.some((l) => l.code === lang);
+      if (!isValid) {
+        set({ validationErrors: [`Unsupported language: "${lang}"`] });
+        return;
+      }
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { preferredLanguage: lang });
         set({ settings: updated, saving: false, validationErrors: [] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -106,21 +158,6 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
       set({ saving: true, validationErrors: [] });
       try {
         const updated = await updateSettings(settingsDeps, { memoryRetrievalLimits: limits });
-        set({ settings: updated, saving: false, validationErrors: [] });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        set({ saving: false, validationErrors: [message] });
-      }
-    },
-
-    async updateUiPreferences(prefs) {
-      set({ saving: true, validationErrors: [] });
-      try {
-        const current = get().settings;
-        if (!current) return;
-        const updated = await updateSettings(settingsDeps, {
-          uiPreferences: { ...current.uiPreferences, ...prefs },
-        });
         set({ settings: updated, saving: false, validationErrors: [] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -158,6 +195,17 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
       }
     },
 
+    async updateWakeLockPreference(pref: WakeLockPreference) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { wakeLockPreference: pref });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
     async saveProviderApiKey(vendor: string, apiKey: string) {
       await saveKey(providerDeps, vendor, apiKey);
       set((state) => ({
@@ -178,6 +226,19 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
         status[vendor] = await hasKey(providerDeps, vendor);
       }
       set({ providerKeyStatus: status });
+    },
+
+    async exportWorkspace() {
+      if (!db) throw new Error('Database not available');
+      const { exportWorkspace: doExport } = await import('@/lib/workspace/workspace-export-service');
+      const { VAULT_DEFAULT_PASSPHRASE } = await import('@/lib/onboarding/onboarding-bootstrap-service');
+      return doExport(db, VAULT_DEFAULT_PASSPHRASE);
+    },
+
+    async importWorkspace(file: File) {
+      if (!db) throw new Error('Database not available');
+      const { importWorkspace: doImport } = await import('@/lib/workspace/workspace-import-service');
+      return doImport(db, file);
     },
   }));
 }

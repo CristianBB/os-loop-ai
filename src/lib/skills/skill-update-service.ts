@@ -9,7 +9,7 @@ import type { SkillRegistry } from './skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { createDraft } from './skill-authoring-service';
 import { activateSkill, disableSkill } from './skill-lifecycle-service';
-import { validateGeneratedModule, buildGenerationSystemPrompt } from './skill-generation-service';
+import { validateGeneratedModule, buildGenerationSystemPrompt, normaliseStructuredOutput } from './skill-generation-service';
 import { SKILL_OUTPUT_SCHEMA } from './skill-output-schema';
 import type { ParsedSkillOutput } from './skill-generation-service';
 import { createSkillVersion, publishSkillVersion } from './skill-version-service';
@@ -78,11 +78,13 @@ export async function updateSkillWithLlm(
 
   const userMessage = `Update this existing skill definition:\n\n${currentDefinition}\n\nApply these changes:\n${changesText}\n\nReturn the complete updated skill definition as a JSON object.`;
 
-  const result = await deps.llmProvider.generateStructuredResponse(
+  const rawResult = await deps.llmProvider.generateStructuredResponse(
     systemPrompt,
     [{ role: 'user', content: userMessage }],
     SKILL_OUTPUT_SCHEMA,
-  ) as unknown as ParsedSkillOutput;
+  );
+
+  const result = normaliseStructuredOutput(rawResult);
 
   if (!result.name || typeof result.name !== 'string') {
     throw new Error('Updated skill definition missing required field "name"');
@@ -201,11 +203,13 @@ export async function updateSkillWithLlmV2(
   const changesText = JSON.stringify(changes, null, 2);
   const userMessage = `Update this existing skill definition:\n\n${currentDefinition}\n\nApply these changes:\n${changesText}\n\nReturn the complete updated skill definition as a JSON object.`;
 
-  const v2Result = await deps.llmProvider.generateStructuredResponse(
+  const v2Raw = await deps.llmProvider.generateStructuredResponse(
     systemPrompt,
     [{ role: 'user', content: userMessage }],
     SKILL_OUTPUT_SCHEMA,
-  ) as unknown as ParsedSkillOutput;
+  );
+
+  const v2Result = normaliseStructuredOutput(v2Raw);
 
   if (!v2Result.name || typeof v2Result.name !== 'string') {
     throw new Error('Updated skill definition missing required field "name"');

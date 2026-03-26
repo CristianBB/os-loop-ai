@@ -7,8 +7,26 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has five versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5']);
+  it('has eight versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+  });
+
+  it('version 8 adds mcpServerExposureConfigs table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[8]);
+    expect(tables).toContain('mcpServerExposureConfigs');
+    expect(SCHEMA_VERSIONS[8].mcpServerExposureConfigs).toContain('&id');
+    expect(SCHEMA_VERSIONS[8].mcpServerExposureConfigs).toContain('updatedAt');
+  });
+
+  it('version 7 adds MCP tables', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[7]);
+    expect(tables).toContain('mcpServerConfigs');
+    expect(tables).toContain('mcpCapabilityCache');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('&id');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('name');
+    expect(SCHEMA_VERSIONS[7].mcpServerConfigs).toContain('enabled');
+    expect(SCHEMA_VERSIONS[7].mcpCapabilityCache).toContain('&id');
+    expect(SCHEMA_VERSIONS[7].mcpCapabilityCache).toContain('serverId');
   });
 
   it('version 5 adds skill domain tables', () => {
@@ -22,6 +40,14 @@ describe('SCHEMA_VERSIONS', () => {
     expect(SCHEMA_VERSIONS[5].skillVersions).toContain('[workspaceId+skillDefinitionId+version]');
     expect(SCHEMA_VERSIONS[5].skillInstances).toContain('[workspaceId+instanceKey]');
     expect(SCHEMA_VERSIONS[5].secretBindings).toContain('[workspaceId+skillInstanceId+requirementKey]');
+  });
+
+  it('version 6 adds filesystemHandles table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[6]);
+    expect(tables).toContain('filesystemHandles');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('&id');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('kind');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('*grantedToSkillIds');
   });
 
   it('version 1 declares all 25 tables', () => {

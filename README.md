@@ -332,7 +332,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v11 — 25 tables)
+### Schema (v7 — 35 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -350,7 +350,7 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata with repository provenance |
 | `repositorySources` | `id` | Marketplace repository source configuration (official + custom) |
 | `secretRecords` | `id` | Encrypted secrets (ArrayBuffer + Uint8Array) |
-| `credentialBindings` | `id` | Secret-to-tool/skill bindings |
+| `credentialBindings` | `id` | Secret-to-tool/skill/mcp_server bindings |
 | `approvalRequests` | `id` | Pending approval requests |
 | `approvalDecisions` | `id` | Resolved approval decisions |
 | `scheduledTasks` | `id` | Scheduled task definitions |
@@ -360,6 +360,16 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `voiceSessions` | `id` | Voice interaction sessions |
 | `agentChangeLogs` | `id` | Agent document change audit trail |
 | `syncChangeRecords` | `id` | Change tracking for optional sync |
+| `oauthTokens` | `id` | OAuth token storage per skill/provider |
+| `runCheckpoints` | `id` | Runtime run checkpoint state |
+| `skillDefinitions` | `id` | Skill family identity definitions |
+| `skillVersions` | `id` | Immutable skill version snapshots |
+| `skillInstances` | `id` | Configured skill installations |
+| `secretBindings` | `id` | Instance-scoped secret bindings |
+| `skillNormalizationAudits` | `id` | Skill normalization audit trail |
+| `filesystemHandles` | `id` | File System Access API handle storage (structured clone) |
+| `mcpServerConfigs` | `id` | MCP server connection configurations |
+| `mcpCapabilityCache` | `id` | Cached MCP server capabilities (tools, resources, prompts) |
 
 ### Repository Pattern
 
@@ -1133,11 +1143,49 @@ The system prompt is assembled from three layers:
 
 Capability states: `active` (working now), `not_configured` (needs user action), `unavailable` (not in environment).
 
+The snapshot now also includes environment-aware data:
+
+| Capability | State Logic |
+|------------|-------------|
+| MCP Servers | List of connected servers with name, status, and tool count |
+| Filesystem Handles | Count of granted file/directory handles |
+| Scheduled Tasks | Count of active scheduler tasks |
+| Wake Lock | Available/active state plus user preference |
+
+These are formatted in the system prompt so the agent sees connected MCP servers, filesystem access, and scheduler state in every turn.
+
 The agent is instructed to only describe capabilities that appear in its Runtime Status section and to never claim capabilities it cannot verify.
+
+### Capability Awareness & Environment State
+
+The agent self-evolution system (`src/lib/runtime/environment-state/`) provides reactive, event-driven awareness of the runtime environment.
+
+**EnvironmentStateStore** — An in-memory store created per agent run that:
+- Seeds initial state from MCP connection manager, filesystem handle repo, scheduler task repo, and wake lock manager
+- Subscribes to `RuntimeEventBus` events for live incremental updates (MCP connect/disconnect, wake lock acquire/release, scheduler triggers)
+- Returns a frozen `EnvironmentState` snapshot on demand via `getState()`
+- Disposes all subscriptions when the run completes
+
+**Agent Tooling for Environment Management:**
+
+| Tool | Purpose |
+|------|---------|
+| `runtime_get_capability_snapshot` | Comprehensive snapshot of all capabilities: MCP servers (with tools/resources/prompts), filesystem handles, wake lock, scheduler tasks, policy constraints. Supports `skillScope` for filtered views. |
+| `runtime_assess_long_running_risk` | Advisory tool: assesses risk level (low/medium/high/critical) based on task duration and interruption sensitivity. Returns wake lock recommendation, mitigations, and resumability notes. Never auto-acquires wake lock. |
+| `runtime_get_capability_overview` | Basic overview: tool count, MCP server count, wake lock status, handle count, task count. |
+
+**Skill-Aware Capability Filtering:** When `runtime_get_capability_snapshot` is called with a `skillScope` parameter, it filters filesystem handles to those granted to the skill and evaluates policy to determine which MCP tools the skill can access.
+
+**Key files:**
+- `src/lib/runtime/environment-state/environment-state-store.ts` — Reactive state store
+- `src/lib/tools/handlers/runtime/runtime-get-capability-snapshot.ts` — Comprehensive snapshot tool
+- `src/lib/tools/handlers/runtime/runtime-assess-long-running-risk.ts` — Wake lock advisory tool
 
 ### Policy Engine
 
-The policy engine evaluates each tool call before execution. Built-in rules:
+#### Legacy Tool-Call Policy Engine
+
+The legacy policy engine (`src/lib/runtime/policy-engine.ts`) evaluates each tool call before execution. Built-in rules:
 
 | Tool Name | Policy |
 |---------------|--------|
@@ -1153,6 +1201,55 @@ import { evaluatePolicy } from '@/lib/runtime/policy-engine';
 const result = evaluatePolicy(policySet, { name: 'self_modify_document', args: { documentType: 'user_model' } });
 // result.allowed, result.requiresApproval, result.reason
 ```
+
+#### Unified Policy Engine
+
+The unified policy engine (`src/lib/policy/`) provides centralized policy enforcement across all capability domains with a single entry point.
+
+**Action categories:**
+
+| Domain | Actions |
+|--------|---------|
+| Filesystem | `filesystem.open`, `filesystem.read`, `filesystem.write`, `filesystem.relink` |
+| MCP Client | `mcp.connect`, `mcp.disconnect`, `mcp.call_tool`, `mcp.request_add_server` |
+| MCP Server | `mcp_server.expose_tool`, `mcp_server.expose_resource`, `mcp_server.handle_request` |
+| Wake Lock | `wake_lock.acquire`, `wake_lock.release` |
+| Scheduler | `scheduler.create_task`, `scheduler.modify_task`, `scheduler.delete_task` |
+
+**Decision outcomes:** `allow`, `deny`, `require_user_approval`
+
+Every non-allow decision includes structured explainability (reasonCode, message, matchedRule) and emits a `policy.evaluated` audit event.
+
+**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `skillPolicyOverrides`.
+
+```typescript
+import { createUnifiedPolicyEngine } from '@/lib/policy';
+
+const engine = createUnifiedPolicyEngine({
+  policyConfigProvider: () => ({ policySet, agentSettings, skillOverrides: {} }),
+  eventBus,
+  idGen,
+  tsGen,
+});
+
+const decision = engine.evaluate('filesystem.read', {
+  skillId,
+  userInitiated: false,
+  targetHandleSkillIds: record.grantedToSkillIds,
+});
+// decision.outcome, decision.reasonCode, decision.message, decision.matchedRule
+```
+
+**Code organization:**
+- `src/lib/policy/types.ts` — all type definitions
+- `src/lib/policy/unified-policy-engine.ts` — core engine
+- `src/lib/policy/rules/filesystem-rules.ts` — filesystem domain rules
+- `src/lib/policy/rules/mcp-client-rules.ts` — MCP client domain rules
+- `src/lib/policy/rules/mcp-server-rules.ts` — MCP server domain rules
+- `src/lib/policy/rules/wake-lock-rules.ts` — wake lock domain rules
+- `src/lib/policy/rules/scheduler-rules.ts` — scheduler domain rules
+
+The unified engine is injected as an optional dependency into each subsystem. When not provided, subsystems behave exactly as before (backward compatible).
 
 ### Runtime Event Model
 
@@ -1170,6 +1267,7 @@ The runtime emits structured events through an internal event bus. All 28 event 
 | Memory | `memory.persisted` |
 | Conversation | `conversation.compacted` |
 | Voice | `voice.state.changed` |
+| Policy | `policy.evaluated` |
 
 **Thinking safety**: `thinking.updated` events contain only safe summaries — never raw chain-of-thought, system prompts, secrets, user model content, or policy content. Sensitive patterns are stripped and replaced with `[internal reasoning]`.
 
@@ -1470,8 +1568,12 @@ These tools are registered per-run and provide the model with its full capabilit
 | `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
 | `request_approval` | Explicitly request user approval for an action | Never |
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
+| `device_request_wake_lock` | Request screen wake lock to prevent device sleep during long tasks | Never |
+| `device_release_wake_lock` | Release a previously acquired screen wake lock | Never |
+| `runtime_get_capability_snapshot` | Comprehensive snapshot of all capabilities: MCP servers, filesystem handles, wake lock, scheduler, tools, policy constraints. Supports skill-scoped filtering. | Never |
+| `runtime_assess_long_running_risk` | Advisory tool: assess risk of long-running task and get wake lock recommendation, mitigations, and resumability notes. Does not auto-acquire wake lock. | Never |
 
-Total: **18 tools** (3 built-in + 15 runtime)
+Total: **22 tools** (3 built-in + 19 runtime)
 
 ### Tool Manifest
 
@@ -2062,6 +2164,235 @@ Installed/package detail surfaces show:
 
 ---
 
+## Wake Lock & Resumable Execution
+
+### Wake Lock Management
+
+The wake lock capability prevents the device from sleeping during long-running agent operations using the Screen Wake Lock API.
+
+- **Location:** `src/lib/capabilities/wake-lock/`
+- **Agent-controlled:** The agent decides when to acquire/release via `device_request_wake_lock` and `device_release_wake_lock` tools
+- **Auto-reacquire:** When a tab loses visibility then returns, the lock is automatically reacquired
+- **Auto-release:** Terminal run events (`run.completed`, `run.failed`, `run.cancelled`, `run.interrupted`) trigger automatic release
+- **Not guaranteed:** All runs are resumable regardless of wake lock status
+
+### Run Resume from Checkpoint
+
+Interrupted runs can be automatically resumed from their last checkpoint on app boot.
+
+- **Detection:** `recoverOrphanedState()` in `recovery-service.ts` marks running/waiting_tool runs as interrupted and classifies them
+- **Auto-resume:** Runs classified as `resumable` are automatically resumed via `resumeRunFromCheckpoint()` using the `'recovery'` trigger
+- **Checkpoint validation:** Only `pre_llm_call` and `post_tool_result` phases with valid system prompts and accumulated messages are safe for resume
+
+### Events
+
+| Event | Payload |
+|-------|---------|
+| `wake_lock.acquired` | `{ runId }` |
+| `wake_lock.released` | `{ runId, reason }` — reason: `explicit`, `system`, `visibility`, `run_completed` |
+| `wake_lock.rejected` | `{ runId, error }` |
+| `wake_lock.reacquired` | `{ runId }` |
+
+### RunMetadata
+
+`AgentRun` now includes an optional `metadata?: RunMetadata` field:
+
+```typescript
+interface RunMetadata {
+  estimatedDuration?: number;       // ms
+  requiresLongRunning?: boolean;
+  wakeLockAcquired?: boolean;
+}
+```
+
+The `shouldSuggestWakeLock()` helper returns true when `estimatedDuration > 60s` or `requiresLongRunning === true`.
+
+## Filesystem Capability
+
+The filesystem capability enables the agent and skills to read/write files on the user's machine via the browser File System Access API.
+
+### Architecture
+
+- **FileSystemCapabilityProvider** (`src/lib/capabilities/filesystem/`) — orchestrates picker dialogs, handle storage, permission flow, read/write operations
+- **HandleStore** — `filesystemHandles` table in IndexedDB stores `FileSystemHandle` objects via structured clone, scoped per skill via `grantedToSkillIds`
+- **PermissionManager** — wraps `handle.queryPermission()` / `handle.requestPermission()`, revalidates before every I/O
+- **Agent Tools** — 4 tools exposed to the agent: `filesystem_open_file`, `filesystem_open_directory`, `filesystem_read_file`, `filesystem_write_file`
+
+### Security Model
+
+- Skills declare `filesystem.*` capabilities in their manifest
+- Every handle tracks which skills have access (`grantedToSkillIds`)
+- Cross-skill access is denied with `FilesystemAccessDeniedError`
+- Raw `FileSystemHandle` objects never leave the provider boundary
+- All external interfaces use opaque `handleId` strings
+
+### Events
+
+| Event | Payload | Purpose |
+|---|---|---|
+| `filesystem.permission_required` | `handleId`, `handleName`, `skillId`, `mode` | Permission lost or denied — UI should prompt user |
+| `filesystem.handle_missing` | `handleId`, `skillId`, `operation` | Handle not found in store |
+
+### Key Files
+
+| Path | Purpose |
+|---|---|
+| `src/types/filesystem.ts` | Domain types |
+| `src/lib/capabilities/filesystem/` | Provider, permission manager, errors |
+| `src/lib/tools/handlers/runtime/filesystem-*.ts` | 4 agent tool handlers |
+| `src/lib/skills/host/host-filesystem-capability.ts` | Skill host capability |
+| `src/lib/db/repositories/filesystem-handle.repository.ts` | Dexie repository |
+
+---
+
+## MCP (Model Context Protocol) Client
+
+Full MCP client support allows the agent to dynamically discover and invoke tools exposed by external MCP servers via browser-compatible transports (Streamable HTTP and SSE).
+
+### Architecture
+
+```
+Settings UI → McpRegistry → McpConnectionManager → MCP SDK Client
+                                    ↓
+                         McpToolBridge → ToolRegistry
+                                    ↓
+                         Agent Runtime (tool calls)
+                                    ↓
+                         Policy Engine + Audit (event bus)
+```
+
+### Key Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `McpRegistry` | `src/lib/mcp/registry/mcp-registry.ts` | Server config CRUD (persisted to IndexedDB) |
+| `McpConnectionManager` | `src/lib/mcp/connection-manager/mcp-connection-manager.ts` | Connection lifecycle, capability discovery, reconnection |
+| `McpTransportFactory` | `src/lib/mcp/connection-manager/mcp-transport-factory.ts` | Creates StreamableHTTP or SSE transports |
+| `McpToolManifestConverter` | `src/lib/mcp/bridge/mcp-tool-manifest-converter.ts` | Converts MCP tools to `ToolManifest` |
+| `McpToolHandlerFactory` | `src/lib/mcp/bridge/mcp-tool-handler-factory.ts` | Creates `ToolHandler` wrapping MCP `callTool` |
+| `McpToolRegistrar` | `src/lib/mcp/bridge/mcp-tool-registrar.ts` | Bulk registers MCP tools into `ToolRegistry` |
+| `McpPolicyRules` | `src/lib/mcp/policy/mcp-policy-rules.ts` | Server allowlist + tool approval rules |
+| `McpCapabilityResolver` | `src/lib/mcp/resolver/mcp-capability-resolver.ts` | Resolves skill MCP requirements |
+| `McpAuditService` | `src/lib/mcp/audit/mcp-audit-service.ts` | Arg sanitization + result summarization |
+| `McpListToolsHandler` | `src/lib/tools/handlers/runtime/mcp-list-tools.ts` | Agent discovery tool (`mcp_list_tools`) |
+
+### Tool Naming Convention
+
+MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.g., `mcp_github_list_prs`. Names are sanitized to match `^[a-z][a-z0-9_]*$`.
+
+### Connection Flow
+
+1. User adds MCP server via Settings > MCP Servers tab (with optional custom headers and Vault credential binding for authenticated servers)
+2. On connect: SDK Client connects via transport (merging static headers + vault-resolved Bearer tokens), discovers tools/resources/prompts
+3. Capabilities are cached in `mcpCapabilityCache` table
+4. At each agent run, MCP tools are registered into the per-run `ToolRegistry`
+5. Agent can call `mcp_list_tools` to discover available tools
+6. Tool calls flow through the standard policy engine + event bus
+
+### Agent-Driven Server Addition
+
+The agent can propose adding new MCP servers via the `mcp_request_add_server` tool. This follows the approval system:
+
+1. Agent calls `mcp_request_add_server` with `name`, `url`, `transportType`, `reason`, and optional `headers`
+2. The runtime engine evaluates the `mcp.request_add_server` domain policy before execution
+3. If `agentRequestedServerAlwaysRequiresApproval` is enabled, a formal `ApprovalRequest` is created and the run pauses
+4. An inline `McpServerProposalCard` renders in the chat with server details + Approve/Deny buttons
+5. The approval also appears in the Approvals screen for review
+6. On approval: the run resumes, the tool registers the server via `McpRegistry`, connects via `McpConnectionManager`, and the MCP store refreshes
+7. On denial: the run completes with a denial message
+
+**Files:** `src/lib/tools/handlers/runtime/mcp-request-add-server.ts`, `src/components/chat/mcp-server-proposal-card.tsx`
+
+### Policy Integration
+
+- `mcpServerAllowlist` in `PolicySet`: restricts which MCP servers the agent can use
+- `mcpToolApprovalRequirements` in `PolicySet`: requires user approval for specific tool patterns
+- `agentRequestedServerAlwaysRequiresApproval` in `mcpClientPolicy`: requires user approval for agent-proposed servers (evaluated via domain policy routing in the runtime engine)
+
+### Events
+
+5 MCP-specific event types: `mcp.server.connected`, `mcp.server.disconnected`, `mcp.server.error`, `mcp.tool.called`, `mcp.capabilities.discovered`
+
+### Vault Integration
+
+MCP server authentication uses a two-layer header system:
+1. **Static custom headers** — arbitrary key-value pairs configured per server via the Settings UI Authentication section (e.g., `X-Api-Key`, `Accept`). These are stored in `McpServerConfig.headers`.
+2. **Vault credential bindings** — secrets stored encrypted in the Vault, linked to servers via `CredentialBinding` with `targetType: 'mcp_server'`. At connection time, bound secrets are decrypted and injected as `Authorization: Bearer <token>` headers.
+
+Both layers are merged by `McpConnectionManager.resolveHeaders()` before transport creation. The Settings UI exposes both: a key-value header editor and a Vault secret binding dropdown.
+
+**Security policy**: The agent's core system prompt and the `mcp_request_add_server` tool description both enforce a strict rule: the agent must NEVER ask users to paste tokens, passwords, or secrets in the chat. Instead, it must guide users to store credentials in the Vault and bind them to servers via the Settings UI Authentication section.
+
+### Skill Manifest Extensions
+
+Skills can declare MCP requirements:
+- `requiredMcpServers`: servers that must be connected
+- `requiredMcpTools`: specific tools that must be available
+
+---
+
+## MCP (Model Context Protocol) Server
+
+OS Loop AI also exposes itself as a local MCP server, allowing external MCP clients (browser extensions, other tabs, embedded agents) to access OS Loop AI's capabilities through a controlled interface.
+
+### Architecture
+
+```
+External MCP Client (browser ext / other tab)
+        │
+        ▼  (BroadcastChannel / MessageChannel)
+  LocalMcpServer
+        │
+        ├── CapabilityFirewall (allowlist + rules)
+        │
+        ├── Tools
+        │     ├── osloop.search_memory  → MemorySearchService
+        │     ├── osloop.run_skill      → SkillExecutionService
+        │     └── osloop.get_run_status → RunRuntimeManager
+        │
+        ├── Resources
+        │     ├── memory://recent       → Recent memories
+        │     ├── skills://installed    → Installed skill summaries
+        │     └── runs://active         → Active run projections
+        │
+        └── Event Bus (audit: mcp-server.* events)
+```
+
+### Key Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `LocalMcpServer` | `src/lib/mcp-server/core/local-mcp-server.ts` | JSON-RPC 2.0 request router with lifecycle |
+| `McpServerTransport` | `src/lib/mcp-server/core/mcp-server-transport.ts` | MessageChannel + BroadcastChannel transports |
+| `CapabilityFirewall` | `src/lib/mcp-server/firewall/capability-firewall.ts` | Allowlist + rule-based access control |
+| `SearchMemoryTool` | `src/lib/mcp-server/tools/search-memory-tool.ts` | Exposes memory search to external clients |
+| `RunSkillTool` | `src/lib/mcp-server/tools/run-skill-tool.ts` | Exposes skill execution to external clients |
+| `GetRunStatusTool` | `src/lib/mcp-server/tools/get-run-status-tool.ts` | Exposes run status to external clients |
+
+### Capability Firewall
+
+The firewall enforces strict access control:
+
+- **Allowlist-based**: only explicitly allowed tools and resources are accessible
+- **External MCP block**: tools prefixed with `mcp_` are always blocked to prevent MCP client → OS Loop server → MCP external chaining
+- **Sensitive URI block**: `vault://`, `credentials://`, `filesystem://` resources are always blocked
+- **Custom rules**: extend via `FirewallRule` interface (mirrors `PolicyRule` pattern)
+- **Default deny**: any tool/resource not explicitly allowed is blocked
+
+### Data Sanitization
+
+All outputs are sanitized before returning to external clients:
+- Embedding vectors (`Float32Array`) stripped from memory results
+- Internal state (`eventBuffer`, `abortController`) stripped from run handles
+- Tool arguments sanitized via existing `sanitizeToolArgs`
+- Results summarized via existing `summarizeToolResult`
+
+### Events
+
+6 MCP server event types: `mcp-server.started`, `mcp-server.stopped`, `mcp-server.tool.called`, `mcp-server.tool.denied`, `mcp-server.resource.read`, `mcp-server.resource.denied`
+
+---
+
 ## Voice Interaction System
 
 Voice interactions run through the same normalized event-driven runtime as text chat. Voice is an input/output modality layer — transcribed speech feeds into the chat runtime runner as a normal user message, and TTS synthesizes the response. The runtime engine is unmodified; voice state is tracked separately and synchronized via the event bus.
@@ -2169,6 +2500,14 @@ The voice store and chat store operate independently — voice state transitions
 
 The scheduler runs entirely in the browser with no server-side cron. Tasks are persisted locally in IndexedDB.
 
+### Scheduler Architecture
+
+The scheduler is organized into three layers:
+
+- **`src/lib/scheduler/core/`** — Pure domain functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask`
+- **`src/lib/scheduler/engine/`** — Reconciler engine, runtime runner, session management
+- **`src/stores/scheduler-store.ts`** — Zustand store for task CRUD and reconciler lifecycle
+
 ### Scheduler Behavior
 
 - **Reconciliation loop**: A `setInterval`-based tick (every 15 seconds) queries due tasks from the `scheduledTasks` table and creates `ScheduledRun` records. When the tab is backgrounded, `setInterval` is throttled by the browser; an immediate reconciliation fires on `visibilitychange` back to visible.
@@ -2181,6 +2520,22 @@ The scheduler runs entirely in the browser with no server-side cron. Tasks are p
 - **Runtime integration**: Scheduled runs invoke the same `executeRun` engine as chat-triggered runs, using `trigger: 'scheduler'`. Each task gets a dedicated conversation session prefixed with `[Scheduler]`.
 - **Once-type tasks**: Automatically disabled (`enabled: false`) after execution.
 - **Concurrency guard**: Tasks with an existing `running` run are not double-scheduled. The reconciliation loop uses a boolean guard to prevent overlapping ticks.
+- **Execution modes**: `local` (runs in browser via agent runtime) and `local_extension` (reserved for future browser extension integration).
+
+### Scheduler Events
+
+The reconciler emits events through the `RuntimeEventBus`:
+
+- **`scheduler.task_triggered`** — emitted each time a task run is executed (includes `triggerType: 'scheduled' | 'retry'`)
+- **`scheduler.task_catchup_executed`** — emitted when multiple missed runs are executed under the `catch_up` policy (includes `missedRunCount`, `runIds`, `oldestMissedAt`)
+
+### Agent Integration
+
+The agent can programmatically manage scheduled tasks via the `scheduler_manage` tool:
+
+- **Actions**: `create`, `update`, `delete`, `list`, `get`
+- **Available in**: Both `ChatRuntimeRunner` and `SchedulerRuntimeRunner`
+- This allows the agent to autonomously schedule future work, modify schedules, or clean up completed one-time tasks.
 
 ### Scheduler UI
 
@@ -2202,11 +2557,12 @@ The scheduler runs entirely in the browser with no server-side cron. Tasks are p
 
 | File | Purpose |
 |---|---|
-| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy` |
-| `src/lib/scheduler/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
-| `src/lib/scheduler/scheduler-reconciler.ts` | Reconciliation engine: `reconcile`, `startReconciliationLoop` |
-| `src/lib/scheduler/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
-| `src/lib/scheduler/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy`, `ScheduledTaskExecutionMode` |
+| `src/lib/scheduler/core/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
+| `src/lib/scheduler/engine/scheduler-reconciler.ts` | Reconciliation engine with event emission: `reconcile`, `startReconciliationLoop` |
+| `src/lib/scheduler/engine/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
+| `src/lib/scheduler/engine/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/lib/tools/handlers/runtime/scheduler-manage.ts` | Agent tool handler for scheduler CRUD (`scheduler_manage`) |
 | `src/stores/scheduler-store.ts` | Zustand store: task CRUD, toggle enabled, run loading, reconciler lifecycle |
 | `src/stores/scheduler-store-context.ts` | React context for scheduler store |
 | `src/components/scheduler/scheduler-view.tsx` | Top-level scheduler page component |

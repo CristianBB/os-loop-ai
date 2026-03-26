@@ -13,6 +13,7 @@ export type {
   BootDefinition,
   BootstrapDefinition,
   AgentDocument,
+  WakeLockPreference,
 } from './agent';
 
 // Conversations
@@ -49,6 +50,7 @@ export type {
   AgentRunStep,
   CheckpointPhase,
   RunCheckpoint,
+  RunMetadata,
   RecoverabilityClassification,
   PlannerContextSlot,
   PlannerContext,
@@ -152,6 +154,36 @@ export type {
   MemoryPersistedEvent,
   ConversationCompactedEvent,
   VoiceStateChangedEvent,
+  FilesystemPermissionRequiredPayload,
+  FilesystemHandleMissingPayload,
+  FilesystemPermissionRequiredEvent,
+  FilesystemHandleMissingEvent,
+  WakeLockReleaseReason,
+  WakeLockAcquiredPayload,
+  WakeLockReleasedPayload,
+  WakeLockRejectedPayload,
+  WakeLockReacquiredPayload,
+  WakeLockAcquiredEvent,
+  WakeLockReleasedEvent,
+  WakeLockRejectedEvent,
+  WakeLockReacquiredEvent,
+  McpServerConnectedPayload,
+  McpServerDisconnectedPayload,
+  McpServerErrorPayload,
+  McpToolCalledPayload,
+  McpCapabilitiesDiscoveredPayload,
+  McpServerConnectedEvent,
+  McpServerDisconnectedEvent,
+  McpServerErrorEvent,
+  McpToolCalledEvent,
+  McpCapabilitiesDiscoveredEvent,
+  SchedulerTaskTriggeredPayload,
+  SchedulerTaskCatchupExecutedPayload,
+  SchedulerTaskTriggeredEvent,
+  SchedulerTaskCatchupExecutedEvent,
+  McpServerAdditionRequestedPayload,
+  McpServerAdditionRequestedEvent,
+  PolicyEvaluatedPayload,
 } from './events';
 
 // Tools
@@ -187,6 +219,8 @@ export type {
   SkillToolDeclaration,
   SkillRequiredBinding,
   SkillManifest,
+  SkillRequiredMcpServer,
+  SkillRequiredMcpTool,
 } from './skill-manifest';
 
 // Skill module
@@ -205,6 +239,7 @@ export type {
   SkillWasmInstance,
   SkillHostWasm,
   SkillHostLog,
+  SkillHostFilesystem,
   SkillHostCapabilities,
   SkillModuleExports,
   SkillModuleExecutionResult,
@@ -326,6 +361,7 @@ export type {
   ScheduledRun,
   BackoffType,
   RetryPolicy,
+  ScheduledTaskExecutionMode,
 } from './scheduler';
 
 // Sync
@@ -399,3 +435,27 @@ export type {
   RuntimeEventLogRecord,
   StepInspectionRecord,
 } from './observability';
+
+// MCP
+export type {
+  McpTransportType,
+  McpServerConnectionStatus,
+  McpReconnectPolicy,
+  McpServerConfig,
+  McpDiscoveredTool,
+  McpDiscoveredResource,
+  McpDiscoveredPrompt,
+  McpServerCapabilities,
+  McpCapabilityCacheRecord,
+  McpToolCallAuditEntry,
+} from './mcp';
+
+// Filesystem
+export type {
+  FileSystemHandleKind,
+  FilesystemHandleRecord,
+  FilesystemPermissionStatus,
+  FilesystemCapabilityName,
+  FileSystemCapabilityProvider,
+  FilesystemPermissionManager,
+} from './filesystem';

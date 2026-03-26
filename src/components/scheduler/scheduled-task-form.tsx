@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { ScheduledTask, ScheduleType, MissedRunPolicy, IsoDateString } from '@/types';
 import { useSchedulerStore } from '@/stores/scheduler-store-context';
-import type { CreateTaskInput } from '@/lib/scheduler/scheduler-service';
+import type { CreateTaskInput } from '@/lib/scheduler/core/scheduler-service';
 
 interface ScheduledTaskFormProps {
   onClose: () => void;

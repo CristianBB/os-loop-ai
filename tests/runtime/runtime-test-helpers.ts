@@ -37,6 +37,9 @@ import type {
   ToolManifest,
 } from '@/types';
 import type { AgentStateBundle } from '@/lib/agent/types';
+import { createUnifiedPolicyEngine } from '@/lib/policy/unified-policy-engine';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
+import type { RuntimeEventBus as PolicyEventBus } from '@/lib/events/runtime-event-bus';
 import type {
   AgentRunRepository,
   AgentRunStepRepository,
@@ -146,15 +149,14 @@ export function makeAgentSettings(overrides: Partial<AgentSettings> = {}): Agent
     id: '01942e8f-8e3a-7000-8000-000000000015' as UUIDv7,
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
     compactionThresholds: { maxTurns: 40, maxTokenBudget: 100000, preserveRecentTurns: 10 },
-    defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
+    defaultModelPerProvider: { openai: 'gpt-5.4', gemini: 'gemini-2.5-pro', claude: 'claude-sonnet-4-6' },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
-    uiPreferences: { theme: 'system', compactMode: false },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
     marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
     version: 1,
@@ -465,7 +467,7 @@ export function makeRuntimeCapabilitySnapshot(
   overrides: Partial<RuntimeCapabilitySnapshot> = {},
 ): RuntimeCapabilitySnapshot {
   return {
-    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-4o (128,000 context, streaming, function calling)' },
+    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-5.4 (1,048,576 context, streaming, function calling)' },
     voice: { name: 'Voice', state: 'not_configured', detail: 'Voice features available with providers that support them.' },
     memory: { name: 'Memory', state: 'active', detail: 'Persistent memory system ready, no entries yet' },
     vault: { name: 'Vault', state: 'active', detail: 'Encrypted storage available, no secrets stored yet' },
@@ -474,6 +476,9 @@ export function makeRuntimeCapabilitySnapshot(
     sync: { name: 'Sync', state: 'not_configured', detail: 'Cross-device sync available but disabled. Enable in Settings.' },
     tools: [{ name: 'local_datetime', description: 'Returns current date/time' }],
     skills: [],
+    mcpServers: [],
+    filesystemHandleCount: 0,
+    schedulerTaskCount: 0,
     onboardingStage: 'onboarding_complete',
     locale: 'en',
     pendingApprovalCount: 0,
@@ -716,6 +721,22 @@ export function makeApprovalDecisionRecord(overrides: Partial<ApprovalDecisionRe
     resolvedAt: DEFAULT_TS,
     ...overrides,
   };
+}
+
+export function makeUnifiedPolicyEngine(
+  agentState: AgentStateBundle,
+  eventBus: PolicyEventBus,
+): UnifiedPolicyEngine {
+  return createUnifiedPolicyEngine({
+    policyConfigProvider: () => ({
+      policySet: agentState.policySet ?? null,
+      agentSettings: agentState.settings ?? null,
+      skillOverrides: agentState.policySet?.skillPolicyOverrides ?? {},
+    }),
+    eventBus,
+    idGen: makeSequentialIdGen(),
+    tsGen: makeTimestampGen(),
+  });
 }
 
 export function makeAgentChangeLog(overrides: Partial<AgentChangeLog> = {}): AgentChangeLog {

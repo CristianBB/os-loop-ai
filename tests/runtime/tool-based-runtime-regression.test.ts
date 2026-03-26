@@ -21,6 +21,7 @@ import {
   createStubToolRegistry,
   makeSequentialIdGen,
   makeTimestampGen,
+  makeUnifiedPolicyEngine,
 } from './runtime-test-helpers';
 
 const SESSION_ID = '01942e8f-8e3a-7000-8000-000000000900' as UUIDv7;
@@ -44,6 +45,9 @@ function makeDeps(
   const toolRegistry = createStubToolRegistry();
   const llmProvider = new StubLlmProvider(responses);
 
+  const agentState = overrides.agentState ?? makeAgentStateBundle();
+  const policyEngine = overrides.policyEngine ?? makeUnifiedPolicyEngine(agentState, bus);
+
   const deps: AgentRuntimeEngineDeps = {
     runRepo: new StubAgentRunRepository(),
     runStepRepo: new StubAgentRunStepRepository(),
@@ -54,8 +58,9 @@ function makeDeps(
     embeddingProvider: new StubEmbeddingProvider(),
     eventBus: bus,
     toolRegistry,
-    agentState: makeAgentStateBundle(),
+    agentState,
     agentId: AGENT_ID,
+    policyEngine,
     compactionConfig: { maxMessages: 40, preserveRecentCount: 10 },
     summarizer: async (messages) => ({
       turnRangeStart: 0,

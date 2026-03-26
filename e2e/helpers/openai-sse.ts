@@ -13,7 +13,7 @@ export function buildOpenAiSseCompletion(text: string): string {
         id: 'chatcmpl-e2e',
         object: 'chat.completion.chunk',
         created: Math.floor(Date.now() / 1000),
-        model: 'gpt-4o',
+        model: 'gpt-5.4',
         choices: [
           {
             index: 0,
@@ -32,7 +32,7 @@ export function buildOpenAiSseCompletion(text: string): string {
       id: 'chatcmpl-e2e',
       object: 'chat.completion.chunk',
       created: Math.floor(Date.now() / 1000),
-      model: 'gpt-4o',
+      model: 'gpt-5.4',
       choices: [
         {
           index: 0,

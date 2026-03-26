@@ -223,6 +223,80 @@ export async function resumeRun(
   return { success: false, error: `Unexpected approval status: ${request.status}` };
 }
 
+export async function resumeRunFromCheckpoint(
+  deps: RunResumeServiceDeps,
+  interruptedRunId: UUIDv7,
+  checkpointId: UUIDv7,
+): Promise<ResumeResult> {
+  const { runRepo, checkpointRepo, runRuntimeManager, eventBus, idGen, tsGen } = deps;
+  const now = tsGen();
+
+  const run = await runRepo.get(interruptedRunId);
+  if (!run) {
+    return { success: false, error: `Run ${interruptedRunId} not found` };
+  }
+
+  if (run.status !== 'interrupted') {
+    return { success: false, error: `Run ${interruptedRunId} is not interrupted (status: ${run.status})` };
+  }
+
+  const checkpoint = await checkpointRepo.get(checkpointId);
+  if (!checkpoint) {
+    return { success: false, error: `Checkpoint ${checkpointId} not found` };
+  }
+
+  // Import inline to avoid circular deps at module level
+  const { isCheckpointValidForResume } = await import('@/lib/conversations/recovery-service');
+  if (!isCheckpointValidForResume(checkpoint)) {
+    return { success: false, error: `Checkpoint ${checkpointId} is not valid for resume` };
+  }
+
+  // Mark original run as superseded
+  const updated: AgentRun = {
+    ...run,
+    status: 'interrupted',
+    error: 'Superseded by recovery-resumed run',
+    completedAt: now,
+  };
+  await runRepo.put(updated);
+
+  try {
+    await runRuntimeManager.resumeRun(
+      run.sessionId,
+      run.id,
+      checkpoint.id,
+      'recovery',
+      undefined,
+    );
+
+    eventBus.emit({
+      eventId: idGen(),
+      runId: run.id,
+      timestamp: now,
+      type: 'run.resumed',
+      payload: {
+        runId: run.id,
+        checkpointId: checkpoint.id,
+      },
+    });
+
+    return { success: true };
+  } catch (err) {
+    const failedRun: AgentRun = {
+      ...run,
+      status: 'failed',
+      error: `Recovery resume failed: ${err instanceof Error ? err.message : String(err)}`,
+      completedAt: now,
+    };
+    await runRepo.put(failedRun);
+
+    return {
+      success: false,
+      error: `Resume failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
 function emitApprovalConsumed(
   deps: RunResumeServiceDeps,
   runId: UUIDv7,

@@ -29,7 +29,7 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
     id: settingsId(),
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -39,20 +39,16 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
       preserveRecentTurns: 10,
     },
     defaultModelPerProvider: {
-      openai: 'gpt-4o',
-      gemini: 'gemini-1.5-pro',
-      claude: 'claude-sonnet-4-20250514',
+      openai: 'gpt-5.4',
+      gemini: 'gemini-2.5-pro',
+      claude: 'claude-sonnet-4-6',
     },
     preferredLanguage: 'en',
     memoryRetrievalLimits: {
       maxResults: 10,
       minRelevanceScore: 0.5,
     },
-    uiPreferences: {
-      theme: 'system',
-      compactMode: false,
-    },
-    syncPreferences: {
+syncPreferences: {
       enabled: false,
       secretSyncPolicy: 'never',
       syncIntervalMs: 300_000,
@@ -62,6 +58,7 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
       autoUpdateInstalled: true,
       allowPrerelease: false,
     },
+    wakeLockPreference: 'ask_every_time',
     version: 1,
     createdAt: now,
     updatedAt: now,

@@ -178,6 +178,42 @@ describe('buildRuntimeCapabilitySnapshot', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 0 }));
     expect(snapshot.pendingApprovalCount).toBe(0);
   });
+
+  it('includes MCP servers when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      mcpServers: [
+        { serverId: 'srv-1', serverName: 'GitHub', status: 'connected', toolCount: 5 },
+      ],
+    }));
+    expect(snapshot.mcpServers).toHaveLength(1);
+    expect(snapshot.mcpServers[0].serverName).toBe('GitHub');
+    expect(snapshot.mcpServers[0].toolCount).toBe(5);
+  });
+
+  it('defaults to empty MCP servers when not provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.mcpServers).toHaveLength(0);
+  });
+
+  it('includes filesystem handle count when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ filesystemHandleCount: 3 }));
+    expect(snapshot.filesystemHandleCount).toBe(3);
+  });
+
+  it('defaults to zero filesystem handle count', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.filesystemHandleCount).toBe(0);
+  });
+
+  it('includes scheduler task count when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ schedulerTaskCount: 2 }));
+    expect(snapshot.schedulerTaskCount).toBe(2);
+  });
+
+  it('defaults to zero scheduler task count', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.schedulerTaskCount).toBe(0);
+  });
 });
 
 describe('formatCapabilitySnapshotForPrompt', () => {
@@ -244,6 +280,47 @@ describe('formatCapabilitySnapshotForPrompt', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingApprovalCount: 0 }));
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).not.toContain('Pending Approvals');
+  });
+
+  it('includes Connected MCP Servers section when servers are present', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      mcpServers: [
+        { serverId: 'srv-1', serverName: 'GitHub', status: 'connected', toolCount: 3 },
+      ],
+    }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('### Connected MCP Servers');
+    expect(text).toContain('GitHub [connected] (3 tools)');
+  });
+
+  it('omits MCP Servers section when no servers connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('### Connected MCP Servers');
+  });
+
+  it('includes filesystem handle count in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ filesystemHandleCount: 5 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Filesystem Handles: 5 granted');
+  });
+
+  it('omits filesystem handles line when count is zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Filesystem Handles');
+  });
+
+  it('includes scheduled task count in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ schedulerTaskCount: 2 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Scheduled Tasks: 2 active');
+  });
+
+  it('omits scheduled tasks line when count is zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Scheduled Tasks');
   });
 });
 

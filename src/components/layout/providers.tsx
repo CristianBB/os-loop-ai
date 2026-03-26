@@ -59,6 +59,7 @@ import { createMemoryStore } from '@/stores/memory-store';
 import { MemoryStoreContext } from '@/stores/memory-store-context';
 import { createVaultStore } from '@/stores/vault-store';
 import { VaultStoreContext } from '@/stores/vault-store-context';
+import { decryptSecret } from '@/lib/vault/vault-management-service';
 import { createAgentDocumentStore } from '@/stores/agent-document-store';
 import { AgentDocumentStoreContext } from '@/stores/agent-document-store-context';
 import { useRuntimeEvents } from '@/hooks/use-runtime-events';
@@ -73,14 +74,34 @@ import {
 } from '@/lib/db/repositories/scheduler.repository';
 import { createSchedulerStore } from '@/stores/scheduler-store';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
-import { createSchedulerRuntimeRunner } from '@/lib/scheduler/scheduler-runtime-runner';
+import { createSchedulerRuntimeRunner } from '@/lib/scheduler/engine/scheduler-runtime-runner';
 import { createObservabilityStore } from '@/stores/observability-store';
 import { ObservabilityStoreContext } from '@/stores/observability-store-context';
 import { createOnboardingStore } from '@/stores/onboarding-store';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
-import { resumeRun } from '@/lib/runtime/run-resume-service';
+import { resumeRun, resumeRunFromCheckpoint } from '@/lib/runtime/run-resume-service';
 import { createCheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
+import { createWakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-manager';
+import {
+  DexieMcpServerConfigRepository,
+  DexieMcpCapabilityCacheRepository,
+} from '@/lib/db/repositories';
+import { DexieFilesystemHandleRepository } from '@/lib/db/repositories/filesystem-handle.repository';
+import { DexieMcpServerExposureConfigRepository } from '@/lib/db/repositories/mcp-server-exposure-config.repository';
+import { createMcpRegistry } from '@/lib/mcp/registry/mcp-registry';
+import { createMcpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
+import { createTransport as createMcpTransport } from '@/lib/mcp/connection-manager/mcp-transport-factory';
+import { createMcpStore } from '@/stores/mcp-store';
+import { McpStoreContext } from '@/stores/mcp-store-context';
+import { createLocalMcpServerStore } from '@/stores/local-mcp-server-store';
+import { LocalMcpServerStoreContext } from '@/stores/local-mcp-server-store-context';
+import { createFilesystemStore } from '@/stores/filesystem-store';
+import { FilesystemStoreContext } from '@/stores/filesystem-store-context';
+import { createWakeLockStore } from '@/stores/wake-lock-store';
+import { WakeLockStoreContext } from '@/stores/wake-lock-store-context';
+import { createLocalMcpServer, createBroadcastChannelTransport, createCapabilityFirewall } from '@/lib/mcp-server';
+import type { McpClient } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UUIDv7, IsoDateString } from '@/types';
 
 function generateId(): UUIDv7 {
@@ -92,6 +113,21 @@ function generateTimestamp(): IsoDateString {
 }
 
 const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
+
+function createSdkMcpClient(name: string): McpClient {
+  // Lazy-load the MCP SDK Client to support tree-shaking
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+  const client = new Client({ name, version: '1.0.0' });
+  return {
+    async connect(transport) { await client.connect(transport); },
+    async close() { await client.close(); },
+    async listTools() { return client.listTools(); },
+    async listResources() { return client.listResources(); },
+    async listPrompts() { return client.listPrompts(); },
+    async callTool(params) { return client.callTool(params); },
+  };
+}
 
 function RuntimeEventConnector() {
   useRuntimeEvents();
@@ -143,6 +179,64 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const secretBindingRepo = new DexieSecretBindingRepository(db.secretBindings);
     const transactionRunner = new DexieTransactionRunner(db);
 
+    const wakeLockManager = createWakeLockManager({
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    // MCP infrastructure
+    const mcpServerConfigRepo = new DexieMcpServerConfigRepository(db.mcpServerConfigs);
+    const mcpCapabilityCacheRepo = new DexieMcpCapabilityCacheRepository(db.mcpCapabilityCache);
+    const mcpRegistry = createMcpRegistry({
+      serverConfigRepo: mcpServerConfigRepo,
+      capabilityCacheRepo: mcpCapabilityCacheRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const mcpConnectionManager = createMcpConnectionManager({
+      registry: mcpRegistry,
+      capabilityCacheRepo: mcpCapabilityCacheRepo,
+      eventBus: bus,
+      resolveCredential: async (bindingId) => {
+        const binding = await bindingRepo.get(bindingId);
+        if (!binding) return null;
+        try {
+          return await decryptSecret(binding.secretId, secretRepo);
+        } catch {
+          return null;
+        }
+      },
+      createClient: createSdkMcpClient,
+      createTransport: (config, resolvedHeaders) =>
+        createMcpTransport(config, { resolvedHeaders }),
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    // Filesystem handle repo
+    const filesystemHandleRepo = new DexieFilesystemHandleRepository(db.filesystemHandles);
+
+    // Scheduler repos (declared early for runtimeRunner dependency)
+    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
+    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
+
+    // Local MCP server infrastructure
+    const exposureConfigRepo = new DexieMcpServerExposureConfigRepository(db.mcpServerExposureConfigs);
+    const localMcpTransport = createBroadcastChannelTransport('osloop-mcp-server');
+    const localFirewall = createCapabilityFirewall({
+      allowedTools: new Set<string>(),
+      allowedResources: new Set<string>(),
+    });
+    const localMcpServer = createLocalMcpServer({
+      transport: localMcpTransport,
+      firewall: localFirewall,
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -171,6 +265,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
       versionRepo,
       instanceRepo,
       secretBindingRepo,
+      wakeLockManager,
+      mcpConnectionManager,
+      mcpRegistry,
+      filesystemHandleRepo,
+      exposureConfigRepo,
+      scheduledTaskRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -233,6 +333,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       agentDocumentRepo,
       secretRepo,
       bindingRepo,
+      db,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -247,9 +348,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       idGen: generateId,
       tsGen: generateTimestamp,
     });
-
-    const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
-    const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
 
     const schedulerRunner = createSchedulerRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
@@ -284,6 +382,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       taskRepo: scheduledTaskRepo,
       runRepo: scheduledRunRepo,
       executeScheduledRun: schedulerRunner,
+      eventBus: bus,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -318,6 +417,37 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
+    const mcp = createMcpStore({
+      registry: mcpRegistry,
+      connectionManager: mcpConnectionManager,
+      eventBus: bus,
+    });
+
+    const localMcpServerStore = createLocalMcpServerStore({
+      localMcpServer,
+      exposureConfigRepo,
+      eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const filesystemStore = createFilesystemStore({
+      handleRepo: filesystemHandleRepo,
+      eventBus: bus,
+    });
+
+    const wakeLockStore = createWakeLockStore({
+      wakeLockManager,
+      eventBus: bus,
+      loadPreference: async () => {
+        const agentState = await loadAgentStateBundle(agentDocumentRepo);
+        return agentState.settings.wakeLockPreference ?? 'ask_every_time';
+      },
+      savePreference: async (pref) => {
+        settings.getState().updateWakeLockPreference(pref);
+      },
+    });
+
     return {
       chatStore: chat,
       skillStore: skill,
@@ -329,6 +459,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       memoryStore: memory,
       agentDocumentStore: agentDocument,
       vaultStore: vault,
+      mcpStore: mcp,
+      localMcpServerStore,
+      filesystemStore,
+      wakeLockStore,
       eventBus: bus,
       runRuntimeManager,
       checkpointGc,
@@ -337,16 +471,38 @@ export function Providers({ children }: { children: React.ReactNode }) {
       runCheckpointRepo,
       approvalRequestRepo,
       approvalDecisionRepo,
+      wakeLockManager,
     };
   }, []);
 
   const {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
-    memoryStore, agentDocumentStore, vaultStore, eventBus,
+    memoryStore, agentDocumentStore, vaultStore,
+    mcpStore, localMcpServerStore, filesystemStore, wakeLockStore,
+    eventBus,
     runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
-    approvalRequestRepo, approvalDecisionRepo,
+    approvalRequestRepo, approvalDecisionRepo, wakeLockManager,
   } = stores;
+
+  // Auto-release wake lock when a run reaches a terminal state
+  useEffect(() => {
+    const releaseForRun = (event: { runId: UUIDv7 }) => {
+      if (wakeLockManager.activeRunId() === event.runId) {
+        void wakeLockManager.release(event.runId, 'run_completed');
+      }
+    };
+    const unsubs = [
+      eventBus.subscribe('run.completed', releaseForRun),
+      eventBus.subscribe('run.failed', releaseForRun),
+      eventBus.subscribe('run.cancelled', releaseForRun),
+      eventBus.subscribe('run.interrupted', releaseForRun),
+    ];
+    return () => {
+      unsubs.forEach((u) => u());
+      wakeLockManager.dispose();
+    };
+  }, [eventBus, wakeLockManager]);
 
   // Auto-refresh skill store when the runtime generates, updates, or installs skills
   useEffect(() => {
@@ -367,11 +523,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const runLoaders = () => {
       if (loaded) return;
       loaded = true;
-      recoverOrphanedState(messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo, (approvalRequestId) => resumeRun({
+      const resumeDeps = {
         runRepo, approvalRequestRepo, approvalDecisionRepo,
         checkpointRepo: runCheckpointRepo, runRuntimeManager,
         eventBus, idGen: generateId, tsGen: generateTimestamp,
-      }, approvalRequestId)).then(async (recoverySummary) => {
+      };
+      recoverOrphanedState(
+        messageRepo, runRepo, generateTimestamp, runCheckpointRepo, approvalRequestRepo,
+        (approvalRequestId) => resumeRun(resumeDeps, approvalRequestId),
+        (runId, checkpointId) => resumeRunFromCheckpoint(resumeDeps, runId, checkpointId),
+      ).then(async (recoverySummary) => {
         // Map enriched details to InterruptedRunInfo for the store
         if (recoverySummary.interruptedRuns.length > 0) {
           const mappedRuns = recoverySummary.interruptedRuns.map((detail) => ({
@@ -404,6 +565,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         vaultStore.getState().loadSecrets();
         vaultStore.getState().loadBindings();
         agentDocumentStore.getState().loadAll();
+        mcpStore.getState().loadServers();
+        localMcpServerStore.getState().loadExposure();
+        filesystemStore.getState().loadHandles();
+        wakeLockStore.getState().loadState();
       });
     };
 
@@ -422,7 +587,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -435,12 +600,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
                   <MemoryStoreContext.Provider value={memoryStore}>
                     <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
                       <VaultStoreContext.Provider value={vaultStore}>
-                        <EventBusContext.Provider value={eventBus}>
-                          <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
-                            <RuntimeEventConnector />
-                            {children}
-                          </RunRuntimeManagerContext.Provider>
-                        </EventBusContext.Provider>
+                        <McpStoreContext.Provider value={mcpStore}>
+                          <LocalMcpServerStoreContext.Provider value={localMcpServerStore}>
+                            <FilesystemStoreContext.Provider value={filesystemStore}>
+                              <WakeLockStoreContext.Provider value={wakeLockStore}>
+                                <EventBusContext.Provider value={eventBus}>
+                                  <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
+                                    <RuntimeEventConnector />
+                                    {children}
+                                  </RunRuntimeManagerContext.Provider>
+                                </EventBusContext.Provider>
+                              </WakeLockStoreContext.Provider>
+                            </FilesystemStoreContext.Provider>
+                          </LocalMcpServerStoreContext.Provider>
+                        </McpStoreContext.Provider>
                       </VaultStoreContext.Provider>
                     </AgentDocumentStoreContext.Provider>
                   </MemoryStoreContext.Provider>

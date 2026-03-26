@@ -8,6 +8,13 @@ export interface CapabilityEntry {
   detail: string;
 }
 
+export interface McpServerSummaryEntry {
+  serverId: string;
+  serverName: string;
+  status: string;
+  toolCount: number;
+}
+
 export interface RuntimeCapabilitySnapshot {
   llmProvider: CapabilityEntry;
   voice: CapabilityEntry;
@@ -16,8 +23,12 @@ export interface RuntimeCapabilitySnapshot {
   scheduler: CapabilityEntry;
   marketplace: CapabilityEntry;
   sync: CapabilityEntry;
+  wakeLock: CapabilityEntry;
   tools: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; capabilities: string[] }>;
+  mcpServers: McpServerSummaryEntry[];
+  filesystemHandleCount: number;
+  schedulerTaskCount: number;
   onboardingStage: string;
   locale: string;
   pendingApprovalCount: number;
@@ -40,6 +51,11 @@ export interface RuntimeCapabilitySnapshotInput {
   onboardingStage: string;
   locale: string;
   pendingApprovalCount: number;
+  wakeLockAvailable?: boolean;
+  mcpServers?: McpServerSummaryEntry[];
+  filesystemHandleCount?: number;
+  schedulerTaskCount?: number;
+  schedulerTaskNames?: string[];
 }
 
 export function buildRuntimeCapabilitySnapshot(
@@ -133,6 +149,18 @@ export function buildRuntimeCapabilitySnapshot(
         detail: 'Cross-device sync available but disabled. Enable in Settings.',
       };
 
+  const wakeLockEntry: CapabilityEntry = input.wakeLockAvailable
+    ? {
+        name: 'Wake Lock',
+        state: 'active',
+        detail: 'Screen wake lock available. Use device_request_wake_lock tool to prevent device sleep during long tasks.',
+      }
+    : {
+        name: 'Wake Lock',
+        state: 'unavailable',
+        detail: 'Screen wake lock not available on this device.',
+      };
+
   return {
     llmProvider: llmProviderEntry,
     voice: voiceEntry,
@@ -141,12 +169,16 @@ export function buildRuntimeCapabilitySnapshot(
     scheduler: schedulerEntry,
     marketplace: marketplaceEntry,
     sync: syncEntry,
+    wakeLock: wakeLockEntry,
     tools: input.toolSummaries.map((t) => ({ name: t.name, description: t.description })),
     skills: input.skillSummaries.map((s) => ({
       name: s.name,
       description: s.description,
       capabilities: s.capabilities,
     })),
+    mcpServers: input.mcpServers ?? [],
+    filesystemHandleCount: input.filesystemHandleCount ?? 0,
+    schedulerTaskCount: input.schedulerTaskCount ?? 0,
     onboardingStage: input.onboardingStage,
     locale: input.locale,
     pendingApprovalCount: input.pendingApprovalCount,
@@ -174,6 +206,7 @@ export function formatCapabilitySnapshotForPrompt(
     snapshot.scheduler,
     snapshot.marketplace,
     snapshot.sync,
+    snapshot.wakeLock,
   ];
 
   for (const entry of entries) {
@@ -184,6 +217,24 @@ export function formatCapabilitySnapshotForPrompt(
   sections.push(`- Language: ${snapshot.locale}`);
   if (snapshot.pendingApprovalCount > 0) {
     sections.push(`- Pending Approvals: ${snapshot.pendingApprovalCount}`);
+  }
+
+  // MCP Servers section
+  if (snapshot.mcpServers.length > 0) {
+    const serverLines = snapshot.mcpServers
+      .map((s) => `- ${s.serverName} [${s.status}] (${s.toolCount} tools)`)
+      .join('\n');
+    sections.push(`\n### Connected MCP Servers\n${serverLines}`);
+  }
+
+  // Filesystem section
+  if (snapshot.filesystemHandleCount > 0) {
+    sections.push(`- Filesystem Handles: ${snapshot.filesystemHandleCount} granted`);
+  }
+
+  // Scheduler section
+  if (snapshot.schedulerTaskCount > 0) {
+    sections.push(`- Scheduled Tasks: ${snapshot.schedulerTaskCount} active`);
   }
 
   if (snapshot.tools.length > 0) {

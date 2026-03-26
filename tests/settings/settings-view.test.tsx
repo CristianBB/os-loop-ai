@@ -48,6 +48,7 @@ function createTestStore() {
     agentDocumentRepo: new StubAgentDocumentRepository(),
     secretRepo: new StubSecretRecordRepository(),
     bindingRepo: new StubCredentialBindingRepository(),
+    db: null,
     idGen: makeIdGen(),
     tsGen: makeTsGen(),
   });
@@ -71,19 +72,6 @@ describe('SettingsView', () => {
     expect(screen.getByLabelText(/default provider/i)).toBeInTheDocument();
   });
 
-  it('switches to Providers tab', async () => {
-    const user = userEvent.setup();
-    render(
-      <SettingsTestWrapper store={store}>
-        <SettingsView />
-      </SettingsTestWrapper>,
-    );
-    await user.click(screen.getByRole('tab', { name: /providers/i }));
-    expect(screen.getByTestId('provider-openai')).toBeInTheDocument();
-    expect(screen.getByTestId('provider-gemini')).toBeInTheDocument();
-    expect(screen.getByTestId('provider-claude')).toBeInTheDocument();
-  });
-
   it('switches to Compaction tab', async () => {
     const user = userEvent.setup();
     render(
@@ -104,17 +92,6 @@ describe('SettingsView', () => {
     );
     await user.click(screen.getByRole('tab', { name: /memory/i }));
     expect(screen.getByLabelText(/max results/i)).toBeInTheDocument();
-  });
-
-  it('switches to UI tab', async () => {
-    const user = userEvent.setup();
-    render(
-      <SettingsTestWrapper store={store}>
-        <SettingsView />
-      </SettingsTestWrapper>,
-    );
-    await user.click(screen.getByRole('tab', { name: /ui/i }));
-    expect(screen.getByLabelText(/theme/i)).toBeInTheDocument();
   });
 
   it('switches to Sync tab', async () => {

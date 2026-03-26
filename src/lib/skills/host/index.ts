@@ -1,4 +1,4 @@
-import type { SkillHostCapabilities, LlmProvider, UUIDv7, IsoDateString } from '@/types';
+import type { SkillHostCapabilities, LlmProvider, UUIDv7, IsoDateString, FileSystemCapabilityProvider } from '@/types';
 import type { SkillManifest } from '@/types/skill-manifest';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
@@ -14,6 +14,7 @@ import { createHostTools } from './host-tools-capability';
 import { createHostOAuth } from './host-oauth-capability';
 import { createHostWasm } from './host-wasm-capability';
 import { createHostLog } from './host-log-capability';
+import { createHostFilesystem } from './host-filesystem-capability';
 
 export interface HostCapabilityFactoryDeps {
   llmProvider: LlmProvider;
@@ -43,6 +44,8 @@ export interface HostCapabilityFactoryDeps {
   wasmFetchFn: (url: string) => Promise<Response>;
   // Network
   fetchFn: typeof fetch;
+  // Filesystem (optional)
+  filesystemProvider?: FileSystemCapabilityProvider;
   // Counters
   onLlmCall: () => void;
   onToolCall: () => void;
@@ -111,6 +114,14 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
       fetchFn: deps.wasmFetchFn,
     }),
     log: createHostLog({ skillId: deps.skillId }),
+    ...(deps.filesystemProvider
+      ? {
+          filesystem: createHostFilesystem({
+            skillId: deps.skillId,
+            provider: deps.filesystemProvider,
+          }),
+        }
+      : {}),
     skillId: deps.skillId,
     executionId: deps.executionId,
     runId: deps.runId,
@@ -126,5 +137,6 @@ export { createHostTools } from './host-tools-capability';
 export { createHostOAuth } from './host-oauth-capability';
 export { createHostWasm } from './host-wasm-capability';
 export { createHostLog } from './host-log-capability';
+export { createHostFilesystem } from './host-filesystem-capability';
 export type { OAuthTokenStore, OAuthFlowInitiator } from './host-oauth-capability';
 export type { WasmModuleCache } from './host-wasm-capability';

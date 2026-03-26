@@ -33,6 +33,8 @@ export type {
   SecretBindingRepository,
   SkillNormalizationAuditRepository,
   SkillReadRepository,
+  McpServerConfigRepository,
+  McpCapabilityCacheRepository,
 } from './interfaces';
 
 // Base
@@ -81,3 +83,5 @@ export { DexieSkillInstanceRepository } from './skill-instance.repository';
 export { DexieSecretBindingRepository } from './secret-binding.repository';
 export { DexieSkillNormalizationAuditRepository } from './skill-normalization-audit.repository';
 export { CompositeSkillReadRepository } from './skill-read.repository';
+export { DexieMcpServerConfigRepository } from './mcp-server-config.repository';
+export { DexieMcpCapabilityCacheRepository } from './mcp-capability-cache.repository';

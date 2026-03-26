@@ -86,6 +86,24 @@ describe('scheduler-store', () => {
       await store.getState().updateTask('nonexistent' as UUIDv7, { name: 'test' });
       expect(store.getState().error).not.toBeNull();
     });
+
+    it('recomputes nextRunAt when schedule changes', async () => {
+      const task = makeScheduledTask({
+        schedule: { type: 'interval', intervalMs: 86_400_000, cronExpression: null, scheduledAt: null },
+      });
+      await taskRepo.put(task);
+      await store.getState().loadTasks();
+
+      const originalNextRunAt = store.getState().tasks[0].nextRunAt;
+
+      await store.getState().updateTask(task.id, {
+        schedule: { type: 'interval', intervalMs: 3_600_000, cronExpression: null, scheduledAt: null },
+      });
+
+      const updatedNextRunAt = store.getState().tasks[0].nextRunAt;
+      expect(updatedNextRunAt).not.toBe(originalNextRunAt);
+      expect(updatedNextRunAt).not.toBeNull();
+    });
   });
 
   describe('deleteTask', () => {
