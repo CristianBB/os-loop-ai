@@ -13,7 +13,7 @@ import type { ConversationCheckpointSummary, UUIDv7, IsoDateString } from '@/typ
 function makeTestSnapshot(): ReturnType<typeof buildRuntimeCapabilitySnapshot> {
   return buildRuntimeCapabilitySnapshot({
     llmProvider: new StubLlmProvider([makeTextResponse('')]),
-    settings: makeAgentSettings({ defaultProvider: 'openai', model: 'gpt-4o' }),
+    settings: makeAgentSettings({ defaultProvider: 'openai', model: 'gpt-5.4' }),
     toolSummaries: [{ id: 't1', name: 'local_datetime', description: 'Get date/time' }],
     skillSummaries: [],
     memoryCount: 5,

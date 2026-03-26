@@ -50,10 +50,12 @@ export interface LlmResponse {
 
 // --- Structured Output ---
 
+import type { ZodType } from 'zod';
+
 export interface StructuredOutputSchema {
   name: string;
   description?: string;
-  schema: Record<string, unknown>;
+  zodSchema: ZodType;
 }
 
 // --- LLM Provider ---

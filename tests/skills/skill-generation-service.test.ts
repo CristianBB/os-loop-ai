@@ -39,7 +39,7 @@ function createPackageRepo(): SkillPackageRepository {
   };
 }
 
-// --- JSON fixture (backward compat) ---
+// --- JSON fixture (backward compat — used by text-based parsing tests) ---
 
 const VALID_SKILL_JSON = JSON.stringify({
   name: 'gmail-reader',
@@ -47,6 +47,17 @@ const VALID_SKILL_JSON = JSON.stringify({
   capabilities: ['email-read'],
   inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
   outputSchema: { type: 'object', properties: { emails: { type: 'array' } }, required: ['emails'] },
+  moduleSource: 'export async function execute(args, host) { const result = await host.llm.complete({ purposeId: "search", systemPrompt: "Search Gmail", messages: [{ role: "user", content: args.query }] }); return { emails: [result] }; }',
+});
+
+// --- Raw structured output fixture (inputSchema/outputSchema array format) ---
+
+const VALID_SKILL_RAW_JSON = JSON.stringify({
+  name: 'gmail-reader',
+  description: 'Reads emails from Gmail inbox',
+  capabilities: ['email-read'],
+  inputSchema: [{ name: 'query', type: 'string', description: 'Search query', required: true }],
+  outputSchema: [{ name: 'emails', type: 'array', description: 'Email results', required: true }],
   moduleSource: 'export async function execute(args, host) { const result = await host.llm.complete({ purposeId: "search", systemPrompt: "Search Gmail", messages: [{ role: "user", content: args.query }] }); return { emails: [result] }; }',
 });
 
@@ -280,7 +291,7 @@ export async function execute(args, host) {
 // --- Mock LLM provider ---
 
 function createMockLlmProvider(
-  textContentOrArray: string | null | (string | null)[] = [VALID_SKILL_JSON],
+  textContentOrArray: string | null | (string | null)[] = [VALID_SKILL_RAW_JSON],
 ): LlmProvider {
   const responses = Array.isArray(textContentOrArray)
     ? textContentOrArray
@@ -710,16 +721,16 @@ export async function execute(args, host) { return {}; }
         name: 'word-counter',
         description: 'Counts words in text',
         capabilities: ['text-analysis'],
-        inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
-        outputSchema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] },
+        inputSchema: [{ name: 'text', type: 'string', description: 'Text to count words in', required: true }],
+        outputSchema: [{ name: 'count', type: 'number', description: 'Word count result', required: true }],
         moduleSource: 'export async function execute(args, host) {\n  const words = args.text.split(/\\s+/).filter(Boolean);\n  return { count: words.length };\n}',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [],
           llmUsage: [],
           wasm: [],
           permissions: [{ kind: 'storage', scope: 'cache', description: 'Cache word counts' }],
           sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(wordCounterJson);
       const result = await generateSkill(deps, 'Count words in text', []);
@@ -738,10 +749,10 @@ export async function execute(args, host) { return {}; }
         name: 'gmail-reader',
         description: 'Reads and classifies emails from Gmail',
         capabilities: ['email-read', 'email-classify'],
-        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-        outputSchema: { type: 'object', properties: { emails: { type: 'array' } }, required: ['emails'] },
+        inputSchema: [{ name: 'query', type: 'string', description: 'Search query', required: true }],
+        outputSchema: [{ name: 'emails', type: 'array', description: 'Email results', required: true }],
         moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("google"); return { emails: [] }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{
             providerId: 'google',
             displayName: 'Google Gmail',
@@ -776,7 +787,7 @@ export async function execute(args, host) { return {}; }
               { urlPattern: 'https://gmail.googleapis.com/*', methods: ['GET'], description: 'Gmail API read' },
             ],
           },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(oauthSkillJson);
       const result = await generateSkill(deps, 'Read Gmail', []);
@@ -812,10 +823,10 @@ export async function execute(args, host) { return {}; }
         name: 'secure-notes',
         description: 'Stores encrypted notes using vault',
         capabilities: ['note-storage'],
-        inputSchema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
-        outputSchema: { type: 'object', properties: { stored: { type: 'boolean' } }, required: ['stored'] },
+        inputSchema: [{ name: 'note', type: 'string', description: 'Note content', required: true }],
+        outputSchema: [{ name: 'stored', type: 'boolean', description: 'Whether the note was stored', required: true }],
         moduleSource: 'export async function execute(args, host) { const key = await host.vault.resolveBinding("encryption-key"); await host.storage.set("note", args.note); return { stored: true }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [],
           llmUsage: [],
           wasm: [],
@@ -824,7 +835,7 @@ export async function execute(args, host) { return {}; }
             { kind: 'vault', scope: 'encryption-key', description: 'Access encryption key' },
           ],
           sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(permissionsSkillJson);
       const result = await generateSkill(deps, 'Store secure notes', []);
@@ -883,10 +894,12 @@ export async function execute(args, host) { return {}; }
         name: '',
         description: 'Test',
         capabilities: ['test'],
+        inputSchema: [],
+        outputSchema: [],
         moduleSource: 'export async function execute(args, host) { return {}; }',
       });
 
-      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_JSON]);
+      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_RAW_JSON]);
 
       const result = await generateSkill(deps, 'Count words', []);
       assertSuccess(result);
@@ -901,6 +914,8 @@ export async function execute(args, host) { return {}; }
         name: '',
         description: 'Test',
         capabilities: ['test'],
+        inputSchema: [],
+        outputSchema: [],
         moduleSource: 'export async function execute(args, host) { return {}; }',
       });
 
@@ -908,6 +923,8 @@ export async function execute(args, host) { return {}; }
         name: '',
         description: '',
         capabilities: [],
+        inputSchema: [],
+        outputSchema: [],
         moduleSource: '',
       });
 
@@ -923,10 +940,12 @@ export async function execute(args, host) { return {}; }
         name: '',
         description: 'Test',
         capabilities: ['test'],
+        inputSchema: [],
+        outputSchema: [],
         moduleSource: 'export async function execute(args, host) { return {}; }',
       });
 
-      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_JSON]);
+      deps.llmProvider = createMockLlmProvider([badJson, VALID_SKILL_RAW_JSON]);
 
       await generateSkill(deps, 'Count words', []);
 
@@ -940,7 +959,7 @@ export async function execute(args, host) { return {}; }
     });
 
     it('does not retry when first attempt succeeds', async () => {
-      deps.llmProvider = createMockLlmProvider(VALID_SKILL_JSON);
+      deps.llmProvider = createMockLlmProvider(VALID_SKILL_RAW_JSON);
 
       await generateSkill(deps, 'Count words', []);
 
@@ -955,16 +974,16 @@ export async function execute(args, host) { return {}; }
         name: 'template-skill',
         description: 'Skill with complex code',
         capabilities: ['test'],
-        inputSchema: { type: 'object', properties: {}, required: [] },
-        outputSchema: { type: 'object', properties: { result: { type: 'string' } }, required: ['result'] },
+        inputSchema: [],
+        outputSchema: [{ name: 'result', type: 'string', description: 'Result value', required: true }],
         moduleSource: 'export async function execute(args, host) {\n  const name = "world";\n  return { result: name };\n}',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [],
           llmUsage: [],
           wasm: [],
           permissions: [],
           sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(templateSkillJson);
 
@@ -985,10 +1004,10 @@ export async function execute(args, host) { return {}; }
         name: 'github-issues',
         description: 'Lists GitHub issues',
         capabilities: ['github-issues'],
-        inputSchema: { type: 'object', properties: { repo: { type: 'string' } }, required: ['repo'] },
-        outputSchema: { type: 'object', properties: { issues: { type: 'array' } }, required: ['issues'] },
+        inputSchema: [{ name: 'repo', type: 'string', description: 'Repository identifier', required: true }],
+        outputSchema: [{ name: 'issues', type: 'array', description: 'List of issues', required: true }],
         moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("github"); return { issues: [] }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{ providerId: 'github', scopes: ['repo'] }],
           llmUsage: [],
           wasm: [],
@@ -1005,7 +1024,7 @@ export async function execute(args, host) { return {}; }
               { urlPattern: 'https://api.github.com/*', methods: ['GET'], description: 'GitHub API read' },
             ],
           },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(incompleteGithubJson);
       const result = await generateSkill(deps, 'List GitHub issues', []);
@@ -1029,10 +1048,10 @@ export async function execute(args, host) { return {}; }
         name: 'acme-reader',
         description: 'Reads data from Acme API',
         capabilities: ['acme-read'],
-        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        inputSchema: [{ name: 'query', type: 'string', description: 'Query parameter', required: true }],
+        outputSchema: [{ name: 'data', type: 'array', description: 'Data results', required: true }],
         moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{ providerId: 'acme-corp' }],
           llmUsage: [],
           wasm: [],
@@ -1048,7 +1067,7 @@ export async function execute(args, host) { return {}; }
               { urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' },
             ],
           },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       const result = await generateSkill(deps, 'Read Acme data', []);
@@ -1070,16 +1089,16 @@ export async function execute(args, host) { return {}; }
         name: 'acme-reader',
         description: 'Reads data from Acme API',
         capabilities: ['acme-read'],
-        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        inputSchema: [{ name: 'query', type: 'string', description: 'Query parameter', required: true }],
+        outputSchema: [{ name: 'data', type: 'array', description: 'Data results', required: true }],
         moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{ providerId: 'acme-corp' }],
           llmUsage: [],
           wasm: [],
           permissions: [{ kind: 'network', scope: 'acme-api', description: 'Access Acme API' }],
           sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [{ urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' }] },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       const result = await generateSkill(deps, 'Read Acme data', []);
@@ -1097,16 +1116,16 @@ export async function execute(args, host) { return {}; }
         name: 'acme-reader',
         description: 'Reads data from Acme API',
         capabilities: ['acme-read'],
-        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-        outputSchema: { type: 'object', properties: { data: { type: 'array' } }, required: ['data'] },
+        inputSchema: [{ name: 'query', type: 'string', description: 'Query parameter', required: true }],
+        outputSchema: [{ name: 'data', type: 'array', description: 'Data results', required: true }],
         moduleSource: 'export async function execute(args, host) { const token = await host.oauth.getToken("acme-corp"); return { data: [] }; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{ providerId: 'acme-corp' }],
           llmUsage: [],
           wasm: [],
           permissions: [{ kind: 'network', scope: 'acme-api', description: 'Access Acme API' }],
           sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [{ urlPattern: 'https://api.acme.com/*', methods: ['GET'], description: 'Acme API read' }] },
-        },
+        }),
       });
       deps.llmProvider = createMockLlmProvider(unknownOAuthJson);
       await generateSkill(deps, 'Read Acme data', []);
@@ -1122,19 +1141,19 @@ export async function execute(args, host) { return {}; }
         name: '',
         description: 'Bad skill',
         capabilities: ['test'],
-        inputSchema: { type: 'object', properties: {}, required: [] },
-        outputSchema: { type: 'object', properties: {}, required: [] },
+        inputSchema: [],
+        outputSchema: [],
         moduleSource: 'export async function execute(args, host) { return {}; }',
-        manifest: {
+        manifestJson: JSON.stringify({
           oauth: [{ providerId: 'unknown-thing' }],
           llmUsage: [],
           wasm: [],
           permissions: [],
           sandbox: { isolation: 'standard', maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: [], networkRules: [] },
-        },
+        }),
       });
 
-      deps.llmProvider = createMockLlmProvider([badWithOAuth, VALID_SKILL_JSON]);
+      deps.llmProvider = createMockLlmProvider([badWithOAuth, VALID_SKILL_RAW_JSON]);
       const result = await generateSkill(deps, 'Test', []);
 
       // Should retry for the non-OAuth error (missing name)

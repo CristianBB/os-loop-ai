@@ -92,12 +92,12 @@ function makeSettings(overrides: Partial<AgentSettings> = {}): AgentSettings {
     id,
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
     compactionThresholds: { maxTurns: 50, maxTokenBudget: 100000, preserveRecentTurns: 5 },
-    defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
+    defaultModelPerProvider: { openai: 'gpt-5.4', gemini: 'gemini-2.5-pro', claude: 'claude-sonnet-4-6' },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
@@ -297,16 +297,16 @@ describe('mergeAgentSettings', () => {
 
   it('merges defaultModelPerProvider additively', () => {
     const stored = makeSettings({
-      defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514', custom: 'my-model' },
+      defaultModelPerProvider: { openai: 'gpt-5.4', gemini: 'gemini-2.5-pro', claude: 'claude-sonnet-4-6', custom: 'my-model' },
     });
     const defaults = makeSettings({
-      defaultModelPerProvider: { openai: 'gpt-4o-new', gemini: 'gemini-2.0', claude: 'claude-sonnet-4-20250514' },
+      defaultModelPerProvider: { openai: 'gpt-5.4-new', gemini: 'gemini-2.0', claude: 'claude-sonnet-4-6' },
     });
     const patch = mergeAgentSettings(stored, defaults);
     expect(patch).toHaveProperty('defaultModelPerProvider', {
-      openai: 'gpt-4o-new',
+      openai: 'gpt-5.4-new',
       gemini: 'gemini-2.0',
-      claude: 'claude-sonnet-4-20250514',
+      claude: 'claude-sonnet-4-6',
       custom: 'my-model',
     });
   });

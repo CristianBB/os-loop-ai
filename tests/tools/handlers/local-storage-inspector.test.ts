@@ -22,7 +22,7 @@ function makeStubDeps(overrides: Partial<StorageInspectorDeps> = {}): StorageIns
     getMemoryCategoryCounts: async () => ({ episodic: 20, semantic: 15, user: 5, checkpoint: 2 }),
     getSettingsSummary: async () => ({
       defaultProvider: 'openai',
-      model: 'gpt-4o',
+      model: 'gpt-5.4',
       temperature: 0.7,
     }),
     ...overrides,
@@ -68,7 +68,7 @@ describe('local_storage_inspector tool', () => {
     expect(result.scope).toBe('settings');
     const summary = result.summary as Record<string, unknown>;
     expect(summary.defaultProvider).toBe('openai');
-    expect(summary.model).toBe('gpt-4o');
+    expect(summary.model).toBe('gpt-5.4');
   });
 
   it('strips fields containing secret-related words from settings', async () => {
@@ -80,7 +80,7 @@ describe('local_storage_inspector tool', () => {
           api_secret: 'hidden',
           token: 'bearer-xyz',
           password: 'hunter2',
-          model: 'gpt-4o',
+          model: 'gpt-5.4',
         }),
       }),
     );
@@ -88,7 +88,7 @@ describe('local_storage_inspector tool', () => {
     const summary = result.summary as Record<string, unknown>;
 
     expect(summary.defaultProvider).toBe('openai');
-    expect(summary.model).toBe('gpt-4o');
+    expect(summary.model).toBe('gpt-5.4');
     expect(summary).not.toHaveProperty('apiKey');
     expect(summary).not.toHaveProperty('api_secret');
     expect(summary).not.toHaveProperty('token');

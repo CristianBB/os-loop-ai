@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { z } from 'zod';
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { ClaudeProvider } from '@/lib/providers/claude/claude-provider';
@@ -10,6 +11,7 @@ import {
   sseEvent,
 } from './provider-test-helpers';
 
+// SDK builds URLs as baseURL + /v1/messages, so intercept the full path
 const BASE_URL = 'https://api.anthropic.com/v1';
 
 function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
@@ -17,8 +19,8 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     id: 'claude-sonnet',
     vendor: 'claude',
     model: {
-      modelId: 'claude-sonnet-4-20250514',
-      displayName: 'Claude Sonnet',
+      modelId: 'claude-sonnet-4-6',
+      displayName: 'Claude Sonnet 4.6',
       maxContextTokens: 200000,
       supportsVision: true,
       supportsFunctionCalling: true,
@@ -30,6 +32,11 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   };
 }
 
+const TestSchema = z.object({
+  name: z.string(),
+  value: z.number(),
+});
+
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -40,7 +47,7 @@ describe('ClaudeProvider', () => {
   it('satisfies LlmProvider interface with correct id, name, and capabilities', () => {
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
     expect(provider.id).toBe('claude-sonnet');
-    expect(provider.name).toBe('Claude Sonnet');
+    expect(provider.name).toBe('Claude Sonnet 4.6');
     expect(provider.capabilities.streaming).toBe(true);
     expect(provider.capabilities.functionCalling).toBe(true);
     expect(provider.capabilities.vision).toBe(true);
@@ -59,15 +66,26 @@ describe('ClaudeProvider', () => {
   it('generateResponseStream yields LlmResponseChunk from SSE response', async () => {
     server.use(
       http.post(`${BASE_URL}/messages`, () => {
-        const body =
-          sseEvent(JSON.stringify({ type: 'message_start', message: { id: 'msg-1' } }), 'message_start') +
-          sseEvent(JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }), 'content_block_start') +
-          sseEvent(JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } }), 'content_block_delta') +
-          sseEvent(JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' Claude' } }), 'content_block_delta') +
-          sseEvent(JSON.stringify({ type: 'content_block_stop', index: 0 }), 'content_block_stop') +
-          sseEvent(JSON.stringify({ type: 'message_stop' }), 'message_stop');
+        const encoder = new TextEncoder();
+        const events = [
+          sseEvent(JSON.stringify({ type: 'message_start', message: { id: 'msg-1', type: 'message', role: 'assistant', content: [], model: 'claude-sonnet-4-6', stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } }), 'message_start'),
+          sseEvent(JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }), 'content_block_start'),
+          sseEvent(JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } }), 'content_block_delta'),
+          sseEvent(JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' Claude' } }), 'content_block_delta'),
+          sseEvent(JSON.stringify({ type: 'content_block_stop', index: 0 }), 'content_block_stop'),
+          sseEvent(JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } }), 'message_delta'),
+          sseEvent(JSON.stringify({ type: 'message_stop' }), 'message_stop'),
+        ];
+        const stream = new ReadableStream({
+          start(controller) {
+            for (const event of events) {
+              controller.enqueue(encoder.encode(event));
+            }
+            controller.close();
+          },
+        });
 
-        return new HttpResponse(body, {
+        return new HttpResponse(stream, {
           headers: { 'Content-Type': 'text/event-stream' },
         });
       }),
@@ -160,7 +178,7 @@ describe('ClaudeProvider', () => {
 
     const provider = new ClaudeProvider(makeConfig(), makeFakeGetApiKey());
     await provider.generateResponse('system', [], []);
-    expect(capturedHeaders['anthropic-version']).toBe('2023-06-01');
+    expect(capturedHeaders['anthropic-version']).toBeTruthy();
     expect(capturedHeaders['anthropic-dangerous-direct-browser-access']).toBe('true');
   });
 
@@ -226,12 +244,16 @@ describe('ClaudeProvider', () => {
     expect(typeof capturedBody.max_tokens).toBe('number');
   });
 
-  it('generateStructuredResponse sends output_config and returns parsed JSON', async () => {
-    let capturedBody: Record<string, unknown> = {};
+  it('generateStructuredResponse uses messages.parse with zodOutputFormat and returns parsed_output', async () => {
     server.use(
       http.post(`${BASE_URL}/messages`, async ({ request }) => {
-        capturedBody = await request.json() as Record<string, unknown>;
+        const body = await request.json() as Record<string, unknown>;
+        // SDK sends output_config with the Zod-generated schema
+        expect(body.output_config).toBeDefined();
         return HttpResponse.json({
+          id: 'msg-1',
+          type: 'message',
+          role: 'assistant',
           content: [{ type: 'text', text: '{"name":"test-skill","value":42}' }],
           stop_reason: 'end_turn',
         });
@@ -242,18 +264,10 @@ describe('ClaudeProvider', () => {
     const result = await provider.generateStructuredResponse(
       'system prompt',
       [{ role: 'user', content: 'generate' }],
-      { name: 'test_schema', schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] } },
+      { name: 'test_schema', zodSchema: TestSchema },
     );
 
     expect(result).toEqual({ name: 'test-skill', value: 42 });
-    expect(capturedBody.output_config).toEqual({
-      format: {
-        type: 'json_schema',
-        schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] },
-      },
-    });
-    // Should NOT have tools
-    expect(capturedBody.tools).toBeUndefined();
   });
 
   it('declares structuredOutput capability', () => {

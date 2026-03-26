@@ -149,12 +149,12 @@ export function makeAgentSettings(overrides: Partial<AgentSettings> = {}): Agent
     id: '01942e8f-8e3a-7000-8000-000000000015' as UUIDv7,
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
     compactionThresholds: { maxTurns: 40, maxTokenBudget: 100000, preserveRecentTurns: 10 },
-    defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
+    defaultModelPerProvider: { openai: 'gpt-5.4', gemini: 'gemini-2.5-pro', claude: 'claude-sonnet-4-6' },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
@@ -467,7 +467,7 @@ export function makeRuntimeCapabilitySnapshot(
   overrides: Partial<RuntimeCapabilitySnapshot> = {},
 ): RuntimeCapabilitySnapshot {
   return {
-    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-4o (128,000 context, streaming, function calling)' },
+    llmProvider: { name: 'LLM Provider', state: 'active', detail: 'Stub Provider gpt-5.4 (1,048,576 context, streaming, function calling)' },
     voice: { name: 'Voice', state: 'not_configured', detail: 'Voice features available with providers that support them.' },
     memory: { name: 'Memory', state: 'active', detail: 'Persistent memory system ready, no entries yet' },
     vault: { name: 'Vault', state: 'active', detail: 'Encrypted storage available, no secrets stored yet' },

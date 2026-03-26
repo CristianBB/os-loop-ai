@@ -14,7 +14,7 @@ describe('validateApiKey', () => {
     it('returns valid when API responds with 200', async () => {
       server.use(
         http.get('https://api.openai.com/v1/models', () =>
-          HttpResponse.json({ data: [{ id: 'gpt-4o' }] }),
+          HttpResponse.json({ data: [{ id: 'gpt-5.4' }] }),
         ),
       );
 
@@ -43,7 +43,7 @@ describe('validateApiKey', () => {
     it('returns valid when API responds with 200', async () => {
       server.use(
         http.get('https://generativelanguage.googleapis.com/v1beta/models', () =>
-          HttpResponse.json({ models: [{ name: 'gemini-1.5-pro' }] }),
+          HttpResponse.json({ models: [{ name: 'gemini-2.5-pro' }] }),
         ),
       );
 

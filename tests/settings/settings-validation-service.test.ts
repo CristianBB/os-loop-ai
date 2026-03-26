@@ -38,19 +38,19 @@ describe('validateProviderSelection', () => {
 });
 
 describe('validateModelForProvider', () => {
-  it('accepts gpt-4o for openai', () => {
-    const result = validateModelForProvider('openai', 'gpt-4o');
+  it('accepts gpt-5.4 for openai', () => {
+    const result = validateModelForProvider('openai', 'gpt-5.4');
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
   });
 
-  it('accepts gemini-1.5-pro for gemini', () => {
-    const result = validateModelForProvider('gemini', 'gemini-1.5-pro');
+  it('accepts gemini-2.5-pro for gemini', () => {
+    const result = validateModelForProvider('gemini', 'gemini-2.5-pro');
     expect(result.valid).toBe(true);
   });
 
   it('rejects gemini model for openai provider', () => {
-    const result = validateModelForProvider('openai', 'gemini-1.5-pro');
+    const result = validateModelForProvider('openai', 'gemini-2.5-pro');
     expect(result.valid).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
   });
@@ -61,7 +61,7 @@ describe('validateModelForProvider', () => {
   });
 
   it('rejects unknown provider', () => {
-    const result = validateModelForProvider('bad-vendor', 'gpt-4o');
+    const result = validateModelForProvider('bad-vendor', 'gpt-5.4');
     expect(result.valid).toBe(false);
   });
 });

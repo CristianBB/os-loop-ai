@@ -10,7 +10,8 @@ import type {
 import type { SkillPackageRepository, SkillDefinitionRepository, SkillVersionRepository, SkillInstanceRepository, TransactionRunner } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from './skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
-import { SKILL_OUTPUT_SCHEMA } from './skill-output-schema';
+import { SKILL_OUTPUT_SCHEMA, paramArrayToJsonSchema } from './skill-output-schema';
+import type { SchemaParamDefinition } from './skill-output-schema';
 import { createDraft } from './skill-authoring-service';
 import { activateSkill } from './skill-lifecycle-service';
 import { createSkillDefinition } from './skill-definition-service';
@@ -61,6 +62,42 @@ export interface ParsedSkillOutput {
   outputSchema: Record<string, unknown>;
   moduleSource: string;
   manifest: Partial<SkillManifest>;
+}
+
+/**
+ * Normalises the structured-output response into a ParsedSkillOutput.
+ *
+ * The schema asks the LLM to return inputSchema / outputSchema as arrays
+ * of {name, type, description, required} (because structured-output mode
+ * forbids dynamic-key objects). This function detects that shape and
+ * converts to standard JSON Schema objects. If the values are already
+ * objects (e.g. from the text-parsing fallback path), they pass through.
+ */
+function parseManifestField(raw: Record<string, unknown>): Partial<SkillManifest> {
+  if (typeof raw.manifestJson === 'string' && raw.manifestJson.trim().length > 0) {
+    return JSON.parse(raw.manifestJson) as Partial<SkillManifest>;
+  }
+  if (raw.manifest && typeof raw.manifest === 'object') {
+    return raw.manifest as Partial<SkillManifest>;
+  }
+  return {};
+}
+
+export function normaliseStructuredOutput(raw: Record<string, unknown>): ParsedSkillOutput {
+  const coerce = (val: unknown): Record<string, unknown> => {
+    if (Array.isArray(val)) return paramArrayToJsonSchema(val as SchemaParamDefinition[]);
+    if (val && typeof val === 'object') return val as Record<string, unknown>;
+    return { type: 'object', properties: {}, required: [] };
+  };
+  return {
+    name: raw.name as string,
+    description: raw.description as string,
+    capabilities: raw.capabilities as string[],
+    inputSchema: coerce(raw.inputSchema),
+    outputSchema: coerce(raw.outputSchema),
+    moduleSource: raw.moduleSource as string,
+    manifest: parseManifestField(raw),
+  };
 }
 
 export function buildGenerationSystemPrompt(
@@ -120,26 +157,14 @@ The JSON object must have these fields:
   "name": "kebab-case-skill-name",
   "description": "What the skill does",
   "capabilities": ["capability-tag"],
-  "inputSchema": { "type": "object", "properties": { ... }, "required": [...] },
-  "outputSchema": { "type": "object", "properties": { ... }, "required": [...] },
+  "inputSchema": [{ "name": "paramName", "type": "string", "description": "What it is", "required": true }],
+  "outputSchema": [{ "name": "resultName", "type": "string", "description": "What it returns", "required": true }],
   "moduleSource": "The full raw TypeScript source code as a string",
-  "manifest": {
-    "oauth": [],
-    "llmUsage": [],
-    "wasm": [],
-    "permissions": [],
-    "requiredBindings": [],
-    "sandbox": {
-      "isolation": "standard",
-      "maxExecutionMs": 30000,
-      "maxMemoryMB": 64,
-      "allowedGlobals": [],
-      "networkRules": []
-    }
-  }
+  "manifestJson": "{ \\"oauth\\": [], \\"llmUsage\\": [], \\"wasm\\": [], \\"permissions\\": [], \\"requiredBindings\\": [], \\"sandbox\\": { \\"isolation\\": \\"standard\\", \\"maxExecutionMs\\": 30000, \\"maxMemoryMB\\": 64, \\"allowedGlobals\\": [], \\"networkRules\\": [] } }"
 }
 
 The "moduleSource" field must contain the complete TypeScript module source code as a JSON string value.
+The "manifestJson" field must contain the manifest as a JSON string value (not a raw object). Ensure the JSON inside is valid and properly escaped.
 
 MANIFEST FIELD SCHEMAS:
 
@@ -199,17 +224,10 @@ Example 1 — Simple skill (no OAuth, no LLM):
   "name": "word-counter",
   "description": "Counts words in text",
   "capabilities": ["text-analysis"],
-  "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
-  "outputSchema": { "type": "object", "properties": { "count": { "type": "number" } }, "required": ["count"] },
+  "inputSchema": [{ "name": "text", "type": "string", "description": "Text to count words in", "required": true }],
+  "outputSchema": [{ "name": "count", "type": "number", "description": "Number of words", "required": true }],
   "moduleSource": "export async function execute(args, host) {\\n  const text = args.text;\\n  const words = text.split(/\\\\s+/).filter(Boolean);\\n  const count = words.length;\\n  await host.storage.set(\\"last-count\\", String(count));\\n  return { count };\\n}",
-  "manifest": {
-    "oauth": [],
-    "llmUsage": [],
-    "wasm": [],
-    "permissions": [{ "kind": "storage", "scope": "cache", "description": "Cache word counts" }],
-    "requiredBindings": [],
-    "sandbox": { "isolation": "standard", "maxExecutionMs": 5000, "maxMemoryMB": 16, "allowedGlobals": [], "networkRules": [] }
-  }
+  "manifestJson": "{ \\"oauth\\": [], \\"llmUsage\\": [], \\"wasm\\": [], \\"permissions\\": [{ \\"kind\\": \\"storage\\", \\"scope\\": \\"cache\\", \\"description\\": \\"Cache word counts\\" }], \\"requiredBindings\\": [], \\"sandbox\\": { \\"isolation\\": \\"standard\\", \\"maxExecutionMs\\": 5000, \\"maxMemoryMB\\": 16, \\"allowedGlobals\\": [], \\"networkRules\\": [] } }"
 }
 
 Example 2 — OAuth + network + LLM skill:
@@ -217,50 +235,10 @@ Example 2 — OAuth + network + LLM skill:
   "name": "gmail-reader",
   "description": "Reads and classifies emails from Gmail",
   "capabilities": ["email-read", "email-classify"],
-  "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "maxResults": { "type": "number" } }, "required": ["query"] },
-  "outputSchema": { "type": "object", "properties": { "emails": { "type": "array" } }, "required": ["emails"] },
+  "inputSchema": [{ "name": "query", "type": "string", "description": "Gmail search query", "required": true }, { "name": "maxResults", "type": "number", "description": "Maximum emails to return", "required": false }],
+  "outputSchema": [{ "name": "emails", "type": "array", "description": "Classified email list", "required": true }],
   "moduleSource": "export async function execute(args, host) {\\n  const token = await host.oauth.getToken(\\"google\\");\\n  const maxResults = args.maxResults ?? 10;\\n  const url = \\\"https://gmail.googleapis.com/gmail/v1/users/me/messages?q=\\\" + encodeURIComponent(args.query) + \\"&maxResults=\\" + maxResults;\\n  const response = await host.network.fetch(url, {\\n    headers: { Authorization: \\"Bearer \\" + token },\\n  });\\n  const data = await response.json();\\n  const messages = data.messages ?? [];\\n\\n  const classified = [];\\n  for (const msg of messages) {\\n    const classification = await host.llm.complete({\\n      purposeId: \\"classify-email\\",\\n      systemPrompt: \\"Classify this email as important, normal, or low-priority. Respond with one word.\\",\\n      messages: [{ role: \\"user\\", content: msg.id }],\\n      temperature: 0.0,\\n    });\\n    classified.push({ id: msg.id, priority: classification });\\n  }\\n\\n  return { emails: classified };\\n}",
-  "manifest": {
-    "oauth": [{
-      "providerId": "google",
-      "displayName": "Google Gmail",
-      "grantType": "authorization_code",
-      "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
-      "tokenUrl": "https://oauth2.googleapis.com/token",
-      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
-      "pkceRequired": true,
-      "clientIdBinding": "GOOGLE_CLIENT_ID",
-      "clientSecretBinding": "GOOGLE_CLIENT_SECRET",
-      "redirectPath": "/oauth/callback"
-    }],
-    "llmUsage": [{
-      "purposeId": "classify-email",
-      "kind": "classification",
-      "description": "Classify email importance and category",
-      "estimatedTokenBudget": 500,
-      "modelPreference": null,
-      "temperatureHint": 0.0
-    }],
-    "wasm": [],
-    "permissions": [
-      { "kind": "network", "scope": "gmail-api", "description": "Access Gmail API" },
-      { "kind": "llm", "scope": "classify", "description": "Classify emails using LLM" },
-      { "kind": "vault", "scope": "google-creds", "description": "Read Google OAuth credentials" }
-    ],
-    "requiredBindings": [
-      { "name": "Google Client ID", "scope": "GOOGLE_CLIENT_ID", "description": "OAuth Client ID for Google APIs", "required": true },
-      { "name": "Google Client Secret", "scope": "GOOGLE_CLIENT_SECRET", "description": "OAuth Client Secret for Google APIs", "required": true }
-    ],
-    "sandbox": {
-      "isolation": "standard",
-      "maxExecutionMs": 30000,
-      "maxMemoryMB": 64,
-      "allowedGlobals": [],
-      "networkRules": [
-        { "urlPattern": "https://gmail.googleapis.com/*", "methods": ["GET"], "description": "Gmail API read access" }
-      ]
-    }
-  }
+  "manifestJson": "{ \\"oauth\\": [{ \\"providerId\\": \\"google\\", \\"displayName\\": \\"Google Gmail\\", \\"grantType\\": \\"authorization_code\\", \\"authorizationUrl\\": \\"https://accounts.google.com/o/oauth2/v2/auth\\", \\"tokenUrl\\": \\"https://oauth2.googleapis.com/token\\", \\"scopes\\": [\\"https://www.googleapis.com/auth/gmail.readonly\\"], \\"pkceRequired\\": true, \\"clientIdBinding\\": \\"GOOGLE_CLIENT_ID\\", \\"clientSecretBinding\\": \\"GOOGLE_CLIENT_SECRET\\", \\"redirectPath\\": \\"/oauth/callback\\" }], \\"llmUsage\\": [{ \\"purposeId\\": \\"classify-email\\", \\"kind\\": \\"classification\\", \\"description\\": \\"Classify email importance\\", \\"estimatedTokenBudget\\": 500, \\"modelPreference\\": null, \\"temperatureHint\\": 0.0 }], \\"wasm\\": [], \\"permissions\\": [{ \\"kind\\": \\"network\\", \\"scope\\": \\"gmail-api\\", \\"description\\": \\"Access Gmail API\\" }, { \\"kind\\": \\"llm\\", \\"scope\\": \\"classify\\", \\"description\\": \\"Classify emails\\" }, { \\"kind\\": \\"vault\\", \\"scope\\": \\"google-creds\\", \\"description\\": \\"Read Google OAuth credentials\\" }], \\"requiredBindings\\": [{ \\"name\\": \\"Google Client ID\\", \\"scope\\": \\"GOOGLE_CLIENT_ID\\", \\"description\\": \\"OAuth Client ID for Google APIs\\", \\"required\\": true }, { \\"name\\": \\"Google Client Secret\\", \\"scope\\": \\"GOOGLE_CLIENT_SECRET\\", \\"description\\": \\"OAuth Client Secret for Google APIs\\", \\"required\\": true }], \\"sandbox\\": { \\"isolation\\": \\"standard\\", \\"maxExecutionMs\\": 30000, \\"maxMemoryMB\\": 64, \\"allowedGlobals\\": [], \\"networkRules\\": [{ \\"urlPattern\\": \\"https://gmail.googleapis.com/*\\", \\"methods\\": [\\"GET\\"], \\"description\\": \\"Gmail API read access\\" }] } }"
 }
 
 Example 3 — LLM-only skill (no OAuth, no network):
@@ -268,35 +246,22 @@ Example 3 — LLM-only skill (no OAuth, no network):
   "name": "text-summarizer",
   "description": "Summarizes text using LLM",
   "capabilities": ["text-summarization"],
-  "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "maxLength": { "type": "number" } }, "required": ["text"] },
-  "outputSchema": { "type": "object", "properties": { "summary": { "type": "string" } }, "required": ["summary"] },
+  "inputSchema": [{ "name": "text", "type": "string", "description": "Text to summarize", "required": true }, { "name": "maxLength", "type": "number", "description": "Maximum summary length in characters", "required": false }],
+  "outputSchema": [{ "name": "summary", "type": "string", "description": "Summarized text", "required": true }],
   "moduleSource": "export async function execute(args, host) {\\n  const maxLength = args.maxLength ?? 200;\\n  const result = await host.llm.complete({\\n    purposeId: \\"summarize\\",\\n    systemPrompt: \\"Summarize the following text in at most \\" + maxLength + \\" characters.\\",\\n    messages: [{ role: \\"user\\", content: args.text }],\\n    temperature: 0.3,\\n  });\\n  return { summary: result };\\n}",
-  "manifest": {
-    "oauth": [],
-    "llmUsage": [{
-      "purposeId": "summarize",
-      "kind": "summarization",
-      "description": "Summarize user-provided text",
-      "estimatedTokenBudget": 2000,
-      "modelPreference": null,
-      "temperatureHint": 0.3
-    }],
-    "wasm": [],
-    "permissions": [{ "kind": "llm", "scope": "summarize", "description": "Use LLM for summarization" }],
-    "requiredBindings": [],
-    "sandbox": { "isolation": "standard", "maxExecutionMs": 30000, "maxMemoryMB": 32, "allowedGlobals": [], "networkRules": [] }
-  }
+  "manifestJson": "{ \\"oauth\\": [], \\"llmUsage\\": [{ \\"purposeId\\": \\"summarize\\", \\"kind\\": \\"summarization\\", \\"description\\": \\"Summarize user-provided text\\", \\"estimatedTokenBudget\\": 2000, \\"modelPreference\\": null, \\"temperatureHint\\": 0.3 }], \\"wasm\\": [], \\"permissions\\": [{ \\"kind\\": \\"llm\\", \\"scope\\": \\"summarize\\", \\"description\\": \\"Use LLM for summarization\\" }], \\"requiredBindings\\": [], \\"sandbox\\": { \\"isolation\\": \\"standard\\", \\"maxExecutionMs\\": 30000, \\"maxMemoryMB\\": 32, \\"allowedGlobals\\": [], \\"networkRules\\": [] } }"
 }
 
 CRITICAL RULES:
 - Skills are real TypeScript modules, not declarative step arrays or workflow DSL
 - No Node.js APIs (fs, path, process, child_process, etc.)
-- Every host.llm.complete() call must have a purposeId that matches a manifest.llmUsage entry
-- Every host.network.fetch() URL must match a manifest.sandbox.networkRules entry
-- Every host.oauth call must reference a manifest.oauth entry
-- No hardcoded secrets — use host.vault.resolveBinding(scope) and declare each scope in manifest.requiredBindings
+- Every host.llm.complete() call must have a purposeId that matches an llmUsage entry in manifestJson
+- Every host.network.fetch() URL must match a sandbox.networkRules entry in manifestJson
+- Every host.oauth call must reference an oauth entry in manifestJson
+- No hardcoded secrets — use host.vault.resolveBinding(scope) and declare each scope in requiredBindings within manifestJson
 - When using OAuth, always declare requiredBindings for the OAuth client_id and client_secret
 - The module code goes in the "moduleSource" field as a JSON string value with proper escaping
+- The manifest goes in the "manifestJson" field as a JSON string value with proper escaping
 
 OAUTH RULES:
 - If you are unsure of the exact OAuth authorization URL or token URL for a provider, include only the providerId and leave authorizationUrl and tokenUrl empty. The system has a built-in registry that can resolve well-known OAuth providers (Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Discord, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch, Twitter/X, Facebook) automatically.
@@ -715,13 +680,13 @@ export async function generateSkill(
   const messages: NormalizedMessage[] = [{ role: 'user', content: userMessage }];
 
   // First attempt — structured output guarantees valid JSON matching schema
-  const firstResult = await deps.llmProvider.generateStructuredResponse(
+  const firstRaw = await deps.llmProvider.generateStructuredResponse(
     systemPrompt,
     messages,
     SKILL_OUTPUT_SCHEMA,
-  ) as unknown as ParsedSkillOutput;
+  );
 
-  let parsed: ParsedSkillOutput = firstResult;
+  let parsed: ParsedSkillOutput = normaliseStructuredOutput(firstRaw);
   let oauthEnrich: OAuthEnrichResult = { hasUnresolved: false, missingOAuthFields: {}, questions: [] };
 
   // Enrich OAuth entries from provider registry before validation
@@ -736,20 +701,20 @@ export async function generateSkill(
     if (otherErrors.length > 0) {
       const retryMessages: NormalizedMessage[] = [
         { role: 'user', content: userMessage },
-        { role: 'assistant', content: JSON.stringify(firstResult) },
+        { role: 'assistant', content: JSON.stringify(firstRaw) },
         {
           role: 'user',
           content: `Your previous response had the following errors:\n${validationErrors.map((e) => `- ${e}`).join('\n')}\n\nPlease fix these issues and respond again with a corrected JSON object.`,
         },
       ];
 
-      const retryResult = await deps.llmProvider.generateStructuredResponse(
+      const retryRaw = await deps.llmProvider.generateStructuredResponse(
         systemPrompt,
         retryMessages,
         SKILL_OUTPUT_SCHEMA,
-      ) as unknown as ParsedSkillOutput;
+      );
 
-      parsed = retryResult;
+      parsed = normaliseStructuredOutput(retryRaw);
 
       // Enrich OAuth after retry too
       oauthEnrich = enrichParsedOAuth(parsed);

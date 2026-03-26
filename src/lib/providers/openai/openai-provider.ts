@@ -1,3 +1,5 @@
+import OpenAI from 'openai';
+import { zodResponseFormat } from 'openai/helpers/zod';
 import type {
   LlmProvider,
   LlmProviderCapabilities,
@@ -15,32 +17,11 @@ import type {
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
-import { ProviderError, classifyHttpError } from '../provider-error';
-import { readSseStream } from '../sse-reader';
+import { ProviderError } from '../provider-error';
 
-// --- Vendor-local types (not exported) ---
-
-interface OaiMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
-  tool_calls?: OaiToolCall[];
-  tool_call_id?: string;
-}
-
-interface OaiToolCall {
-  id: string;
-  type: 'function';
-  function: { name: string; arguments: string };
-}
-
-interface OaiStreamChunk {
-  choices: Array<{
-    delta: { content?: string; tool_calls?: OaiToolCall[] };
-    finish_reason: string | null;
-  }>;
-}
-
-// --- Provider ---
+const __DEV__ = process.env.NODE_ENV === 'development';
+const TAG = '%c[LLM:openai]';
+const TAG_CSS = 'color:#10a37f;font-weight:bold';
 
 export class OpenAiProvider implements LlmProvider {
   readonly id: string;
@@ -50,6 +31,7 @@ export class OpenAiProvider implements LlmProvider {
   private readonly config: ProviderConfig;
   private readonly getApiKey: () => Promise<string>;
   private readonly baseUrl: string;
+  private client: OpenAI | null = null;
 
   constructor(config: ProviderConfig, getApiKey: () => Promise<string>) {
     this.config = config;
@@ -74,73 +56,79 @@ export class OpenAiProvider implements LlmProvider {
     };
   }
 
+  private async getClient(): Promise<OpenAI> {
+    if (!this.client) {
+      const apiKey = await this.getApiKey();
+      this.client = new OpenAI({
+        apiKey,
+        baseURL: this.baseUrl,
+        dangerouslyAllowBrowser: true,
+        maxRetries: 0,
+      });
+    }
+    return this.client;
+  }
+
   async generateResponse(
     systemPrompt: string,
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): Promise<LlmResponse> {
-    const apiKey = await this.getApiKey();
+    const client = await this.getClient();
     const oaiMessages = toOaiMessages([
       { role: 'system', content: systemPrompt },
       ...messages,
     ]);
 
-    const body: Record<string, unknown> = {
-      model: this.config.model.modelId,
-      messages: oaiMessages,
-    };
+    try {
+      const params: OpenAI.ChatCompletionCreateParams = {
+        model: this.config.model.modelId,
+        messages: oaiMessages,
+      };
 
-    if (tools.length > 0) {
-      body.tools = tools.map((t) => ({
-        type: 'function',
-        function: {
-          name: t.name,
-          description: t.description,
-          parameters: t.inputSchema,
-        },
-      }));
-    }
+      if (tools.length > 0) {
+        params.tools = toOaiTools(tools);
+      }
 
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-      },
-    );
-
-    const result = (await response.json()) as {
-      choices: Array<{
-        message: {
-          content: string | null;
-          tool_calls?: OaiToolCall[];
-        };
-        finish_reason: string;
-      }>;
-    };
-
-    const choice = result.choices[0];
-    if (!choice) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No choices in OpenAI response',
-        providerId: this.id,
-        vendor: 'openai',
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
+        model: params.model,
+        messages: oaiMessages,
+        tools: tools.map((t) => t.name),
       });
+
+      const response = await client.chat.completions.create(params);
+      const choice = response.choices[0];
+      if (!choice) {
+        throw new ProviderError({
+          code: 'invalid_response',
+          message: 'No choices in OpenAI response',
+          providerId: this.id,
+          vendor: 'openai',
+        });
+      }
+
+      const toolCalls: ToolCallRequest[] = (choice.message.tool_calls ?? []).map((tc) => ({
+        id: tc.id,
+        name: tc.function.name,
+        args: JSON.parse(tc.function.arguments),
+      }));
+
+      const stopReason = choice.finish_reason === 'tool_calls' ? 'tool_use' as const : 'end_turn' as const;
+      const result = { textContent: choice.message.content, toolCalls, stopReason };
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
+        stopReason: result.stopReason,
+        textLength: result.textContent?.length ?? 0,
+        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
+        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
+      });
+
+      return result;
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
+      if (err instanceof ProviderError) throw err;
+      throw this.mapError(err);
     }
-
-    const toolCalls: ToolCallRequest[] = (choice.message.tool_calls ?? []).map((tc) => ({
-      id: tc.id,
-      name: tc.function.name,
-      args: JSON.parse(tc.function.arguments),
-    }));
-
-    const stopReason = choice.finish_reason === 'tool_calls' ? 'tool_use' : 'end_turn';
-    return { textContent: choice.message.content, toolCalls, stopReason };
   }
 
   async *generateResponseStream(
@@ -148,93 +136,77 @@ export class OpenAiProvider implements LlmProvider {
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): AsyncGenerator<LlmResponseChunk> {
-    const apiKey = await this.getApiKey();
+    const client = await this.getClient();
     const oaiMessages = toOaiMessages([
       { role: 'system', content: systemPrompt },
       ...messages,
     ]);
 
-    const body: Record<string, unknown> = {
-      model: this.config.model.modelId,
-      messages: oaiMessages,
-      stream: true,
-    };
+    try {
+      const params: OpenAI.ChatCompletionCreateParams = {
+        model: this.config.model.modelId,
+        messages: oaiMessages,
+        stream: true,
+      };
 
-    if (tools.length > 0) {
-      body.tools = tools.map((t) => ({
-        type: 'function',
-        function: {
-          name: t.name,
-          description: t.description,
-          parameters: t.inputSchema,
-        },
-      }));
-    }
+      if (tools.length > 0) {
+        params.tools = toOaiTools(tools);
+      }
 
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-      },
-    );
-
-    if (!response.body) {
-      throw new ProviderError({
-        code: 'network',
-        message: 'Response body is null',
-        providerId: this.id,
-        vendor: 'openai',
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
+        model: params.model,
+        messageCount: oaiMessages.length,
+        tools: tools.map((t) => t.name),
       });
-    }
 
-    // Track tool calls by index
-    const toolCallIds = new Map<number, string>();
-    let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
+      const stream = await client.chat.completions.create(params);
 
-    for await (const event of readSseStream(response.body)) {
-      const chunk = JSON.parse(event.data) as OaiStreamChunk;
-      const choice = chunk.choices[0];
-      if (!choice) continue;
+      const toolCallIds = new Map<number, string>();
+      let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
+      let streamedTextLength = 0;
 
-      // Text delta
-      if (choice.delta.content) {
-        yield { type: 'text_delta', content: choice.delta.content };
-      }
+      for await (const chunk of stream as AsyncIterable<OpenAI.ChatCompletionChunk>) {
+        const choice = chunk.choices[0];
+        if (!choice) continue;
 
-      // Tool call deltas
-      if (choice.delta.tool_calls) {
-        for (const tc of choice.delta.tool_calls) {
-          const idx = (tc as unknown as { index: number }).index ?? 0;
-          if (tc.id) {
-            // New tool call starting
-            toolCallIds.set(idx, tc.id);
-            yield { type: 'tool_call_start', callId: tc.id, name: tc.function.name };
-          }
-          if (tc.function.arguments) {
-            const callId = toolCallIds.get(idx) ?? '';
-            yield { type: 'tool_call_delta', callId, argsFragment: tc.function.arguments };
+        if (choice.delta.content) {
+          streamedTextLength += choice.delta.content.length;
+          yield { type: 'text_delta', content: choice.delta.content };
+        }
+
+        if (choice.delta.tool_calls) {
+          for (const tc of choice.delta.tool_calls) {
+            if (tc.id) {
+              toolCallIds.set(tc.index, tc.id);
+              yield { type: 'tool_call_start', callId: tc.id, name: tc.function?.name ?? '' };
+            }
+            if (tc.function?.arguments) {
+              const callId = toolCallIds.get(tc.index) ?? '';
+              yield { type: 'tool_call_delta', callId, argsFragment: tc.function.arguments };
+            }
           }
         }
+
+        if (choice.finish_reason !== null) {
+          if (choice.finish_reason === 'tool_calls') {
+            stopReason = 'tool_use';
+          }
+          for (const callId of toolCallIds.values()) {
+            yield { type: 'tool_call_end', callId };
+          }
+        }
       }
 
-      if (choice.finish_reason !== null) {
-        if (choice.finish_reason === 'tool_calls') {
-          stopReason = 'tool_use';
-        }
-        // Emit tool_call_end for all tracked tool calls
-        for (const callId of toolCallIds.values()) {
-          yield { type: 'tool_call_end', callId };
-        }
-        break;
-      }
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
+        stopReason,
+        streamedTextLength,
+      });
+
+      yield { type: 'done', stopReason };
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
+      throw this.mapError(err);
     }
-
-    yield { type: 'done', stopReason };
   }
 
   async generateStructuredResponse(
@@ -242,150 +214,103 @@ export class OpenAiProvider implements LlmProvider {
     messages: NormalizedMessage[],
     outputSchema: StructuredOutputSchema,
   ): Promise<Record<string, unknown>> {
-    const apiKey = await this.getApiKey();
+    const client = await this.getClient();
     const oaiMessages = toOaiMessages([
       { role: 'system', content: systemPrompt },
       ...messages,
     ]);
 
-    const body: Record<string, unknown> = {
+    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
       model: this.config.model.modelId,
+      schema: outputSchema.name,
       messages: oaiMessages,
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: outputSchema.name,
-          schema: outputSchema.schema,
-          strict: true,
-        },
-      },
-    };
-
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-      },
-    );
-
-    const result = (await response.json()) as {
-      choices: Array<{
-        message: { content: string | null };
-      }>;
-    };
-
-    const content = result.choices[0]?.message?.content;
-    if (!content) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No content in structured output response',
-        providerId: this.id,
-        vendor: 'openai',
-      });
-    }
+    });
 
     try {
-      return JSON.parse(content) as Record<string, unknown>;
-    } catch {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'Failed to parse structured output as JSON',
-        providerId: this.id,
-        vendor: 'openai',
+      const response = await client.chat.completions.parse({
+        model: this.config.model.modelId,
+        messages: oaiMessages,
+        response_format: zodResponseFormat(outputSchema.zodSchema, outputSchema.name),
       });
+
+      const parsed = response.choices[0]?.message?.parsed;
+      if (!parsed) {
+        throw new ProviderError({
+          code: 'invalid_response',
+          message: 'No parsed output in structured response',
+          providerId: this.id,
+          vendor: 'openai',
+        });
+      }
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
+        schema: outputSchema.name,
+        result: parsed,
+      });
+
+      return parsed as Record<string, unknown>;
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
+      if (err instanceof ProviderError) throw err;
+      throw this.mapError(err);
     }
   }
 
-  private async fetchWithErrorHandling(
-    url: string,
-    init: RequestInit,
-  ): Promise<Response> {
-    let response: Response;
-    try {
-      response = await fetch(url, init);
-    } catch (err) {
-      throw new ProviderError({
-        code: 'network',
-        message: `Network error calling OpenAI: ${(err as Error).message}`,
+  private mapError(err: unknown): ProviderError {
+    if (err instanceof OpenAI.APIError) {
+      let code: 'auth' | 'rate_limit' | 'context_length' | 'network' | 'invalid_response' | 'unknown' = 'unknown';
+      if (err.status === 401 || err.status === 403) code = 'auth';
+      else if (err.status === 429) code = 'rate_limit';
+      else if (err.status === 400 && err.message?.includes('context')) code = 'context_length';
+
+      return new ProviderError({
+        code,
+        message: `OpenAI API error ${err.status}: ${err.message}`,
         providerId: this.id,
+        httpStatus: err.status ?? undefined,
         vendor: 'openai',
         cause: err,
       });
     }
 
-    if (!response.ok) {
-      const bodyText = await response.text();
-      const code = classifyHttpError(response.status, bodyText, 'openai');
-      throw new ProviderError({
-        code,
-        message: `OpenAI API error ${response.status}: ${bodyText.slice(0, 500)}`,
-        providerId: this.id,
-        httpStatus: response.status,
-        vendor: 'openai',
-      });
-    }
-
-    return response;
+    return new ProviderError({
+      code: 'network',
+      message: `Network error calling OpenAI: ${(err as Error).message}`,
+      providerId: this.id,
+      vendor: 'openai',
+      cause: err,
+    });
   }
 
   private createVoiceInput(): VoiceInputCapability {
-    const getApiKey = this.getApiKey;
-    const fetchWithErrors = this.fetchWithErrorHandling.bind(this);
-    const baseUrl = this.baseUrl;
+    const provider = this;
     return {
       supportedFormats: ['audio/webm', 'audio/mp4', 'audio/wav', 'audio/mpeg'],
       async transcribe(audio: Blob): Promise<string> {
-        const apiKey = await getApiKey();
-        const formData = new FormData();
-        formData.append('file', audio, 'audio.webm');
-        formData.append('model', 'whisper-1');
-
-        const response = await fetchWithErrors(
-          `${baseUrl}/audio/transcriptions`,
-          {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: formData,
-          },
-        );
-
-        const result = (await response.json()) as { text: string };
+        const client = await provider.getClient();
+        const file = new File([audio], 'audio.webm', { type: audio.type || 'audio/webm' });
+        const result = await client.audio.transcriptions.create({
+          file,
+          model: 'whisper-1',
+        });
         return result.text;
       },
     };
   }
 
   private createVoiceOutput(): VoiceOutputCapability {
-    const getApiKey = this.getApiKey;
-    const fetchWithErrors = this.fetchWithErrorHandling.bind(this);
-    const baseUrl = this.baseUrl;
+    const provider = this;
     return {
       supportedVoices: ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'],
       async synthesize(text: string, voice: string): Promise<Blob> {
-        const apiKey = await getApiKey();
-
-        const response = await fetchWithErrors(
-          `${baseUrl}/audio/speech`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model: 'tts-1',
-              input: text,
-              voice,
-            }),
-          },
-        );
-
-        return response.blob();
+        const client = await provider.getClient();
+        const response = await client.audio.speech.create({
+          model: 'tts-1',
+          input: text,
+          voice: voice as 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer',
+        });
+        const arrayBuffer = await response.arrayBuffer();
+        return new Blob([arrayBuffer], { type: 'audio/mpeg' });
       },
     };
   }
@@ -503,7 +428,11 @@ export class OpenAiProvider implements LlmProvider {
   }
 }
 
-function toOaiMessages(normalized: NormalizedMessage[]): OaiMessage[] {
+// ── Message adapters ────────────────────────────────────────────────
+
+function toOaiMessages(
+  normalized: NormalizedMessage[],
+): OpenAI.ChatCompletionMessageParam[] {
   return normalized.map((msg) => {
     if (msg.role === 'tool_result') {
       if (msg.toolResults && msg.toolResults.length > 0) {
@@ -516,19 +445,36 @@ function toOaiMessages(normalized: NormalizedMessage[]): OaiMessage[] {
       return { role: 'tool' as const, content: msg.content, tool_call_id: '' };
     }
 
-    const oai: OaiMessage = {
-      role: msg.role as 'system' | 'user' | 'assistant',
-      content: msg.content,
-    };
-
-    if (msg.toolCalls && msg.toolCalls.length > 0) {
-      oai.tool_calls = msg.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: 'function' as const,
-        function: { name: tc.name, arguments: JSON.stringify(tc.args) },
-      }));
+    if (msg.role === 'system') {
+      return { role: 'system' as const, content: msg.content };
     }
 
-    return oai;
+    if (msg.role === 'assistant') {
+      const oai: OpenAI.ChatCompletionAssistantMessageParam = {
+        role: 'assistant',
+        content: msg.content,
+      };
+      if (msg.toolCalls && msg.toolCalls.length > 0) {
+        oai.tool_calls = msg.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function' as const,
+          function: { name: tc.name, arguments: JSON.stringify(tc.args) },
+        }));
+      }
+      return oai;
+    }
+
+    return { role: 'user' as const, content: msg.content };
   });
+}
+
+function toOaiTools(tools: ToolDefinition[]): OpenAI.ChatCompletionTool[] {
+  return tools.map((t) => ({
+    type: 'function' as const,
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: t.inputSchema,
+    },
+  }));
 }

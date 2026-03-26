@@ -78,18 +78,18 @@ describe('settings-store', () => {
       const { settings, loading } = store.getState();
       expect(settings).not.toBeNull();
       expect(settings!.defaultProvider).toBe('openai');
-      expect(settings!.model).toBe('gpt-4o');
+      expect(settings!.model).toBe('gpt-5.4');
       expect(loading).toBe(false);
     });
 
     it('populates from existing repository data', async () => {
-      const existing = makeAgentSettings({ defaultProvider: 'gemini', model: 'gemini-1.5-pro' });
+      const existing = makeAgentSettings({ defaultProvider: 'gemini', model: 'gemini-2.5-pro' });
       await agentDocumentRepo.put(existing);
 
       await store.getState().loadSettings();
       const { settings } = store.getState();
       expect(settings!.defaultProvider).toBe('gemini');
-      expect(settings!.model).toBe('gemini-1.5-pro');
+      expect(settings!.model).toBe('gemini-2.5-pro');
     });
   });
 
@@ -159,10 +159,10 @@ describe('settings-store', () => {
   describe('updateModel', () => {
     it('updates defaultModelPerProvider for given vendor', async () => {
       await store.getState().loadSettings();
-      await store.getState().updateModel('openai', 'gpt-4o-mini');
+      await store.getState().updateModel('openai', 'gpt-5.4-mini');
 
       const { settings } = store.getState();
-      expect(settings!.defaultModelPerProvider['openai']).toBe('gpt-4o-mini');
+      expect(settings!.defaultModelPerProvider['openai']).toBe('gpt-5.4-mini');
     });
   });
 

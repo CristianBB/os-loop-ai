@@ -1,3 +1,5 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type {
   LlmProvider,
   LlmProviderCapabilities,
@@ -10,42 +12,12 @@ import type {
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
-import { ProviderError, classifyHttpError } from '../provider-error';
-import { readSseStream } from '../sse-reader';
+import { ProviderError } from '../provider-error';
 
-// --- Vendor-local types (not exported) ---
-
-interface ClaudeMessage {
-  role: 'user' | 'assistant';
-  content: string | ClaudeContentBlock[];
-}
-
-interface ClaudeContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result';
-  text?: string;
-  id?: string;
-  name?: string;
-  input?: Record<string, unknown>;
-  tool_use_id?: string;
-  content?: string;
-}
-
-interface ClaudeStreamEvent {
-  type: string;
-  content_block?: { type: string; id?: string; name?: string };
-  delta?: { type: string; text?: string; partial_json?: string };
-}
-
-interface ClaudeToolDef {
-  name: string;
-  description: string;
-  input_schema: Record<string, unknown>;
-}
-
-const ANTHROPIC_VERSION = '2023-06-01';
-const DEFAULT_MAX_TOKENS = 4096;
-
-// --- Provider ---
+const MAX_TOKENS = 32_768;
+const __DEV__ = process.env.NODE_ENV === 'development';
+const TAG = '%c[LLM:claude]';
+const TAG_CSS = 'color:#d97706;font-weight:bold';
 
 export class ClaudeProvider implements LlmProvider {
   readonly id: string;
@@ -55,13 +27,16 @@ export class ClaudeProvider implements LlmProvider {
   private readonly config: ProviderConfig;
   private readonly getApiKey: () => Promise<string>;
   private readonly baseUrl: string;
+  private client: Anthropic | null = null;
 
   constructor(config: ProviderConfig, getApiKey: () => Promise<string>) {
     this.config = config;
     this.getApiKey = getApiKey;
     this.id = config.id;
     this.name = config.model.displayName;
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URLS.claude;
+    // SDK prepends /v1 to paths, so strip it from the configured base URL
+    const raw = config.baseUrl ?? DEFAULT_BASE_URLS.claude;
+    this.baseUrl = raw.endsWith('/v1') ? raw.slice(0, -3) : raw;
 
     this.capabilities = {
       streaming: config.model.supportsStreaming,
@@ -72,71 +47,63 @@ export class ClaudeProvider implements LlmProvider {
     };
   }
 
+  private async getClient(): Promise<Anthropic> {
+    if (!this.client) {
+      const apiKey = await this.getApiKey();
+      this.client = new Anthropic({
+        apiKey,
+        baseURL: this.baseUrl,
+        dangerouslyAllowBrowser: true,
+        maxRetries: 0,
+        timeout: 600_000,
+      });
+    }
+    return this.client;
+  }
+
   async generateResponse(
     systemPrompt: string,
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): Promise<LlmResponse> {
-    const apiKey = await this.getApiKey();
-    const { system, messages: claudeMessages } = toClaudeRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const claudeMessages = toClaudeMessages(messages);
+    const claudeTools = toClaudeTools(tools);
 
-    const claudeTools: ClaudeToolDef[] = tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      input_schema: t.inputSchema,
-    }));
+    try {
+      const params: Anthropic.MessageCreateParams = {
+        model: this.config.model.modelId,
+        max_tokens: MAX_TOKENS,
+        system: systemPrompt,
+        messages: claudeMessages,
+      };
 
-    const body: Record<string, unknown> = {
-      model: this.config.model.modelId,
-      max_tokens: DEFAULT_MAX_TOKENS,
-      system,
-      messages: claudeMessages,
-    };
-
-    if (claudeTools.length > 0) {
-      body.tools = claudeTools;
-    }
-
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/messages`,
-      {
-        method: 'POST',
-        headers: this.buildHeaders(apiKey),
-        body: JSON.stringify(body),
-      },
-    );
-
-    const result = (await response.json()) as {
-      content: Array<{
-        type: string;
-        text?: string;
-        id?: string;
-        name?: string;
-        input?: Record<string, unknown>;
-      }>;
-      stop_reason: string;
-    };
-
-    let textContent: string | null = null;
-    const toolCalls: ToolCallRequest[] = [];
-
-    for (const block of result.content ?? []) {
-      if (block.type === 'text' && block.text) {
-        textContent = (textContent ?? '') + block.text;
-      } else if (block.type === 'tool_use' && block.id && block.name) {
-        toolCalls.push({
-          id: block.id,
-          name: block.name,
-          args: block.input ?? {},
-        });
+      if (claudeTools.length > 0) {
+        params.tools = claudeTools;
       }
-    }
 
-    const stopReason = result.stop_reason === 'tool_use' ? 'tool_use' : 'end_turn';
-    return { textContent, toolCalls, stopReason };
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
+        model: params.model,
+        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
+        messages: claudeMessages,
+        tools: claudeTools.map((t) => t.name),
+      });
+
+      const response = await client.messages.create(params);
+      const result = mapResponse(response);
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
+        stopReason: result.stopReason,
+        textLength: result.textContent?.length ?? 0,
+        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
+        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
+      });
+
+      return result;
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
+      throw this.mapError(err);
+    }
   }
 
   async *generateResponseStream(
@@ -144,83 +111,74 @@ export class ClaudeProvider implements LlmProvider {
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): AsyncGenerator<LlmResponseChunk> {
-    const apiKey = await this.getApiKey();
-    const { system, messages: claudeMessages } = toClaudeRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const claudeMessages = toClaudeMessages(messages);
+    const claudeTools = toClaudeTools(tools);
 
-    const claudeTools: ClaudeToolDef[] = tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      input_schema: t.inputSchema,
-    }));
+    try {
+      const params: Anthropic.MessageCreateParams = {
+        model: this.config.model.modelId,
+        max_tokens: MAX_TOKENS,
+        system: systemPrompt,
+        messages: claudeMessages,
+      };
 
-    const body: Record<string, unknown> = {
-      model: this.config.model.modelId,
-      max_tokens: DEFAULT_MAX_TOKENS,
-      system,
-      messages: claudeMessages,
-      stream: true,
-    };
-
-    if (claudeTools.length > 0) {
-      body.tools = claudeTools;
-    }
-
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/messages`,
-      {
-        method: 'POST',
-        headers: this.buildHeaders(apiKey),
-        body: JSON.stringify(body),
-      },
-    );
-
-    if (!response.body) {
-      throw new ProviderError({
-        code: 'network',
-        message: 'Response body is null',
-        providerId: this.id,
-        vendor: 'claude',
-      });
-    }
-
-    // Track active content blocks by index
-    let activeToolCallId = '';
-    let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
-
-    for await (const event of readSseStream(response.body)) {
-      const parsed = JSON.parse(event.data) as ClaudeStreamEvent;
-
-      if (parsed.type === 'content_block_start') {
-        const block = (parsed as unknown as { content_block: { type: string; id?: string; name?: string } }).content_block;
-        if (block?.type === 'tool_use' && block.id && block.name) {
-          activeToolCallId = block.id;
-          yield { type: 'tool_call_start', callId: block.id, name: block.name };
-        }
-      } else if (parsed.type === 'content_block_delta') {
-        if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
-          yield { type: 'text_delta', content: parsed.delta.text };
-        } else if (parsed.delta?.type === 'input_json_delta' && parsed.delta.partial_json) {
-          yield { type: 'tool_call_delta', callId: activeToolCallId, argsFragment: parsed.delta.partial_json };
-        }
-      } else if (parsed.type === 'content_block_stop') {
-        if (activeToolCallId) {
-          yield { type: 'tool_call_end', callId: activeToolCallId };
-          activeToolCallId = '';
-        }
-      } else if (parsed.type === 'message_delta') {
-        const delta = (parsed as unknown as { delta: { stop_reason?: string } }).delta;
-        if (delta?.stop_reason === 'tool_use') {
-          stopReason = 'tool_use';
-        }
-      } else if (parsed.type === 'message_stop') {
-        break;
+      if (claudeTools.length > 0) {
+        params.tools = claudeTools;
       }
-    }
 
-    yield { type: 'done', stopReason };
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
+        model: params.model,
+        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
+        messageCount: claudeMessages.length,
+        tools: claudeTools.map((t) => t.name),
+      });
+
+      const stream = client.messages.stream(params);
+
+      let activeToolCallId = '';
+      let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
+      let streamedTextLength = 0;
+
+      for await (const event of stream) {
+        if (event.type === 'content_block_start') {
+          const block = event.content_block;
+          if (block.type === 'tool_use') {
+            activeToolCallId = block.id;
+            yield { type: 'tool_call_start', callId: block.id, name: block.name };
+          }
+        } else if (event.type === 'content_block_delta') {
+          const delta = event.delta;
+          if (delta.type === 'text_delta') {
+            streamedTextLength += delta.text.length;
+            yield { type: 'text_delta', content: delta.text };
+          } else if (delta.type === 'input_json_delta') {
+            yield { type: 'tool_call_delta', callId: activeToolCallId, argsFragment: delta.partial_json };
+          }
+        } else if (event.type === 'content_block_stop') {
+          if (activeToolCallId) {
+            yield { type: 'tool_call_end', callId: activeToolCallId };
+            activeToolCallId = '';
+          }
+        } else if (event.type === 'message_delta') {
+          if (event.delta.stop_reason === 'tool_use') {
+            stopReason = 'tool_use';
+          }
+        } else if (event.type === 'message_stop') {
+          break;
+        }
+      }
+
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
+        stopReason,
+        streamedTextLength,
+      });
+
+      yield { type: 'done', stopReason };
+    } catch (err) {
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
+      throw this.mapError(err);
+    }
   }
 
   async generateStructuredResponse(
@@ -228,117 +186,86 @@ export class ClaudeProvider implements LlmProvider {
     messages: NormalizedMessage[],
     outputSchema: StructuredOutputSchema,
   ): Promise<Record<string, unknown>> {
-    const apiKey = await this.getApiKey();
-    const { system, messages: claudeMessages } = toClaudeRequest([
-      { role: 'system', content: systemPrompt },
-      ...messages,
-    ]);
+    const client = await this.getClient();
+    const claudeMessages = toClaudeMessages(messages);
 
-    const body: Record<string, unknown> = {
+    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
       model: this.config.model.modelId,
-      max_tokens: DEFAULT_MAX_TOKENS,
-      system,
+      schema: outputSchema.name,
+      system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
       messages: claudeMessages,
-      output_config: {
-        format: {
-          type: 'json_schema',
-          schema: outputSchema.schema,
-        },
-      },
-    };
-
-    const response = await this.fetchWithErrorHandling(
-      `${this.baseUrl}/messages`,
-      {
-        method: 'POST',
-        headers: this.buildHeaders(apiKey),
-        body: JSON.stringify(body),
-      },
-    );
-
-    const result = (await response.json()) as {
-      content: Array<{ type: string; text?: string }>;
-    };
-
-    const textBlock = result.content?.find((b) => b.type === 'text');
-    if (!textBlock?.text) {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'No text in structured output response',
-        providerId: this.id,
-        vendor: 'claude',
-      });
-    }
+    });
 
     try {
-      return JSON.parse(textBlock.text) as Record<string, unknown>;
-    } catch {
-      throw new ProviderError({
-        code: 'invalid_response',
-        message: 'Failed to parse structured output as JSON',
-        providerId: this.id,
-        vendor: 'claude',
+      const response = await client.messages.parse({
+        model: this.config.model.modelId,
+        max_tokens: MAX_TOKENS,
+        system: systemPrompt,
+        messages: claudeMessages,
+        output_config: { format: zodOutputFormat(outputSchema.zodSchema) },
       });
-    }
-  }
 
-  private buildHeaders(apiKey: string): Record<string, string> {
-    return {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'anthropic-dangerous-direct-browser-access': 'true',
-    };
-  }
+      if (!response.parsed_output) {
+        throw new ProviderError({
+          code: 'invalid_response',
+          message: 'No parsed output in structured response',
+          providerId: this.id,
+          vendor: 'claude',
+        });
+      }
 
-  private async fetchWithErrorHandling(
-    url: string,
-    init: RequestInit,
-  ): Promise<Response> {
-    let response: Response;
-    try {
-      response = await fetch(url, init);
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
+        schema: outputSchema.name,
+        result: response.parsed_output,
+      });
+
+      return response.parsed_output as Record<string, unknown>;
     } catch (err) {
-      throw new ProviderError({
-        code: 'network',
-        message: `Network error calling Claude: ${(err as Error).message}`,
+      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
+      if (err instanceof ProviderError) throw err;
+      throw this.mapError(err);
+    }
+  }
+
+  private mapError(err: unknown): ProviderError {
+    if (err instanceof Anthropic.APIError) {
+      let code: 'auth' | 'rate_limit' | 'context_length' | 'network' | 'invalid_response' | 'unknown' = 'unknown';
+      if (err.status === 401 || err.status === 403) code = 'auth';
+      else if (err.status === 429) code = 'rate_limit';
+      else if (err.status === 400 && err.message?.includes('context')) code = 'context_length';
+
+      return new ProviderError({
+        code,
+        message: `Claude API error ${err.status}: ${err.message}`,
         providerId: this.id,
+        httpStatus: err.status,
         vendor: 'claude',
         cause: err,
       });
     }
 
-    if (!response.ok) {
-      const bodyText = await response.text();
-      const code = classifyHttpError(response.status, bodyText, 'claude');
-      throw new ProviderError({
-        code,
-        message: `Claude API error ${response.status}: ${bodyText.slice(0, 500)}`,
-        providerId: this.id,
-        httpStatus: response.status,
-        vendor: 'claude',
-      });
-    }
-
-    return response;
+    return new ProviderError({
+      code: 'network',
+      message: `Network error calling Claude: ${(err as Error).message}`,
+      providerId: this.id,
+      vendor: 'claude',
+      cause: err,
+    });
   }
 }
 
-function toClaudeRequest(normalized: NormalizedMessage[]): {
-  system: string;
-  messages: ClaudeMessage[];
-} {
-  let system = '';
-  const messages: ClaudeMessage[] = [];
+// ── Message adapters ────────────────────────────────────────────────
+
+function toClaudeMessages(
+  normalized: NormalizedMessage[],
+): Anthropic.MessageParam[] {
+  const messages: Anthropic.MessageParam[] = [];
 
   for (const msg of normalized) {
-    if (msg.role === 'system') {
-      system = msg.content;
-      continue;
-    }
+    if (msg.role === 'system') continue;
 
     if (msg.role === 'tool_result') {
-      const blocks: ClaudeContentBlock[] = [];
+      const blocks: Anthropic.ToolResultBlockParam[] = [];
       if (msg.toolResults) {
         for (const tr of msg.toolResults) {
           blocks.push({
@@ -353,7 +280,7 @@ function toClaudeRequest(normalized: NormalizedMessage[]): {
     }
 
     if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
-      const blocks: ClaudeContentBlock[] = [];
+      const blocks: (Anthropic.TextBlockParam | Anthropic.ToolUseBlockParam)[] = [];
       if (msg.content) {
         blocks.push({ type: 'text', text: msg.content });
       }
@@ -374,5 +301,33 @@ function toClaudeRequest(normalized: NormalizedMessage[]): {
     messages.push({ role, content: msg.content });
   }
 
-  return { system, messages };
+  return messages;
+}
+
+function toClaudeTools(tools: ToolDefinition[]): Anthropic.Tool[] {
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
+  }));
+}
+
+function mapResponse(response: Anthropic.Message): LlmResponse {
+  let textContent: string | null = null;
+  const toolCalls: ToolCallRequest[] = [];
+
+  for (const block of response.content) {
+    if (block.type === 'text') {
+      textContent = (textContent ?? '') + block.text;
+    } else if (block.type === 'tool_use') {
+      toolCalls.push({
+        id: block.id,
+        name: block.name,
+        args: block.input as Record<string, unknown>,
+      });
+    }
+  }
+
+  const stopReason = response.stop_reason === 'tool_use' ? 'tool_use' as const : 'end_turn' as const;
+  return { textContent, toolCalls, stopReason };
 }

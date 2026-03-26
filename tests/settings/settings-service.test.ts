@@ -32,7 +32,7 @@ describe('settings-service', () => {
       const settings = getDefaultSettings(idGen, tsGen);
       expect(settings.documentType).toBe('agent_settings');
       expect(settings.defaultProvider).toBe('openai');
-      expect(settings.model).toBe('gpt-4o');
+      expect(settings.model).toBe('gpt-5.4');
       expect(settings.temperature).toBe(0.7);
       expect(settings.maxTokens).toBe(4096);
       expect(settings.compactionThresholds.maxTurns).toBeGreaterThan(0);
@@ -48,16 +48,16 @@ describe('settings-service', () => {
       const settings = await loadSettings(deps());
       expect(settings.documentType).toBe('agent_settings');
       expect(settings.defaultProvider).toBe('openai');
-      expect(settings.model).toBe('gpt-4o');
+      expect(settings.model).toBe('gpt-5.4');
     });
 
     it('returns persisted settings when they exist', async () => {
-      const existing = makeAgentSettings({ defaultProvider: 'gemini', model: 'gemini-1.5-pro' });
+      const existing = makeAgentSettings({ defaultProvider: 'gemini', model: 'gemini-2.5-pro' });
       await repo.put(existing);
 
       const settings = await loadSettings(deps());
       expect(settings.defaultProvider).toBe('gemini');
-      expect(settings.model).toBe('gemini-1.5-pro');
+      expect(settings.model).toBe('gemini-2.5-pro');
       expect(settings.id).toBe(existing.id);
     });
   });

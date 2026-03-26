@@ -25,6 +25,34 @@ export const DEFAULT_BASE_URLS: Record<ProviderVendor, string> = {
 };
 
 export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
+  // --- OpenAI ---
+  'gpt-5.4': {
+    modelId: 'gpt-5.4',
+    displayName: 'GPT-5.4',
+    maxContextTokens: 1048576,
+    supportsVision: true,
+    supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
+    supportsStreaming: true,
+  },
+  'gpt-5.4-mini': {
+    modelId: 'gpt-5.4-mini',
+    displayName: 'GPT-5.4 Mini',
+    maxContextTokens: 400000,
+    supportsVision: true,
+    supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
+    supportsStreaming: true,
+  },
+  'gpt-5.4-nano': {
+    modelId: 'gpt-5.4-nano',
+    displayName: 'GPT-5.4 Nano',
+    maxContextTokens: 400000,
+    supportsVision: true,
+    supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
+    supportsStreaming: true,
+  },
   'gpt-4o': {
     modelId: 'gpt-4o',
     displayName: 'GPT-4o',
@@ -43,36 +71,56 @@ export const MODEL_CATALOG: Record<string, ProviderModelConfig> = {
     supportsStructuredOutput: true,
     supportsStreaming: true,
   },
-  'gemini-1.5-pro': {
-    modelId: 'gemini-1.5-pro',
-    displayName: 'Gemini 1.5 Pro',
-    maxContextTokens: 1000000,
+  // --- Google Gemini ---
+  'gemini-2.5-pro': {
+    modelId: 'gemini-2.5-pro',
+    displayName: 'Gemini 2.5 Pro',
+    maxContextTokens: 1048576,
     supportsVision: true,
     supportsFunctionCalling: true,
     supportsStructuredOutput: true,
     supportsStreaming: true,
   },
-  'gemini-1.5-flash': {
-    modelId: 'gemini-1.5-flash',
-    displayName: 'Gemini 1.5 Flash',
-    maxContextTokens: 1000000,
+  'gemini-2.5-flash': {
+    modelId: 'gemini-2.5-flash',
+    displayName: 'Gemini 2.5 Flash',
+    maxContextTokens: 1048576,
     supportsVision: true,
     supportsFunctionCalling: true,
     supportsStructuredOutput: true,
     supportsStreaming: true,
   },
-  'claude-sonnet-4-20250514': {
-    modelId: 'claude-sonnet-4-20250514',
-    displayName: 'Claude Sonnet',
+  'gemini-2.5-flash-lite': {
+    modelId: 'gemini-2.5-flash-lite',
+    displayName: 'Gemini 2.5 Flash Lite',
+    maxContextTokens: 1048576,
+    supportsVision: true,
+    supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
+    supportsStreaming: true,
+  },
+  // --- Anthropic Claude ---
+  'claude-opus-4-6': {
+    modelId: 'claude-opus-4-6',
+    displayName: 'Claude Opus 4.6',
     maxContextTokens: 200000,
     supportsVision: true,
     supportsFunctionCalling: true,
     supportsStructuredOutput: true,
     supportsStreaming: true,
   },
-  'claude-haiku-3-5-20241022': {
-    modelId: 'claude-haiku-3-5-20241022',
-    displayName: 'Claude Haiku',
+  'claude-sonnet-4-6': {
+    modelId: 'claude-sonnet-4-6',
+    displayName: 'Claude Sonnet 4.6',
+    maxContextTokens: 200000,
+    supportsVision: true,
+    supportsFunctionCalling: true,
+    supportsStructuredOutput: true,
+    supportsStreaming: true,
+  },
+  'claude-haiku-4-5': {
+    modelId: 'claude-haiku-4-5',
+    displayName: 'Claude Haiku 4.5',
     maxContextTokens: 200000,
     supportsVision: true,
     supportsFunctionCalling: true,

@@ -118,28 +118,28 @@ describe('getModelsForVendor', () => {
 
 describe('validateProviderConfig', () => {
   it('validates openai with valid model and key', () => {
-    const result = validateProviderConfig('openai', 'gpt-4o', true);
+    const result = validateProviderConfig('openai', 'gpt-5.4', true);
     expect(result.valid).toBe(true);
   });
 
   it('fails openai without API key', () => {
-    const result = validateProviderConfig('openai', 'gpt-4o', false);
+    const result = validateProviderConfig('openai', 'gpt-5.4', false);
     expect(result.valid).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
   });
 
   it('fails openai with gemini model', () => {
-    const result = validateProviderConfig('openai', 'gemini-1.5-pro', true);
+    const result = validateProviderConfig('openai', 'gemini-2.5-pro', true);
     expect(result.valid).toBe(false);
   });
 
   it('validates gemini with valid model and key', () => {
-    const result = validateProviderConfig('gemini', 'gemini-1.5-pro', true);
+    const result = validateProviderConfig('gemini', 'gemini-2.5-pro', true);
     expect(result.valid).toBe(true);
   });
 
   it('fails gemini without API key', () => {
-    const result = validateProviderConfig('gemini', 'gemini-1.5-flash', false);
+    const result = validateProviderConfig('gemini', 'gemini-2.5-flash', false);
     expect(result.valid).toBe(false);
   });
 });

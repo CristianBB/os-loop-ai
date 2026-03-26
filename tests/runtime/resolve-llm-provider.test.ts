@@ -27,7 +27,7 @@ function makeSettings(overrides: Partial<AgentSettings> = {}): AgentSettings {
     id: '01942e8f-0000-7000-8000-000000000001' as UUIDv7,
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -36,7 +36,7 @@ function makeSettings(overrides: Partial<AgentSettings> = {}): AgentSettings {
       maxTokenBudget: 100000,
       preserveRecentTurns: 12,
     },
-    defaultModelPerProvider: { openai: 'gpt-4o' },
+    defaultModelPerProvider: { openai: 'gpt-5.4' },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.6 },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null },
@@ -109,7 +109,7 @@ describe('resolveLlmProvider', () => {
     vi.mocked(unlockVault).mockResolvedValue(true);
     const settings = makeSettings({
       defaultProvider: 'openai',
-      defaultModelPerProvider: { openai: 'gpt-4o' },
+      defaultModelPerProvider: { openai: 'gpt-5.4' },
     });
     await secretRepo.put(makeSecretRecord('provider_openai_api_key'));
     const provider = await resolveLlmProvider(settings, secretRepo);
@@ -119,7 +119,7 @@ describe('resolveLlmProvider', () => {
   it('returns OpenAiProvider when vendor is openai and configured', async () => {
     const settings = makeSettings({
       defaultProvider: 'openai',
-      defaultModelPerProvider: { openai: 'gpt-4o' },
+      defaultModelPerProvider: { openai: 'gpt-5.4' },
     });
     await secretRepo.put(makeSecretRecord('provider_openai_api_key'));
     const provider = await resolveLlmProvider(settings, secretRepo);
@@ -129,7 +129,7 @@ describe('resolveLlmProvider', () => {
   it('returns ClaudeProvider when vendor is claude and configured', async () => {
     const settings = makeSettings({
       defaultProvider: 'claude',
-      defaultModelPerProvider: { claude: 'claude-sonnet-4-20250514' },
+      defaultModelPerProvider: { claude: 'claude-sonnet-4-6' },
     });
     await secretRepo.put(makeSecretRecord('provider_claude_api_key'));
     const provider = await resolveLlmProvider(settings, secretRepo);
@@ -139,7 +139,7 @@ describe('resolveLlmProvider', () => {
   it('returns GeminiProvider when vendor is gemini and configured', async () => {
     const settings = makeSettings({
       defaultProvider: 'gemini',
-      defaultModelPerProvider: { gemini: 'gemini-1.5-pro' },
+      defaultModelPerProvider: { gemini: 'gemini-2.5-pro' },
     });
     await secretRepo.put(makeSecretRecord('provider_gemini_api_key'));
     const provider = await resolveLlmProvider(settings, secretRepo);
@@ -150,7 +150,7 @@ describe('resolveLlmProvider', () => {
     const settings = makeSettings({
       defaultProvider: 'openai',
       defaultModelPerProvider: {},
-      model: 'gpt-4o',
+      model: 'gpt-5.4',
     });
     await secretRepo.put(makeSecretRecord('provider_openai_api_key'));
     const provider = await resolveLlmProvider(settings, secretRepo);

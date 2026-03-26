@@ -29,7 +29,7 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
     id: settingsId(),
     documentType: 'agent_settings',
     defaultProvider: 'openai',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
     temperature: 0.7,
     maxTokens: 4096,
     voiceSettings: null,
@@ -39,9 +39,9 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
       preserveRecentTurns: 10,
     },
     defaultModelPerProvider: {
-      openai: 'gpt-4o',
-      gemini: 'gemini-1.5-pro',
-      claude: 'claude-sonnet-4-20250514',
+      openai: 'gpt-5.4',
+      gemini: 'gemini-2.5-pro',
+      claude: 'claude-sonnet-4-6',
     },
     preferredLanguage: 'en',
     memoryRetrievalLimits: {
