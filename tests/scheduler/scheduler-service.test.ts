@@ -6,7 +6,7 @@ import {
   computeRetryDelay,
   shouldRetry,
   createScheduledTask,
-} from '@/lib/scheduler/scheduler-service';
+} from '@/lib/scheduler/core/scheduler-service';
 import { makeIdGen, makeTsGen, makeScheduledTask, makeCreateTaskInput, makeScheduledRun } from './scheduler-test-helpers';
 
 describe('scheduler-service', () => {

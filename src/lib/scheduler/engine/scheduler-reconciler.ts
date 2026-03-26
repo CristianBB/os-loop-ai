@@ -8,17 +8,19 @@ import type {
   ScheduledTaskRepository,
   ScheduledRunRepository,
 } from '@/lib/db/repositories/interfaces';
+import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import {
   computeNextRunAt,
   computeMissedRuns,
   computeRetryDelay,
   shouldRetry,
-} from './scheduler-service';
+} from '../core/scheduler-service';
 
 export interface ReconcilerDeps {
   taskRepo: ScheduledTaskRepository;
   runRepo: ScheduledRunRepository;
   executeScheduledRun: (task: ScheduledTask, run: ScheduledRun) => Promise<void>;
+  eventBus?: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -54,6 +56,52 @@ function advanceNextRunAt(task: ScheduledTask, now: IsoDateString): IsoDateStrin
   }
 
   return next;
+}
+
+function emitTaskTriggered(
+  deps: ReconcilerDeps,
+  task: ScheduledTask,
+  run: ScheduledRun,
+  triggerType: 'scheduled' | 'retry',
+  scheduledAt: IsoDateString,
+): void {
+  if (!deps.eventBus) return;
+  deps.eventBus.emit({
+    eventId: deps.idGen(),
+    runId: run.id,
+    timestamp: deps.tsGen(),
+    type: 'scheduler.task_triggered',
+    payload: {
+      taskId: task.id,
+      taskName: task.name,
+      runId: run.id,
+      scheduledAt,
+      triggerType,
+    },
+  });
+}
+
+function emitCatchupExecuted(
+  deps: ReconcilerDeps,
+  task: ScheduledTask,
+  runIds: UUIDv7[],
+  oldestMissedAt: IsoDateString,
+): void {
+  if (!deps.eventBus) return;
+  deps.eventBus.emit({
+    eventId: deps.idGen(),
+    runId: runIds[0],
+    timestamp: deps.tsGen(),
+    type: 'scheduler.task_catchup_executed',
+    payload: {
+      taskId: task.id,
+      taskName: task.name,
+      missedRunCount: runIds.length,
+      runIds,
+      oldestMissedAt,
+      policy: task.missedRunPolicy,
+    },
+  });
 }
 
 export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> {
@@ -95,6 +143,8 @@ export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> 
         await executeScheduledRun(task, run);
         results.push({ taskId: task.id, runId: run.id, type: 'retry' });
 
+        emitTaskTriggered(deps, task, run, 'retry', now);
+
         // Advance nextRunAt
         const nextRunAt = advanceNextRunAt(task, now);
         await taskRepo.put({
@@ -109,6 +159,7 @@ export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> 
 
     // Compute missed runs based on policy
     const intents = computeMissedRuns(task, now);
+    const taskRunIds: UUIDv7[] = [];
 
     for (const intent of intents) {
       const run: ScheduledRun = {
@@ -123,6 +174,14 @@ export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> 
       await runRepo.put(run);
       await executeScheduledRun(task, run);
       results.push({ taskId: task.id, runId: run.id, type: 'scheduled' });
+      taskRunIds.push(run.id);
+
+      emitTaskTriggered(deps, task, run, 'scheduled', intent.scheduledAt);
+    }
+
+    // Emit catch-up event when multiple missed runs were executed
+    if (taskRunIds.length > 1 && task.missedRunPolicy === 'catch_up') {
+      emitCatchupExecuted(deps, task, taskRunIds, intents[0].scheduledAt);
     }
 
     // Advance nextRunAt or disable once-type tasks

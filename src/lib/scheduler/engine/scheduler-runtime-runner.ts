@@ -24,6 +24,7 @@ import type {
   SkillDefinitionRepository,
   SkillVersionRepository,
   SkillInstanceRepository,
+  ScheduledTaskRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
@@ -41,6 +42,7 @@ import {
   createSkillUpdateLocalHandler,
   createRequestApprovalHandler,
   createConversationCompactHandler,
+  createSchedulerManageHandler,
 } from '@/lib/tools';
 import { executeRun } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
@@ -52,6 +54,10 @@ import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/ru
 import { applySelfModification } from '@/lib/runtime/self-modification-service';
 import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 import { createSessionForScheduledTask } from './scheduler-session-service';
+import {
+  createScheduledTask as buildScheduledTask,
+  computeNextRunAt,
+} from '../core/scheduler-service';
 import { executeSkillModule } from '@/lib/skills/skill-module-executor';
 import { generateSkill, generateSkillWithContext } from '@/lib/skills/skill-generation-service';
 import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
@@ -90,6 +96,7 @@ export interface SchedulerRuntimeRunnerDeps {
   definitionRepo?: SkillDefinitionRepository;
   versionRepo?: SkillVersionRepository;
   instanceRepo?: SkillInstanceRepository;
+  scheduledTaskRepo?: ScheduledTaskRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -348,6 +355,30 @@ export function createSchedulerRuntimeRunner(
         };
       },
     }));
+
+    // Scheduler management tool
+    if (deps.scheduledTaskRepo) {
+      const scheduledTaskRepo = deps.scheduledTaskRepo;
+      toolRegistry.register(createSchedulerManageHandler({
+        createTask: async (input) => {
+          const task = buildScheduledTask(input, deps.idGen, deps.tsGen);
+          await scheduledTaskRepo.put(task);
+          return task.id;
+        },
+        updateTask: async (id, patch) => {
+          const existing = await scheduledTaskRepo.get(id);
+          if (!existing) throw new Error(`Task not found: ${id}`);
+          const updated = { ...existing, ...patch, updatedAt: deps.tsGen() };
+          if (patch.schedule) {
+            updated.nextRunAt = computeNextRunAt(patch.schedule, deps.tsGen());
+          }
+          await scheduledTaskRepo.put(updated);
+        },
+        deleteTask: async (id) => { await scheduledTaskRepo.delete(id); },
+        listTasks: async () => scheduledTaskRepo.getAll(),
+        getTask: async (id) => scheduledTaskRepo.get(id),
+      }));
+    }
 
     // Update scheduled run to running
     const updatedRun: ScheduledRun = { ...run, status: 'running', startedAt: deps.tsGen() };

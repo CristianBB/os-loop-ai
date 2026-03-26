@@ -54,3 +54,6 @@ export { createFilesystemReadFileHandler, FILESYSTEM_READ_FILE_MANIFEST } from '
 
 export type { FilesystemWriteFileDeps } from './filesystem-write-file';
 export { createFilesystemWriteFileHandler, FILESYSTEM_WRITE_FILE_MANIFEST } from './filesystem-write-file';
+
+export type { SchedulerManageDeps } from './scheduler-manage';
+export { createSchedulerManageHandler, SCHEDULER_MANAGE_MANIFEST } from './scheduler-manage';

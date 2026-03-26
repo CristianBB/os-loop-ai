@@ -22,6 +22,7 @@ import type {
   SkillVersionRepository,
   SkillInstanceRepository,
   SecretBindingRepository,
+  ScheduledTaskRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -50,6 +51,7 @@ import {
   createFilesystemOpenDirectoryHandler,
   createFilesystemReadFileHandler,
   createFilesystemWriteFileHandler,
+  createSchedulerManageHandler,
 } from '@/lib/tools';
 import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
 import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
@@ -86,6 +88,10 @@ import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-conn
 import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
 import { createMcpListToolsHandler } from '@/lib/tools/handlers/runtime/mcp-list-tools';
 import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
+import {
+  createScheduledTask as buildScheduledTask,
+  computeNextRunAt,
+} from '@/lib/scheduler/core/scheduler-service';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -140,6 +146,7 @@ export interface ChatRuntimeRunnerDeps {
   filesystemHandleRepo?: FilesystemHandleRepository;
   wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
   mcpConnectionManager?: McpConnectionManager;
+  scheduledTaskRepo?: ScheduledTaskRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -621,6 +628,30 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       }));
 
+      // Scheduler management tool
+      if (deps.scheduledTaskRepo) {
+        const scheduledTaskRepo = deps.scheduledTaskRepo;
+        toolRegistry.register(createSchedulerManageHandler({
+          createTask: async (input) => {
+            const task = buildScheduledTask(input, deps.idGen, deps.tsGen);
+            await scheduledTaskRepo.put(task);
+            return task.id;
+          },
+          updateTask: async (id, patch) => {
+            const existing = await scheduledTaskRepo.get(id);
+            if (!existing) throw new Error(`Task not found: ${id}`);
+            const updated = { ...existing, ...patch, updatedAt: deps.tsGen() };
+            if (patch.schedule) {
+              updated.nextRunAt = computeNextRunAt(patch.schedule, deps.tsGen());
+            }
+            await scheduledTaskRepo.put(updated);
+          },
+          deleteTask: async (id) => { await scheduledTaskRepo.delete(id); },
+          listTasks: async () => scheduledTaskRepo.getAll(),
+          getTask: async (id) => scheduledTaskRepo.get(id),
+        }));
+      }
+
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {
         const fsPermissionManager = createPermissionManager({
@@ -939,6 +970,30 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           skillId, changes,
         ),
       }));
+
+      // Scheduler management tool
+      if (deps.scheduledTaskRepo) {
+        const scheduledTaskRepo = deps.scheduledTaskRepo;
+        toolRegistry.register(createSchedulerManageHandler({
+          createTask: async (input) => {
+            const task = buildScheduledTask(input, deps.idGen, deps.tsGen);
+            await scheduledTaskRepo.put(task);
+            return task.id;
+          },
+          updateTask: async (id, patch) => {
+            const existing = await scheduledTaskRepo.get(id);
+            if (!existing) throw new Error(`Task not found: ${id}`);
+            const updated = { ...existing, ...patch, updatedAt: deps.tsGen() };
+            if (patch.schedule) {
+              updated.nextRunAt = computeNextRunAt(patch.schedule, deps.tsGen());
+            }
+            await scheduledTaskRepo.put(updated);
+          },
+          deleteTask: async (id) => { await scheduledTaskRepo.delete(id); },
+          listTasks: async () => scheduledTaskRepo.getAll(),
+          getTask: async (id) => scheduledTaskRepo.get(id),
+        }));
+      }
 
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {

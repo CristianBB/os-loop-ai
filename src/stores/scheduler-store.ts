@@ -7,10 +7,10 @@ import type {
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
-} from '@/lib/scheduler/scheduler-service';
-import type { CreateTaskInput, UpdateTaskInput } from '@/lib/scheduler/scheduler-service';
-import { startReconciliationLoop } from '@/lib/scheduler/scheduler-reconciler';
-import type { ReconcilerDeps } from '@/lib/scheduler/scheduler-reconciler';
+} from '@/lib/scheduler/core/scheduler-service';
+import type { CreateTaskInput, UpdateTaskInput } from '@/lib/scheduler/core/scheduler-service';
+import { startReconciliationLoop } from '@/lib/scheduler/engine/scheduler-reconciler';
+import type { ReconcilerDeps } from '@/lib/scheduler/engine/scheduler-reconciler';
 
 export interface SchedulerStoreDeps {
   taskRepo: ScheduledTaskRepository;

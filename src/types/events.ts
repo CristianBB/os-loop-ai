@@ -56,6 +56,8 @@ export type RuntimeEventType =
   | 'wake_lock.released'
   | 'wake_lock.rejected'
   | 'wake_lock.reacquired'
+  | 'scheduler.task_triggered'
+  | 'scheduler.task_catchup_executed'
   | 'mcp.server.connected'
   | 'mcp.server.disconnected'
   | 'mcp.server.error'
@@ -384,6 +386,25 @@ export interface WakeLockReacquiredPayload {
   runId: string;
 }
 
+// --- Scheduler event payloads ---
+
+export interface SchedulerTaskTriggeredPayload {
+  taskId: string;
+  taskName: string;
+  runId: string;
+  scheduledAt: IsoDateString;
+  triggerType: 'scheduled' | 'retry';
+}
+
+export interface SchedulerTaskCatchupExecutedPayload {
+  taskId: string;
+  taskName: string;
+  missedRunCount: number;
+  runIds: string[];
+  oldestMissedAt: IsoDateString;
+  policy: 'catch_up' | 'replay' | 'skip';
+}
+
 // --- MCP event payloads ---
 
 export interface McpServerConnectedPayload {
@@ -511,6 +532,8 @@ export interface RuntimeEventPayloadMap {
   'wake_lock.released': WakeLockReleasedPayload;
   'wake_lock.rejected': WakeLockRejectedPayload;
   'wake_lock.reacquired': WakeLockReacquiredPayload;
+  'scheduler.task_triggered': SchedulerTaskTriggeredPayload;
+  'scheduler.task_catchup_executed': SchedulerTaskCatchupExecutedPayload;
   'mcp.server.connected': McpServerConnectedPayload;
   'mcp.server.disconnected': McpServerDisconnectedPayload;
   'mcp.server.error': McpServerErrorPayload;
@@ -605,3 +628,5 @@ export type McpLocalServerToolCalledEvent = RuntimeEventOf<'mcp-server.tool.call
 export type McpLocalServerToolDeniedEvent = RuntimeEventOf<'mcp-server.tool.denied'>;
 export type McpLocalServerResourceReadEvent = RuntimeEventOf<'mcp-server.resource.read'>;
 export type McpLocalServerResourceDeniedEvent = RuntimeEventOf<'mcp-server.resource.denied'>;
+export type SchedulerTaskTriggeredEvent = RuntimeEventOf<'scheduler.task_triggered'>;
+export type SchedulerTaskCatchupExecutedEvent = RuntimeEventOf<'scheduler.task_catchup_executed'>;

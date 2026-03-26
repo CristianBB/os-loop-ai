@@ -42,6 +42,7 @@ export type {
   FilesystemOpenDirectoryDeps,
   FilesystemReadFileDeps,
   FilesystemWriteFileDeps,
+  SchedulerManageDeps,
 } from './handlers/runtime';
 export {
   createSelfModifyDocumentHandler,
@@ -82,4 +83,6 @@ export {
   FILESYSTEM_READ_FILE_MANIFEST,
   createFilesystemWriteFileHandler,
   FILESYSTEM_WRITE_FILE_MANIFEST,
+  createSchedulerManageHandler,
+  SCHEDULER_MANAGE_MANIFEST,
 } from './handlers/runtime';

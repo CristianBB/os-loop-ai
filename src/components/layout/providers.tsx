@@ -73,7 +73,7 @@ import {
 } from '@/lib/db/repositories/scheduler.repository';
 import { createSchedulerStore } from '@/stores/scheduler-store';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
-import { createSchedulerRuntimeRunner } from '@/lib/scheduler/scheduler-runtime-runner';
+import { createSchedulerRuntimeRunner } from '@/lib/scheduler/engine/scheduler-runtime-runner';
 import { createObservabilityStore } from '@/stores/observability-store';
 import { ObservabilityStoreContext } from '@/stores/observability-store-context';
 import { createOnboardingStore } from '@/stores/onboarding-store';
@@ -179,6 +179,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       instanceRepo,
       secretBindingRepo,
       wakeLockManager,
+      scheduledTaskRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });

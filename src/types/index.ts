@@ -176,6 +176,10 @@ export type {
   McpServerErrorEvent,
   McpToolCalledEvent,
   McpCapabilitiesDiscoveredEvent,
+  SchedulerTaskTriggeredPayload,
+  SchedulerTaskCatchupExecutedPayload,
+  SchedulerTaskTriggeredEvent,
+  SchedulerTaskCatchupExecutedEvent,
 } from './events';
 
 // Tools
@@ -353,6 +357,7 @@ export type {
   ScheduledRun,
   BackoffType,
   RetryPolicy,
+  ScheduledTaskExecutionMode,
 } from './scheduler';
 
 // Sync

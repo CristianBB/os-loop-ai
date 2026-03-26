@@ -2389,6 +2389,14 @@ The voice store and chat store operate independently — voice state transitions
 
 The scheduler runs entirely in the browser with no server-side cron. Tasks are persisted locally in IndexedDB.
 
+### Scheduler Architecture
+
+The scheduler is organized into three layers:
+
+- **`src/lib/scheduler/core/`** — Pure domain functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask`
+- **`src/lib/scheduler/engine/`** — Reconciler engine, runtime runner, session management
+- **`src/stores/scheduler-store.ts`** — Zustand store for task CRUD and reconciler lifecycle
+
 ### Scheduler Behavior
 
 - **Reconciliation loop**: A `setInterval`-based tick (every 15 seconds) queries due tasks from the `scheduledTasks` table and creates `ScheduledRun` records. When the tab is backgrounded, `setInterval` is throttled by the browser; an immediate reconciliation fires on `visibilitychange` back to visible.
@@ -2401,6 +2409,22 @@ The scheduler runs entirely in the browser with no server-side cron. Tasks are p
 - **Runtime integration**: Scheduled runs invoke the same `executeRun` engine as chat-triggered runs, using `trigger: 'scheduler'`. Each task gets a dedicated conversation session prefixed with `[Scheduler]`.
 - **Once-type tasks**: Automatically disabled (`enabled: false`) after execution.
 - **Concurrency guard**: Tasks with an existing `running` run are not double-scheduled. The reconciliation loop uses a boolean guard to prevent overlapping ticks.
+- **Execution modes**: `local` (runs in browser via agent runtime) and `local_extension` (reserved for future browser extension integration).
+
+### Scheduler Events
+
+The reconciler emits events through the `RuntimeEventBus`:
+
+- **`scheduler.task_triggered`** — emitted each time a task run is executed (includes `triggerType: 'scheduled' | 'retry'`)
+- **`scheduler.task_catchup_executed`** — emitted when multiple missed runs are executed under the `catch_up` policy (includes `missedRunCount`, `runIds`, `oldestMissedAt`)
+
+### Agent Integration
+
+The agent can programmatically manage scheduled tasks via the `scheduler_manage` tool:
+
+- **Actions**: `create`, `update`, `delete`, `list`, `get`
+- **Available in**: Both `ChatRuntimeRunner` and `SchedulerRuntimeRunner`
+- This allows the agent to autonomously schedule future work, modify schedules, or clean up completed one-time tasks.
 
 ### Scheduler UI
 
@@ -2422,11 +2446,12 @@ The scheduler runs entirely in the browser with no server-side cron. Tasks are p
 
 | File | Purpose |
 |---|---|
-| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy` |
-| `src/lib/scheduler/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
-| `src/lib/scheduler/scheduler-reconciler.ts` | Reconciliation engine: `reconcile`, `startReconciliationLoop` |
-| `src/lib/scheduler/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
-| `src/lib/scheduler/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/types/scheduler.ts` | Type definitions: `ScheduledTask`, `ScheduledRun`, `RetryPolicy`, `MissedRunPolicy`, `ScheduledTaskExecutionMode` |
+| `src/lib/scheduler/core/scheduler-service.ts` | Pure functions: `computeNextRunAt`, `computeMissedRuns`, `computeRetryDelay`, `shouldRetry`, `createScheduledTask` |
+| `src/lib/scheduler/engine/scheduler-reconciler.ts` | Reconciliation engine with event emission: `reconcile`, `startReconciliationLoop` |
+| `src/lib/scheduler/engine/scheduler-runtime-runner.ts` | Creates runtime runs from scheduled tasks via `executeRun` |
+| `src/lib/scheduler/engine/scheduler-session-service.ts` | Manages dedicated conversation sessions for scheduled tasks |
+| `src/lib/tools/handlers/runtime/scheduler-manage.ts` | Agent tool handler for scheduler CRUD (`scheduler_manage`) |
 | `src/stores/scheduler-store.ts` | Zustand store: task CRUD, toggle enabled, run loading, reconciler lifecycle |
 | `src/stores/scheduler-store-context.ts` | React context for scheduler store |
 | `src/components/scheduler/scheduler-view.tsx` | Top-level scheduler page component |

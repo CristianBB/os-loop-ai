@@ -6,6 +6,7 @@ import type {
   ScheduledRun,
   RetryPolicy,
   MissedRunPolicy,
+  ScheduledTaskExecutionMode,
 } from '@/types';
 import { CronExpressionParser } from 'cron-parser';
 
@@ -19,6 +20,7 @@ export interface CreateTaskInput {
   schedule: ScheduleDefinition;
   missedRunPolicy: MissedRunPolicy;
   retryPolicy: RetryPolicy | null;
+  executionMode?: ScheduledTaskExecutionMode;
 }
 
 export type UpdateTaskInput = Partial<
@@ -141,6 +143,7 @@ export function createScheduledTask(
     nextRunAt,
     missedRunPolicy: input.missedRunPolicy,
     retryPolicy: input.retryPolicy,
+    executionMode: input.executionMode ?? 'local',
     createdAt: now,
     updatedAt: now,
   };
