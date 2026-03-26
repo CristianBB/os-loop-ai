@@ -90,4 +90,5 @@ export interface LocalMcpServerDeps {
   eventBus: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  policyEngine?: import('@/lib/policy/types').UnifiedPolicyEngine;
 }

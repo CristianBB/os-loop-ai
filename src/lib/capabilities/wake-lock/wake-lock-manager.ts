@@ -1,10 +1,13 @@
-import type { UUIDv7, IsoDateString, WakeLockReleaseReason } from '@/types';
+import type { UUIDv7, IsoDateString, WakeLockReleaseReason, WakeLockPreference } from '@/types';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 
 export interface WakeLockManagerDeps {
   eventBus: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  policyEngine?: UnifiedPolicyEngine;
+  getWakeLockPreference?: () => WakeLockPreference;
 }
 
 export interface WakeLockManager {
@@ -64,6 +67,26 @@ export function createWakeLockManager(deps: WakeLockManagerDeps): WakeLockManage
   }
 
   async function acquire(runId: UUIDv7): Promise<boolean> {
+    if (deps.policyEngine) {
+      const preference = deps.getWakeLockPreference?.() ?? 'ask_every_time';
+      const decision = deps.policyEngine.evaluate('wake_lock.acquire', {
+        agentRunId: runId,
+        userInitiated: false,
+        wakeLockPreference: preference,
+        hasActiveRunContext: true,
+      });
+      if (decision.outcome === 'deny') {
+        eventBus.emit({
+          eventId: idGen(),
+          runId,
+          timestamp: tsGen(),
+          type: 'wake_lock.rejected',
+          payload: { runId, error: decision.message },
+        });
+        return false;
+      }
+    }
+
     if (!navigator.wakeLock) {
       eventBus.emit({
         eventId: idGen(),

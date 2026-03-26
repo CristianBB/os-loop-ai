@@ -82,6 +82,18 @@ export function createLocalMcpServer(deps: LocalMcpServerDeps): LocalMcpServer {
       return;
     }
 
+    if (deps.policyEngine) {
+      const policyDecision = deps.policyEngine.evaluate('mcp_server.handle_request', {
+        targetToolName: toolName,
+        userInitiated: false,
+      });
+      if (policyDecision.outcome === 'deny') {
+        emitEvent('mcp-server.tool.denied', { toolName, reason: policyDecision.message });
+        sendError(request.id, -32600, policyDecision.message);
+        return;
+      }
+    }
+
     const start = performance.now();
     try {
       const result = await tool.handler(toolArgs);

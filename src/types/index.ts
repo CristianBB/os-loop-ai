@@ -183,6 +183,7 @@ export type {
   SchedulerTaskCatchupExecutedEvent,
   McpServerAdditionRequestedPayload,
   McpServerAdditionRequestedEvent,
+  PolicyEvaluatedPayload,
 } from './events';
 
 // Tools

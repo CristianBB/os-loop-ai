@@ -12,6 +12,7 @@ import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { McpCapabilityCacheRepository } from '@/lib/db/repositories/interfaces';
 import type { McpRegistry } from '../registry/mcp-registry';
 import type { McpTransport } from './mcp-transport-factory';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 
 export interface McpClient {
   connect(transport: McpTransport): Promise<void>;
@@ -34,6 +35,7 @@ export interface McpConnectionManagerDeps {
   createTransport: (config: McpServerConfig, resolvedHeaders: Record<string, string>) => McpTransport;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  policyEngine?: UnifiedPolicyEngine;
 }
 
 interface ServerConnection {
@@ -89,6 +91,17 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
     const config = await deps.registry.getServer(serverId);
     if (!config) {
       throw new Error(`MCP server not found: ${serverId}`);
+    }
+
+    if (deps.policyEngine) {
+      const decision = deps.policyEngine.evaluate('mcp.connect', {
+        targetServerId: serverId,
+        targetServerName: config.name,
+        userInitiated: false,
+      });
+      if (decision.outcome === 'deny') {
+        throw new Error(`Policy denied: ${decision.message}`);
+      }
     }
 
     // Clean up existing connection if any
@@ -267,6 +280,19 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
     const conn = connections.get(serverId);
     if (!conn || conn.status !== 'connected') {
       throw new Error(`MCP server not connected: ${serverId}`);
+    }
+
+    if (deps.policyEngine) {
+      const decision = deps.policyEngine.evaluate('mcp.call_tool', {
+        targetServerId: serverId,
+        targetServerName: conn.config.name,
+        targetToolName: toolName,
+        serverHealthy: conn.status === 'connected',
+        userInitiated: false,
+      });
+      if (decision.outcome === 'deny') {
+        throw new Error(`Policy denied: ${decision.message}`);
+      }
     }
 
     const result = await conn.client.callTool({

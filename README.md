@@ -1147,7 +1147,9 @@ The agent is instructed to only describe capabilities that appear in its Runtime
 
 ### Policy Engine
 
-The policy engine evaluates each tool call before execution. Built-in rules:
+#### Legacy Tool-Call Policy Engine
+
+The legacy policy engine (`src/lib/runtime/policy-engine.ts`) evaluates each tool call before execution. Built-in rules:
 
 | Tool Name | Policy |
 |---------------|--------|
@@ -1163,6 +1165,55 @@ import { evaluatePolicy } from '@/lib/runtime/policy-engine';
 const result = evaluatePolicy(policySet, { name: 'self_modify_document', args: { documentType: 'user_model' } });
 // result.allowed, result.requiresApproval, result.reason
 ```
+
+#### Unified Policy Engine
+
+The unified policy engine (`src/lib/policy/`) provides centralized policy enforcement across all capability domains with a single entry point.
+
+**Action categories:**
+
+| Domain | Actions |
+|--------|---------|
+| Filesystem | `filesystem.open`, `filesystem.read`, `filesystem.write`, `filesystem.relink` |
+| MCP Client | `mcp.connect`, `mcp.disconnect`, `mcp.call_tool`, `mcp.request_add_server` |
+| MCP Server | `mcp_server.expose_tool`, `mcp_server.expose_resource`, `mcp_server.handle_request` |
+| Wake Lock | `wake_lock.acquire`, `wake_lock.release` |
+| Scheduler | `scheduler.create_task`, `scheduler.modify_task`, `scheduler.delete_task` |
+
+**Decision outcomes:** `allow`, `deny`, `require_user_approval`
+
+Every non-allow decision includes structured explainability (reasonCode, message, matchedRule) and emits a `policy.evaluated` audit event.
+
+**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `skillPolicyOverrides`.
+
+```typescript
+import { createUnifiedPolicyEngine } from '@/lib/policy';
+
+const engine = createUnifiedPolicyEngine({
+  policyConfigProvider: () => ({ policySet, agentSettings, skillOverrides: {} }),
+  eventBus,
+  idGen,
+  tsGen,
+});
+
+const decision = engine.evaluate('filesystem.read', {
+  skillId,
+  userInitiated: false,
+  targetHandleSkillIds: record.grantedToSkillIds,
+});
+// decision.outcome, decision.reasonCode, decision.message, decision.matchedRule
+```
+
+**Code organization:**
+- `src/lib/policy/types.ts` — all type definitions
+- `src/lib/policy/unified-policy-engine.ts` — core engine
+- `src/lib/policy/rules/filesystem-rules.ts` — filesystem domain rules
+- `src/lib/policy/rules/mcp-client-rules.ts` — MCP client domain rules
+- `src/lib/policy/rules/mcp-server-rules.ts` — MCP server domain rules
+- `src/lib/policy/rules/wake-lock-rules.ts` — wake lock domain rules
+- `src/lib/policy/rules/scheduler-rules.ts` — scheduler domain rules
+
+The unified engine is injected as an optional dependency into each subsystem. When not provided, subsystems behave exactly as before (backward compatible).
 
 ### Runtime Event Model
 
@@ -1180,6 +1231,7 @@ The runtime emits structured events through an internal event bus. All 28 event 
 | Memory | `memory.persisted` |
 | Conversation | `conversation.compacted` |
 | Voice | `voice.state.changed` |
+| Policy | `policy.evaluated` |
 
 **Thinking safety**: `thinking.updated` events contain only safe summaries — never raw chain-of-thought, system prompts, secrets, user model content, or policy content. Sensitive patterns are stripped and replaced with `[internal reasoning]`.
 

@@ -9,6 +9,7 @@ import type {
   ScheduledRunRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 import {
   computeNextRunAt,
   computeMissedRuns,
@@ -23,6 +24,7 @@ export interface ReconcilerDeps {
   eventBus?: RuntimeEventBus;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  policyEngine?: UnifiedPolicyEngine;
 }
 
 export interface RunCreationResult {
@@ -155,6 +157,19 @@ export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> 
         });
         continue;
       }
+    }
+
+    // Policy check before execution
+    if (deps.policyEngine) {
+      const isHighFrequency = task.schedule.type === 'interval' &&
+        task.schedule.intervalMs !== null &&
+        task.schedule.intervalMs < 60_000;
+      const decision = deps.policyEngine.evaluate('scheduler.create_task', {
+        userInitiated: false,
+        taskFrequency: isHighFrequency ? 'high' : 'low',
+        taskHasSideEffects: false,
+      });
+      if (decision.outcome === 'deny') continue;
     }
 
     // Compute missed runs based on policy
