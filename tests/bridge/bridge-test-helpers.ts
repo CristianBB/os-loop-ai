@@ -1,0 +1,170 @@
+/**
+ * Shared test factories and mocks for bridge tests.
+ */
+
+import type {
+  BridgeHealthResponse,
+  BridgeHandshakeResponse,
+  BridgeSessionInfo,
+  BridgeCapabilityName,
+  BridgePlatform,
+} from '@/lib/bridge/contracts';
+
+// --- Branded type helpers ---
+
+export function bridgeTimestamp(iso?: string): string {
+  return iso ?? '2026-03-26T12:00:00.000Z';
+}
+
+// --- Factory: health response ---
+
+export function makeBridgeHealthResponse(
+  overrides?: Partial<BridgeHealthResponse>,
+): BridgeHealthResponse {
+  return {
+    protocolVersion: 'osloop.bridge.v1',
+    bridgeVersion: '1.0.0',
+    status: 'available',
+    instanceId: 'bridge-instance-001',
+    discoveryPort: 46321,
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+    os: { platform: 'macos', arch: 'arm64' },
+    ...overrides,
+  };
+}
+
+// --- Factory: session info ---
+
+export function makeBridgeSessionInfo(
+  overrides?: Partial<BridgeSessionInfo>,
+): BridgeSessionInfo {
+  // Default expiry 1 hour from now — safe with both real and fake timers
+  const expiresAt = overrides?.expiresAt ?? new Date(Date.now() + 3_600_000).toISOString();
+  return {
+    token: 'test-session-token-abc123',
+    expiresAt,
+    wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=test-session-token-abc123',
+    httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
+    ...overrides,
+  };
+}
+
+// --- Factory: handshake response ---
+
+export function makeBridgeHandshakeResponse(
+  overrides?: Partial<BridgeHandshakeResponse>,
+): BridgeHandshakeResponse {
+  return {
+    protocolVersion: 'osloop.bridge.v1',
+    bridgeVersion: '1.0.0',
+    instanceId: 'bridge-instance-001',
+    discoveryPort: 46321,
+    session: makeBridgeSessionInfo(),
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler', 'health', 'version'],
+    os: { platform: 'macos', arch: 'arm64' },
+    ...overrides,
+  };
+}
+
+// --- Mock fetch ---
+
+export type FetchHandler = (url: string, init?: RequestInit) => Promise<Response>;
+
+export function createMockFetch(
+  handlers: Map<string, { status: number; body: unknown }>,
+): FetchHandler {
+  return async (url: string, init?: RequestInit): Promise<Response> => {
+    // Match by URL path (strip host)
+    const urlObj = new URL(url, 'http://127.0.0.1');
+    const path = urlObj.pathname + urlObj.search;
+
+    for (const [pattern, response] of handlers.entries()) {
+      if (url.includes(pattern) || path.includes(pattern)) {
+        return new Response(JSON.stringify(response.body), {
+          status: response.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    // Default: connection refused
+    throw new TypeError('Failed to fetch');
+  };
+}
+
+// --- Mock WebSocket ---
+
+export class MockWebSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+
+  readonly url: string;
+  readyState: number = MockWebSocket.CONNECTING;
+
+  onopen: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onclose: ((ev: CloseEvent) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+
+  private _sentMessages: string[] = [];
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  send(data: string): void {
+    this._sentMessages.push(data);
+  }
+
+  close(code?: number, reason?: string): void {
+    this.readyState = MockWebSocket.CLOSED;
+    if (this.onclose) {
+      this.onclose(new CloseEvent('close', { code: code ?? 1000, reason: reason ?? '' }));
+    }
+  }
+
+  // --- Test helpers ---
+
+  simulateOpen(): void {
+    this.readyState = MockWebSocket.OPEN;
+    if (this.onopen) {
+      this.onopen(new Event('open'));
+    }
+  }
+
+  simulateMessage(data: unknown): void {
+    if (this.onmessage) {
+      this.onmessage(new MessageEvent('message', { data: JSON.stringify(data) }));
+    }
+  }
+
+  simulateError(): void {
+    if (this.onerror) {
+      this.onerror(new Event('error'));
+    }
+  }
+
+  simulateClose(code?: number, reason?: string): void {
+    this.readyState = MockWebSocket.CLOSED;
+    if (this.onclose) {
+      this.onclose(new CloseEvent('close', { code: code ?? 1000, reason: reason ?? '' }));
+    }
+  }
+
+  get sentMessages(): readonly string[] {
+    return this._sentMessages;
+  }
+}
+
+// --- Platform detection helper for tests ---
+
+export function fakePlatform(platform: BridgePlatform): string {
+  const map: Record<BridgePlatform, string> = {
+    macos: 'MacIntel',
+    windows: 'Win32',
+    linux: 'Linux x86_64',
+  };
+  return map[platform];
+}

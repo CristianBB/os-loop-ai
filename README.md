@@ -93,6 +93,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
 | [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
+| [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
 
 ---
 
@@ -2393,6 +2394,61 @@ All outputs are sanitized before returning to external clients:
 
 ---
 
+## OS Loop Bridge (Optional Native Companion)
+
+The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, sleep prevention (awake), and native task scheduling. The bridge is entirely optional — the web app functions fully without it.
+
+### Architecture
+
+```
+Web App (browser)
+       │
+       ├── Bridge Discovery (probes ports 46321-46330)
+       │         │
+       │         ▼
+       ├── Session Manager (handshake + token refresh)
+       │         │
+       │         ▼
+       ├── HTTP Client (typed methods for all bridge API routes)
+       │         │
+       │         ▼
+       ├── WebSocket Event Source (ws://127.0.0.1:{port}/ws/v1/events)
+       │         │
+       │         ▼
+       └── Event Relay → RuntimeEventBus (maps bridge events to existing runtime events)
+```
+
+### Protocol
+
+- **Version**: `osloop.bridge.v1`
+- **Discovery**: Ordered probe of ports 46321–46330 at `http://127.0.0.1:{port}/api/v1/health`
+- **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
+- **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
+- **WebSocket**: 16 event types for MCP, awake, scheduler, filesystem, and session lifecycle
+- **Origins**: `localhost`/`127.0.0.1` in dev; `https://osloop.ai` and `https://www.osloop.ai` in prod
+
+### Modules
+
+| Module | Path | Description |
+|---|---|---|
+| Contracts | `src/lib/bridge/contracts/` | Canonical TypeScript types matching the exact bridge protocol |
+| Discovery | `src/lib/bridge/discovery/` | Parallel port scanning to find running bridge |
+| Session | `src/lib/bridge/session/` | Handshake, token management, auto-refresh at 80% TTL |
+| HTTP Client | `src/lib/bridge/client/` | Typed methods for all bridge API routes |
+| Event Source | `src/lib/bridge/events/` | WebSocket event handling + relay to RuntimeEventBus |
+| Runtime | `src/lib/bridge/runtime/` | Orchestrator + MCP adapter for bridge-proxied servers |
+| Store | `src/stores/bridge-store.ts` | Zustand store for bridge connection state |
+
+### API Routes
+
+Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, scheduler task CRUD, filesystem targets/select/read/write.
+
+### Contract Document
+
+See [`docs/osloop-bridge-contract.md`](./docs/osloop-bridge-contract.md) for the full bridge protocol specification.
+
+---
+
 ## Voice Interaction System
 
 Voice interactions run through the same normalized event-driven runtime as text chat. Voice is an input/output modality layer — transcribed speech feeds into the chat runtime runner as a normal user message, and TTS synthesizes the response. The runtime engine is unmodified; voice state is tracked separately and synchronized via the event bus.
@@ -2743,4 +2799,5 @@ Phase 23 complete: marketplace UI refactor for repository-based architecture —
 Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth authorization_code flow with PKCE (RFC 7636), cryptographic state validation, token exchange, /oauth/callback page, origin-validated postMessage, popup-close detection, 5-minute timeout, browser flow initiator wired into ChatRuntimeRunner and SkillStore — 20 new OAuth tests across 2 test files, 2085 total tests across 216 test files.
 Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
 Phase 26 complete: provider-agnostic OAuth resolution in skill generation — new oauth-provider-resolution-service with well-known provider registry (15 providers: Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch), automatic enrichment of incomplete OAuth manifests from registry, smart retry logic (OAuth gaps → user clarification, non-OAuth errors → LLM retry), extended tool response contract (success | needs_user_input | error), generateSkillWithContext for retry with user-provided OAuth data, strengthened validation (permission scope and OAuth scopes array must be non-empty), updated generation prompt with OAuth rules — 29 new resolution service tests + 13 new generation service tests, 2169 total tests across 219 test files.
+Phase 27 complete: OS Loop Bridge integration contract — canonical bridge protocol types, discovery (port 46321-46330 scanning), session management (handshake + auto-refresh), typed HTTP client for all bridge API routes, WebSocket event source with reconnect, event relay to RuntimeEventBus, Zustand bridge store, runtime orchestrator with MCP adapter, contract documentation — 107 new tests across 7 test files.
 Architecture documentation is locked.
