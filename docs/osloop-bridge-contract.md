@@ -187,7 +187,7 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 }
 ```
 
-### Event Types
+### Event Types (16 total)
 
 | Event | Description |
 |-------|-------------|
@@ -246,3 +246,50 @@ All canonical types are in `src/lib/bridge/contracts/`:
 | `routes.ts` | All HTTP route path constants |
 | `errors.ts` | `BridgeError` class and error codes |
 | `index.ts` | Barrel export |
+
+---
+
+## 11. Error Codes
+
+The web app uses typed error codes to classify bridge failures. All bridge errors are instances of `BridgeError` with a `code` field.
+
+| Code | Meaning |
+|------|---------|
+| `CONNECTION_REFUSED` | Network-level failure — bridge unreachable or non-200 response (excluding 401) |
+| `HANDSHAKE_FAILED` | Handshake request returned a non-200 status or threw a network error |
+| `SESSION_EXPIRED` | Session token expired — bridge returned 401, or refresh failed |
+| `UNAUTHORIZED` | Authenticated request rejected — token missing or invalid |
+| `BRIDGE_NOT_FOUND` | Discovery completed but no bridge responded on any port |
+| `CAPABILITY_UNAVAILABLE` | Requested capability is not in the bridge's `capabilities` array |
+
+---
+
+## 12. Session Lifecycle
+
+### Session States
+
+| State | Description |
+|-------|-------------|
+| `idle` | No session attempted yet or session disposed |
+| `handshaking` | Handshake POST in flight |
+| `active` | Valid session token, auto-refresh scheduled |
+| `refreshing` | Refresh POST in flight |
+| `expired` | Token expired (401 on refresh, or TTL elapsed) |
+| `error` | Handshake or refresh failed with non-expiry error |
+
+### Auto-Refresh
+
+The web app schedules a token refresh at **80% of the session TTL**. For example, a session expiring in 60 minutes triggers a refresh at the 48-minute mark.
+
+The refresh request uses the same `POST /api/v1/session/refresh` endpoint with the same request/response shapes as the handshake. The current session token is included in the `X-OSLOOP-BRIDGE-TOKEN` header during refresh.
+
+On successful refresh, the new token and expiry replace the old ones and a new refresh timer is scheduled.
+
+On refresh failure:
+- **401 response** → state transitions to `expired`
+- **Other HTTP errors** → state transitions to `error`
+- **Network failure** → state transitions to `error`
+
+### Dispose
+
+Calling `dispose()` cancels any pending refresh timer, clears the session token, and resets the state to `idle`.

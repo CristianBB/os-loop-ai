@@ -5,7 +5,7 @@
  * The web app opens the socket; the bridge never initiates callbacks.
  */
 
-// --- Event type union (exact 17 event names from spec) ---
+// --- Event type union (exact 16 event names from spec) ---
 
 export type BridgeWsEventType =
   | 'bridge.ready'
