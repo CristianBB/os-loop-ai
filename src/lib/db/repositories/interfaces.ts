@@ -294,3 +294,14 @@ export interface McpCapabilityCacheRepository extends Repository<McpCapabilityCa
   getByServerId(serverId: UUIDv7): Promise<McpCapabilityCacheRecord | undefined>;
   deleteByServerId(serverId: UUIDv7): Promise<void>;
 }
+
+export interface McpServerExposureConfig {
+  id: UUIDv7;
+  allowedToolNames: string[];
+  allowedResourceUris: string[];
+  updatedAt: IsoDateString;
+}
+
+export interface McpServerExposureConfigRepository extends Repository<McpServerExposureConfig> {
+  getActive(): Promise<McpServerExposureConfig | undefined>;
+}

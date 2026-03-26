@@ -7,8 +7,15 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has seven versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+  it('has eight versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+  });
+
+  it('version 8 adds mcpServerExposureConfigs table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[8]);
+    expect(tables).toContain('mcpServerExposureConfigs');
+    expect(SCHEMA_VERSIONS[8].mcpServerExposureConfigs).toContain('&id');
+    expect(SCHEMA_VERSIONS[8].mcpServerExposureConfigs).toContain('updatedAt');
   });
 
   it('version 7 adds MCP tables', () => {

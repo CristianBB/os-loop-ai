@@ -30,6 +30,7 @@ import type {
   McpServerConfig,
   McpCapabilityCacheRecord,
 } from '@/types';
+import type { McpServerExposureConfig } from './repositories/interfaces';
 import type {
   SkillDefinitionRecord,
   SkillVersionRecord,
@@ -75,6 +76,7 @@ export class AppDatabase extends Dexie {
   filesystemHandles!: Table<FilesystemHandleRecord, string>;
   mcpServerConfigs!: Table<McpServerConfig, string>;
   mcpCapabilityCache!: Table<McpCapabilityCacheRecord, string>;
+  mcpServerExposureConfigs!: Table<McpServerExposureConfig, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

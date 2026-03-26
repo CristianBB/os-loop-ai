@@ -68,7 +68,8 @@ export type RuntimeEventType =
   | 'mcp-server.tool.called'
   | 'mcp-server.tool.denied'
   | 'mcp-server.resource.read'
-  | 'mcp-server.resource.denied';
+  | 'mcp-server.resource.denied'
+  | 'mcp.server_addition_requested';
 
 // --- Payload interfaces for each event type ---
 
@@ -477,6 +478,13 @@ export interface McpLocalServerResourceDeniedPayload {
   reason: string;
 }
 
+export interface McpServerAdditionRequestedPayload {
+  proposedName: string;
+  proposedUrl: string;
+  proposedTransportType: string;
+  reason: string;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -545,6 +553,7 @@ export interface RuntimeEventPayloadMap {
   'mcp-server.tool.denied': McpLocalServerToolDeniedPayload;
   'mcp-server.resource.read': McpLocalServerResourceReadPayload;
   'mcp-server.resource.denied': McpLocalServerResourceDeniedPayload;
+  'mcp.server_addition_requested': McpServerAdditionRequestedPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -630,3 +639,4 @@ export type McpLocalServerResourceReadEvent = RuntimeEventOf<'mcp-server.resourc
 export type McpLocalServerResourceDeniedEvent = RuntimeEventOf<'mcp-server.resource.denied'>;
 export type SchedulerTaskTriggeredEvent = RuntimeEventOf<'scheduler.task_triggered'>;
 export type SchedulerTaskCatchupExecutedEvent = RuntimeEventOf<'scheduler.task_catchup_executed'>;
+export type McpServerAdditionRequestedEvent = RuntimeEventOf<'mcp.server_addition_requested'>;

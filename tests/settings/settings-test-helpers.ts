@@ -58,6 +58,7 @@ syncPreferences: {
       autoUpdateInstalled: true,
       allowPrerelease: false,
     },
+    wakeLockPreference: 'ask_every_time',
     version: 1,
     createdAt: now,
     updatedAt: now,

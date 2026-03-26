@@ -43,6 +43,7 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
       autoUpdateInstalled: true,
       allowPrerelease: false,
     },
+    wakeLockPreference: 'ask_every_time',
     version: 1,
     createdAt: now,
     updatedAt: now,

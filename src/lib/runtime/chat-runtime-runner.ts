@@ -55,6 +55,14 @@ import {
 } from '@/lib/tools';
 import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
 import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
+import { createMcpRequestAddServerHandler } from '@/lib/tools/handlers/runtime/mcp-request-add-server';
+import { createMcpInspectServerCapabilitiesHandler } from '@/lib/tools/handlers/runtime/mcp-inspect-server-capabilities';
+import { createFilesystemListGrantedHandlesHandler } from '@/lib/tools/handlers/runtime/filesystem-list-granted-handles';
+import { createFilesystemRequestRelinkHandleHandler } from '@/lib/tools/handlers/runtime/filesystem-request-relink-handle';
+import { createRuntimeGetCapabilityOverviewHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-overview';
+import { createRuntimeGetWakeLockStatusHandler } from '@/lib/tools/handlers/runtime/runtime-get-wake-lock-status';
+import { createMcpServerListExposedHandler } from '@/lib/tools/handlers/runtime/mcp-server-list-exposed';
+import type { McpServerExposureConfigRepository } from '@/lib/db/repositories/interfaces';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
@@ -147,6 +155,7 @@ export interface ChatRuntimeRunnerDeps {
   wakeLockManager?: import('@/lib/capabilities/wake-lock/wake-lock-manager').WakeLockManager;
   mcpConnectionManager?: McpConnectionManager;
   scheduledTaskRepo?: ScheduledTaskRepository;
+  exposureConfigRepo?: McpServerExposureConfigRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -1102,6 +1111,67 @@ function registerDefaultTools(
   if (deps.wakeLockManager) {
     toolRegistry.register(createDeviceRequestWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
     toolRegistry.register(createDeviceReleaseWakeLockHandler({ wakeLockManager: deps.wakeLockManager }));
+    toolRegistry.register(createRuntimeGetWakeLockStatusHandler({ wakeLockManager: deps.wakeLockManager }));
+  }
+
+  // Agent-driven MCP server addition
+  toolRegistry.register(createMcpRequestAddServerHandler({
+    eventBus: deps.eventBus,
+    idGen: deps.idGen,
+    tsGen: deps.tsGen,
+  }));
+
+  // MCP server inspection
+  if (deps.mcpConnectionManager) {
+    const mcpCM = deps.mcpConnectionManager;
+    toolRegistry.register(createMcpInspectServerCapabilitiesHandler({
+      getServerStatus: (serverId) => mcpCM.getStatus(serverId as UUIDv7),
+      getServerCapabilities: (serverId) => mcpCM.getCapabilities(serverId as UUIDv7),
+      getServerName: (serverId) => {
+        const entry = mcpCM.getAllConnectedCapabilities().get(serverId as UUIDv7);
+        return entry?.serverName;
+      },
+    }));
+  }
+
+  // Filesystem handles listing and relink
+  if (deps.filesystemHandleRepo) {
+    toolRegistry.register(createFilesystemListGrantedHandlesHandler({
+      handleRepo: deps.filesystemHandleRepo,
+    }));
+    toolRegistry.register(createFilesystemRequestRelinkHandleHandler({
+      handleRepo: deps.filesystemHandleRepo,
+      eventBus: deps.eventBus,
+      idGen: deps.idGen,
+      tsGen: deps.tsGen,
+    }));
+  }
+
+  // Capability overview
+  if (deps.wakeLockManager && deps.mcpConnectionManager) {
+    const mcpCM = deps.mcpConnectionManager;
+    toolRegistry.register(createRuntimeGetCapabilityOverviewHandler({
+      toolRegistry,
+      listMcpServers: () => {
+        const allCaps = mcpCM.getAllConnectedCapabilities();
+        return [...allCaps.entries()].map(([id, { serverName, capabilities }]) => ({
+          serverId: id,
+          name: serverName,
+          status: mcpCM.getStatus(id),
+          toolCount: capabilities.tools.length,
+        }));
+      },
+      wakeLockManager: deps.wakeLockManager,
+      taskRepo: deps.scheduledTaskRepo ?? { getAll: async () => [], get: async () => undefined, put: async () => '', bulkPut: async () => [], delete: async () => {}, count: async () => 0, clear: async () => {}, getDueBy: async () => [] },
+      handleRepo: deps.filesystemHandleRepo ?? { getAll: async () => [], get: async () => undefined, put: async () => '', bulkPut: async () => [], delete: async () => {}, count: async () => 0, clear: async () => {}, getBySkillId: async () => [], grantToSkill: async () => {}, revokeFromSkill: async () => {}, deleteBySkillId: async () => {} },
+    }));
+  }
+
+  // Local MCP server exposure listing
+  if (deps.exposureConfigRepo) {
+    toolRegistry.register(createMcpServerListExposedHandler({
+      exposureConfigRepo: deps.exposureConfigRepo,
+    }));
   }
 }
 

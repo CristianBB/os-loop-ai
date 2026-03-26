@@ -58,6 +58,8 @@ export interface PolicySet extends Timestamped, Versioned {
   mcpToolApprovalRequirements?: Record<string, boolean>;
 }
 
+export type WakeLockPreference = 'ask_every_time' | 'allow_agent' | 'never';
+
 export interface AgentSettings extends Timestamped, Versioned {
   readonly id: UUIDv7;
   readonly documentType: 'agent_settings';
@@ -82,6 +84,7 @@ export interface AgentSettings extends Timestamped, Versioned {
     autoUpdateInstalled: boolean;
     allowPrerelease: boolean;
   };
+  wakeLockPreference: WakeLockPreference;
 }
 
 export interface BootDefinition extends Timestamped, Versioned {

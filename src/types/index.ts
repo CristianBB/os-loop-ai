@@ -13,6 +13,7 @@ export type {
   BootDefinition,
   BootstrapDefinition,
   AgentDocument,
+  WakeLockPreference,
 } from './agent';
 
 // Conversations
@@ -180,6 +181,8 @@ export type {
   SchedulerTaskCatchupExecutedPayload,
   SchedulerTaskTriggeredEvent,
   SchedulerTaskCatchupExecutedEvent,
+  McpServerAdditionRequestedPayload,
+  McpServerAdditionRequestedEvent,
 } from './events';
 
 // Tools

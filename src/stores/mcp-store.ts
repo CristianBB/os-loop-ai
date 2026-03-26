@@ -2,7 +2,6 @@ import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
 import type {
   UUIDv7,
-  IsoDateString,
   McpServerConfig,
   McpServerConnectionStatus,
   McpServerCapabilities,
@@ -10,10 +9,12 @@ import type {
 import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { McpServerConfigInput } from '@/lib/mcp/registry/mcp-registry';
+import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 
 export interface McpStoreDeps {
   registry: McpRegistry;
   connectionManager: McpConnectionManager;
+  eventBus?: RuntimeEventBus;
 }
 
 export interface McpStoreState {
@@ -22,6 +23,7 @@ export interface McpStoreState {
   serverCapabilities: Record<string, McpServerCapabilities | null>;
   loading: boolean;
   error: string | null;
+  pendingServerProposal: McpServerConfigInput | null;
 
   loadServers: () => Promise<void>;
   addServer: (input: McpServerConfigInput) => Promise<McpServerConfig>;
@@ -30,17 +32,21 @@ export interface McpStoreState {
   connectServer: (id: UUIDv7) => Promise<void>;
   disconnectServer: (id: UUIDv7) => Promise<void>;
   refreshStatuses: () => void;
+  acceptProposal: () => Promise<void>;
+  dismissProposal: () => void;
+  inspectServer: (id: UUIDv7) => McpServerCapabilities | null;
 }
 
 export type McpStore = StoreApi<McpStoreState>;
 
 export function createMcpStore(deps: McpStoreDeps): McpStore {
-  return createStore<McpStoreState>((set, get) => ({
+  const store = createStore<McpStoreState>((set, get) => ({
     servers: [],
     connectionStatuses: {},
     serverCapabilities: {},
     loading: false,
     error: null,
+    pendingServerProposal: null,
 
     async loadServers() {
       set({ loading: true, error: null });
@@ -128,5 +134,39 @@ export function createMcpStore(deps: McpStoreDeps): McpStore {
       }
       set({ connectionStatuses: statuses, serverCapabilities: caps });
     },
+
+    async acceptProposal() {
+      const proposal = get().pendingServerProposal;
+      if (!proposal) return;
+      set({ pendingServerProposal: null });
+      await get().addServer(proposal);
+    },
+
+    dismissProposal() {
+      set({ pendingServerProposal: null });
+    },
+
+    inspectServer(id: UUIDv7) {
+      return deps.connectionManager.getCapabilities(id);
+    },
   }));
+
+  if (deps.eventBus) {
+    deps.eventBus.subscribe('mcp.server_addition_requested', (event) => {
+      const { payload } = event;
+      store.setState({
+        pendingServerProposal: {
+          name: payload.proposedName,
+          url: payload.proposedUrl,
+          transportType: payload.proposedTransportType as 'streamable-http' | 'sse',
+          enabled: true,
+          headers: {},
+          credentialBindingIds: [],
+          reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
+        },
+      });
+    });
+  }
+
+  return store;
 }

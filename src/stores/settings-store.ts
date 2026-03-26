@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
-import type { AgentSettings, UUIDv7, IsoDateString } from '@/types';
+import type { AgentSettings, UUIDv7, IsoDateString, WakeLockPreference } from '@/types';
 import type {
   AgentDocumentRepository,
   SecretRecordRepository,
@@ -45,6 +45,7 @@ export interface SettingsStoreState {
   updateMarketplacePreferences: (
     prefs: Partial<AgentSettings['marketplacePreferences']>,
   ) => Promise<void>;
+  updateWakeLockPreference: (pref: WakeLockPreference) => Promise<void>;
   saveProviderApiKey: (vendor: string, apiKey: string) => Promise<void>;
   removeProviderApiKey: (vendor: string) => Promise<void>;
   checkProviderApiKeys: () => Promise<void>;
@@ -187,6 +188,17 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
         const updated = await updateSettings(settingsDeps, {
           marketplacePreferences: { ...current.marketplacePreferences, ...prefs },
         });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateWakeLockPreference(pref: WakeLockPreference) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { wakeLockPreference: pref });
         set({ settings: updated, saving: false, validationErrors: [] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
