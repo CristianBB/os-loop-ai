@@ -49,7 +49,9 @@ export type RuntimeEventType =
   | 'conversation.compacted'
   | 'document.changed'
   | 'document.rolledback'
-  | 'voice.state.changed';
+  | 'voice.state.changed'
+  | 'filesystem.permission_required'
+  | 'filesystem.handle_missing';
 
 // --- Payload interfaces for each event type ---
 
@@ -333,6 +335,19 @@ export interface DocumentRolledbackPayload {
   documentId: string;
 }
 
+export interface FilesystemPermissionRequiredPayload {
+  handleId: string;
+  handleName: string;
+  skillId: string;
+  mode: 'read' | 'readwrite';
+}
+
+export interface FilesystemHandleMissingPayload {
+  handleId: string;
+  skillId: string;
+  operation: 'read' | 'write';
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -382,6 +397,8 @@ export interface RuntimeEventPayloadMap {
   'document.changed': DocumentChangedPayload;
   'document.rolledback': DocumentRolledbackPayload;
   'voice.state.changed': VoiceStateChangedPayload;
+  'filesystem.permission_required': FilesystemPermissionRequiredPayload;
+  'filesystem.handle_missing': FilesystemHandleMissingPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -448,3 +465,5 @@ export type ConversationCompactedEvent = RuntimeEventOf<'conversation.compacted'
 export type DocumentChangedEvent = RuntimeEventOf<'document.changed'>;
 export type DocumentRolledbackEvent = RuntimeEventOf<'document.rolledback'>;
 export type VoiceStateChangedEvent = RuntimeEventOf<'voice.state.changed'>;
+export type FilesystemPermissionRequiredEvent = RuntimeEventOf<'filesystem.permission_required'>;
+export type FilesystemHandleMissingEvent = RuntimeEventOf<'filesystem.handle_missing'>;

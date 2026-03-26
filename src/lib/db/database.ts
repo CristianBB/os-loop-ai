@@ -26,6 +26,7 @@ import type {
   AgentChangeLog,
   SyncChangeRecord,
   OAuthTokenRecord,
+  FilesystemHandleRecord,
 } from '@/types';
 import type {
   SkillDefinitionRecord,
@@ -69,6 +70,7 @@ export class AppDatabase extends Dexie {
   skillInstances!: Table<SkillInstanceRecord, string>;
   secretBindings!: Table<SecretBindingRecord, string>;
   skillNormalizationAudits!: Table<SkillNormalizationAuditRecordRow, string>;
+  filesystemHandles!: Table<FilesystemHandleRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

@@ -16,7 +16,8 @@ export type SkillPermissionKind =
   | 'conversation'
   | 'llm'
   | 'browser'
-  | 'wasm';
+  | 'wasm'
+  | 'filesystem';
 
 export interface SkillPermission {
   kind: SkillPermissionKind;

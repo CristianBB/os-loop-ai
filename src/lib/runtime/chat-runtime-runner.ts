@@ -46,6 +46,10 @@ import {
   createMarketplaceGetDetailsHandler,
   createSkillUninstallHandler,
   createSkillSearchInstalledHandler,
+  createFilesystemOpenFileHandler,
+  createFilesystemOpenDirectoryHandler,
+  createFilesystemReadFileHandler,
+  createFilesystemWriteFileHandler,
 } from '@/lib/tools';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
@@ -73,6 +77,9 @@ import { resolveBinding } from '@/lib/vault/vault-management-service';
 import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
 import { runCompaction } from '@/lib/conversations/compaction-service';
 import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
+import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
+import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
+import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
 
 export interface ChatRuntimeRunInput {
   sessionId: UUIDv7;
@@ -124,6 +131,7 @@ export interface ChatRuntimeRunnerDeps {
   versionRepo?: SkillVersionRepository;
   instanceRepo?: SkillInstanceRepository;
   secretBindingRepo?: SecretBindingRepository;
+  filesystemHandleRepo?: FilesystemHandleRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -574,6 +582,31 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         },
       }));
 
+      // Filesystem capability tools
+      if (deps.filesystemHandleRepo) {
+        const fsPermissionManager = createPermissionManager({
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+          runId: deps.idGen(),
+        });
+        const fsProvider = createFileSystemCapabilityProvider({
+          handleRepo: deps.filesystemHandleRepo,
+          permissionManager: fsPermissionManager,
+          eventBus: deps.eventBus,
+          idGen: deps.idGen,
+          tsGen: deps.tsGen,
+          runId: deps.idGen(),
+          showOpenFilePicker: () => window.showOpenFilePicker(),
+          showDirectoryPicker: () => window.showDirectoryPicker(),
+        });
+        const fsSkillId = deps.agentId;
+        toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemReadFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+      }
+
       const toolSummaries = toolRegistry.summaries();
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
@@ -835,6 +868,24 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           skillId, changes,
         ),
       }));
+
+      // Filesystem capability tools
+      if (deps.filesystemHandleRepo) {
+        const fsPermissionManager = createPermissionManager({
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+        });
+        const fsProvider = createFileSystemCapabilityProvider({
+          handleRepo: deps.filesystemHandleRepo, permissionManager: fsPermissionManager,
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+          showOpenFilePicker: () => window.showOpenFilePicker(),
+          showDirectoryPicker: () => window.showDirectoryPicker(),
+        });
+        const fsSkillId = deps.agentId;
+        toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemReadFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+        toolRegistry.register(createFilesystemWriteFileHandler({ provider: fsProvider, skillId: fsSkillId }));
+      }
 
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,

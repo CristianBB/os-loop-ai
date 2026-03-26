@@ -42,6 +42,7 @@ import type {
   DeviceRecord,
   VoiceSession,
   VoiceSessionState,
+  FilesystemHandleRecord,
 } from '@/types';
 import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/skill-definition';
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
@@ -263,6 +264,13 @@ export interface SecretBindingRepository extends Repository<SecretBinding> {
   /** Removes the binding matching workspace + instance + requirement key. No-op if no match found. */
   deleteByRequirementKey(workspaceId: string, skillInstanceId: UUIDv7, requirementKey: string): Promise<void>;
   deleteBySkillInstance(workspaceId: string, skillInstanceId: UUIDv7): Promise<void>;
+}
+
+export interface FilesystemHandleRepository extends Repository<FilesystemHandleRecord> {
+  getBySkillId(skillId: UUIDv7): Promise<FilesystemHandleRecord[]>;
+  grantToSkill(handleId: UUIDv7, skillId: UUIDv7): Promise<void>;
+  revokeFromSkill(handleId: UUIDv7, skillId: UUIDv7): Promise<void>;
+  deleteBySkillId(skillId: UUIDv7): Promise<void>;
 }
 
 export interface SkillNormalizationAuditRepository extends Repository<SkillNormalizationAuditRecord> {

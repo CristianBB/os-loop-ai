@@ -38,6 +38,10 @@ export type {
   MarketplaceGetDetailsDeps,
   SkillUninstallDeps,
   SkillSearchInstalledDeps,
+  FilesystemOpenFileDeps,
+  FilesystemOpenDirectoryDeps,
+  FilesystemReadFileDeps,
+  FilesystemWriteFileDeps,
 } from './handlers/runtime';
 export {
   createSelfModifyDocumentHandler,
@@ -70,4 +74,12 @@ export {
   SKILL_UNINSTALL_MANIFEST,
   createSkillSearchInstalledHandler,
   SKILL_SEARCH_INSTALLED_MANIFEST,
+  createFilesystemOpenFileHandler,
+  FILESYSTEM_OPEN_FILE_MANIFEST,
+  createFilesystemOpenDirectoryHandler,
+  FILESYSTEM_OPEN_DIRECTORY_MANIFEST,
+  createFilesystemReadFileHandler,
+  FILESYSTEM_READ_FILE_MANIFEST,
+  createFilesystemWriteFileHandler,
+  FILESYSTEM_WRITE_FILE_MANIFEST,
 } from './handlers/runtime';

@@ -80,6 +80,14 @@ export interface SkillHostLog {
   error(message: string, data?: Record<string, unknown>): void;
 }
 
+export interface SkillHostFilesystem {
+  openFile(): Promise<{ handleId: string; name: string }>;
+  openDirectory(): Promise<{ handleId: string; name: string }>;
+  readFile(handleId: string): Promise<{ content: string; name: string }>;
+  writeFile(handleId: string, data: string): Promise<{ bytesWritten: number; name: string }>;
+  listHandles(): Promise<Array<{ id: string; kind: 'file' | 'directory'; name: string }>>;
+}
+
 /** Complete host API surface injected into every skill module */
 export interface SkillHostCapabilities {
   llm: SkillHostLlm;
@@ -91,6 +99,7 @@ export interface SkillHostCapabilities {
   oauth: SkillHostOAuth;
   wasm: SkillHostWasm;
   log: SkillHostLog;
+  filesystem?: SkillHostFilesystem;
   skillId: UUIDv7;
   executionId: UUIDv7;
   runId: UUIDv7;

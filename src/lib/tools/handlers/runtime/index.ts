@@ -42,3 +42,15 @@ export { createSkillUninstallHandler, SKILL_UNINSTALL_MANIFEST } from './skill-u
 
 export type { SkillSearchInstalledDeps } from './skill-search-installed';
 export { createSkillSearchInstalledHandler, SKILL_SEARCH_INSTALLED_MANIFEST } from './skill-search-installed';
+
+export type { FilesystemOpenFileDeps } from './filesystem-open-file';
+export { createFilesystemOpenFileHandler, FILESYSTEM_OPEN_FILE_MANIFEST } from './filesystem-open-file';
+
+export type { FilesystemOpenDirectoryDeps } from './filesystem-open-directory';
+export { createFilesystemOpenDirectoryHandler, FILESYSTEM_OPEN_DIRECTORY_MANIFEST } from './filesystem-open-directory';
+
+export type { FilesystemReadFileDeps } from './filesystem-read-file';
+export { createFilesystemReadFileHandler, FILESYSTEM_READ_FILE_MANIFEST } from './filesystem-read-file';
+
+export type { FilesystemWriteFileDeps } from './filesystem-write-file';
+export { createFilesystemWriteFileHandler, FILESYSTEM_WRITE_FILE_MANIFEST } from './filesystem-write-file';

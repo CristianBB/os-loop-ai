@@ -7,8 +7,8 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has five versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5']);
+  it('has six versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6']);
   });
 
   it('version 5 adds skill domain tables', () => {
@@ -22,6 +22,14 @@ describe('SCHEMA_VERSIONS', () => {
     expect(SCHEMA_VERSIONS[5].skillVersions).toContain('[workspaceId+skillDefinitionId+version]');
     expect(SCHEMA_VERSIONS[5].skillInstances).toContain('[workspaceId+instanceKey]');
     expect(SCHEMA_VERSIONS[5].secretBindings).toContain('[workspaceId+skillInstanceId+requirementKey]');
+  });
+
+  it('version 6 adds filesystemHandles table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[6]);
+    expect(tables).toContain('filesystemHandles');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('&id');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('kind');
+    expect(SCHEMA_VERSIONS[6].filesystemHandles).toContain('*grantedToSkillIds');
   });
 
   it('version 1 declares all 25 tables', () => {

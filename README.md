@@ -332,7 +332,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v11 — 25 tables)
+### Schema (v6 — 33 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -360,6 +360,14 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `voiceSessions` | `id` | Voice interaction sessions |
 | `agentChangeLogs` | `id` | Agent document change audit trail |
 | `syncChangeRecords` | `id` | Change tracking for optional sync |
+| `oauthTokens` | `id` | OAuth token storage per skill/provider |
+| `runCheckpoints` | `id` | Runtime run checkpoint state |
+| `skillDefinitions` | `id` | Skill family identity definitions |
+| `skillVersions` | `id` | Immutable skill version snapshots |
+| `skillInstances` | `id` | Configured skill installations |
+| `secretBindings` | `id` | Instance-scoped secret bindings |
+| `skillNormalizationAudits` | `id` | Skill normalization audit trail |
+| `filesystemHandles` | `id` | File System Access API handle storage (structured clone) |
 
 ### Repository Pattern
 
@@ -2059,6 +2067,44 @@ Installed/package detail surfaces show:
 - **Trust badge**: verified icon, repository stars, security status (audited/unaudited/flagged), official badge
 - **Compatibility indicator**: compatible (green), partially compatible (yellow), incompatible (red) with warning/blocker lists
 - **Update indicator**: version diff badge with "Update" button when `update_available`
+
+---
+
+## Filesystem Capability
+
+The filesystem capability enables the agent and skills to read/write files on the user's machine via the browser File System Access API.
+
+### Architecture
+
+- **FileSystemCapabilityProvider** (`src/lib/capabilities/filesystem/`) — orchestrates picker dialogs, handle storage, permission flow, read/write operations
+- **HandleStore** — `filesystemHandles` table in IndexedDB stores `FileSystemHandle` objects via structured clone, scoped per skill via `grantedToSkillIds`
+- **PermissionManager** — wraps `handle.queryPermission()` / `handle.requestPermission()`, revalidates before every I/O
+- **Agent Tools** — 4 tools exposed to the agent: `filesystem_open_file`, `filesystem_open_directory`, `filesystem_read_file`, `filesystem_write_file`
+
+### Security Model
+
+- Skills declare `filesystem.*` capabilities in their manifest
+- Every handle tracks which skills have access (`grantedToSkillIds`)
+- Cross-skill access is denied with `FilesystemAccessDeniedError`
+- Raw `FileSystemHandle` objects never leave the provider boundary
+- All external interfaces use opaque `handleId` strings
+
+### Events
+
+| Event | Payload | Purpose |
+|---|---|---|
+| `filesystem.permission_required` | `handleId`, `handleName`, `skillId`, `mode` | Permission lost or denied — UI should prompt user |
+| `filesystem.handle_missing` | `handleId`, `skillId`, `operation` | Handle not found in store |
+
+### Key Files
+
+| Path | Purpose |
+|---|---|
+| `src/types/filesystem.ts` | Domain types |
+| `src/lib/capabilities/filesystem/` | Provider, permission manager, errors |
+| `src/lib/tools/handlers/runtime/filesystem-*.ts` | 4 agent tool handlers |
+| `src/lib/skills/host/host-filesystem-capability.ts` | Skill host capability |
+| `src/lib/db/repositories/filesystem-handle.repository.ts` | Dexie repository |
 
 ---
 

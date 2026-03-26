@@ -152,6 +152,10 @@ export type {
   MemoryPersistedEvent,
   ConversationCompactedEvent,
   VoiceStateChangedEvent,
+  FilesystemPermissionRequiredPayload,
+  FilesystemHandleMissingPayload,
+  FilesystemPermissionRequiredEvent,
+  FilesystemHandleMissingEvent,
 } from './events';
 
 // Tools
@@ -205,6 +209,7 @@ export type {
   SkillWasmInstance,
   SkillHostWasm,
   SkillHostLog,
+  SkillHostFilesystem,
   SkillHostCapabilities,
   SkillModuleExports,
   SkillModuleExecutionResult,
@@ -399,3 +404,13 @@ export type {
   RuntimeEventLogRecord,
   StepInspectionRecord,
 } from './observability';
+
+// Filesystem
+export type {
+  FileSystemHandleKind,
+  FilesystemHandleRecord,
+  FilesystemPermissionStatus,
+  FilesystemCapabilityName,
+  FileSystemCapabilityProvider,
+  FilesystemPermissionManager,
+} from './filesystem';
