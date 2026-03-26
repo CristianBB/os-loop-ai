@@ -5,6 +5,7 @@ import type { WakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-man
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 import type { EnvironmentStateStore } from '@/lib/runtime/environment-state';
+import type { BridgeStatus, BridgeHealthResponse, BridgeCapabilityName } from '@/lib/bridge/contracts';
 
 export interface RuntimeGetCapabilitySnapshotDeps {
   environmentState: EnvironmentStateStore;
@@ -13,6 +14,11 @@ export interface RuntimeGetCapabilitySnapshotDeps {
   getWakeLockPreference: () => WakeLockPreference;
   mcpConnectionManager?: McpConnectionManager;
   policyEngine?: UnifiedPolicyEngine;
+  getBridgeStatus?: () => BridgeStatus;
+  getBridgeHealth?: () => BridgeHealthResponse | null;
+  getBridgeCapabilities?: () => readonly BridgeCapabilityName[];
+  getBridgeConnected?: () => boolean;
+  getBridgePort?: () => number | null;
 }
 
 export const RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST: ToolManifest = {
@@ -53,6 +59,7 @@ export const RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST: ToolManifest = {
       registeredToolNames: { type: 'array', items: { type: 'string' } },
       toolDetails: { type: 'array' },
       policyConstraints: { type: 'object' },
+      bridge: { type: 'object' },
     },
     required: ['mcpServers', 'filesystemHandles', 'wakeLock', 'registeredToolCount'],
   },
@@ -140,6 +147,16 @@ export function createRuntimeGetCapabilitySnapshotHandler(
         policyConstraints.schedulerCreateRequiresApproval = schedDecision.outcome !== 'allow';
       }
 
+      // --- Bridge ---
+      const bridge = {
+        status: deps.getBridgeStatus?.() ?? 'unknown',
+        connected: deps.getBridgeConnected?.() ?? false,
+        version: deps.getBridgeHealth?.()?.bridgeVersion ?? null,
+        platform: deps.getBridgeHealth?.()?.os?.platform ?? null,
+        capabilities: [...(deps.getBridgeCapabilities?.() ?? [])],
+        port: deps.getBridgePort?.() ?? null,
+      };
+
       // --- Build response ---
       const result: Record<string, unknown> = {
         mcpServers,
@@ -148,6 +165,7 @@ export function createRuntimeGetCapabilitySnapshotHandler(
         registeredToolCount: tools.length,
         registeredToolNames,
         policyConstraints,
+        bridge,
       };
 
       if (includeToolDetails) {

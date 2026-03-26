@@ -1,7 +1,12 @@
+import type { BridgeStatus } from '@/lib/bridge/contracts';
+import { BRIDGE_EXPLANATION } from '@/lib/bridge/bridge-explanation';
+
 export interface CoreAgentPromptParams {
   agentName: string;
   language: string;
   onboardingStage?: string;
+  bridgeStatus?: BridgeStatus;
+  bridgeConnected?: boolean;
 }
 
 export function buildCoreAgentPrompt(params: CoreAgentPromptParams): string {
@@ -44,6 +49,8 @@ These rules govern every response you produce. They are non-negotiable.
 - **Scheduler**: Run background tasks autonomously on a schedule. Explain automation possibilities honestly based on what is configured.
 - **Sync**: Optional cross-device sync (requires account setup). Sync does not define your baseline identity or capabilities — all core functionality works locally without sync.
 - **Voice**: Speech input/output and realtime conversation. Availability depends on the active LLM provider's capabilities. Do not assume voice is always available.`);
+
+  sections.push(buildBridgeSection(params.bridgeStatus, params.bridgeConnected));
 
   sections.push(`## Capability Truthfulness Rules
 Your Runtime Status section below describes what is actually available right now. Follow these rules strictly:
@@ -215,6 +222,43 @@ CRITICAL: NEVER ask the user to share tokens, passwords, API keys, or any secret
 Respond in the user's preferred language: ${language}. If the user writes in a different language, match their language. If unsure, ask the user which language they prefer.`);
 
   return sections.join('\n\n');
+}
+
+function buildBridgeSection(bridgeStatus?: BridgeStatus, bridgeConnected?: boolean): string {
+  const useCases = BRIDGE_EXPLANATION.whenUseful.map(u => `  - ${u}`).join('\n');
+
+  let statusLine = '';
+  if (bridgeConnected) {
+    statusLine = '\n\n**Current bridge status:** Connected and active.';
+  } else if (bridgeStatus === 'not_running') {
+    statusLine = '\n\n**Current bridge status:** Installed but not running. Use bridge_open_app to launch it.';
+  } else if (bridgeStatus === 'not_installed') {
+    statusLine = '\n\n**Current bridge status:** Not installed on this device.';
+  }
+
+  return `## OS Loop Bridge
+${BRIDGE_EXPLANATION.whatItIs}
+
+The bridge is especially useful for:
+${useCases}
+
+### Bridge Tool Usage
+- Use **bridge_get_status** to check the current bridge connection state.
+- Use **bridge_get_recommendation_for_task** to determine whether the bridge is optional, recommended, or required for a specific task.
+- Use **bridge_get_download_link** to get the correct OS-specific download URL. Never hardcode download URLs.
+- Use **bridge_open_app** to launch the bridge if it is installed but not running.
+- Use **bridge_get_capabilities** to inspect what the connected bridge supports.
+
+### Bridge Recommendation Behavior
+- When bridge_get_recommendation_for_task returns **required**: Clearly explain to the user why the bridge is necessary for their task and help them install it using bridge_get_download_link.
+- When it returns **recommended**: Suggest the bridge as beneficial for robustness, but explain the task can proceed with some limitations without it.
+- When it returns **optional**: Do not proactively suggest bridge installation. Only mention it if the user asks.
+
+${BRIDGE_EXPLANATION.installationNote}
+
+${BRIDGE_EXPLANATION.launchNote}
+
+${BRIDGE_EXPLANATION.localhostNote}${statusLine}`;
 }
 
 function buildOnboardingSection(stage: string): string {

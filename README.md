@@ -2479,7 +2479,19 @@ The runtime can route capabilities through either the browser-native implementat
 
 **Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/scheduler/routing/scheduler-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
 
-**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link` (in `src/lib/tools/handlers/runtime/`).
+**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task` (in `src/lib/tools/handlers/runtime/`).
+
+### Bridge Agent Awareness
+
+The agent runtime is fully bridge-aware. The capability snapshot includes bridge state (status, version, capabilities, port, session validity, connection status). The core agent prompt includes a dedicated `## OS Loop Bridge` section that:
+- Explains what the bridge is and when it's useful
+- Instructs the agent to use bridge tools to check status, get recommendations, offer downloads, and launch the app
+- Provides behavioral rules by recommendation level (required/recommended/optional)
+- Shows current bridge connection status dynamically
+
+**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, scheduler persistence, filesystem needs) and current bridge state.
+
+**Explanation copy:** `src/lib/bridge/bridge-explanation.ts` — reusable user-facing text shared between agent prompt and UI.
 
 ### Contract Document
 

@@ -100,6 +100,11 @@ import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
 import { createEnvironmentStateStore } from '@/lib/runtime/environment-state';
 import { createRuntimeGetCapabilitySnapshotHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-snapshot';
 import { createRuntimeAssessLongRunningRiskHandler } from '@/lib/tools/handlers/runtime/runtime-assess-long-running-risk';
+import { createBridgeGetStatusHandler } from '@/lib/tools/handlers/runtime/bridge-get-status';
+import { createBridgeGetCapabilitiesHandler } from '@/lib/tools/handlers/runtime/bridge-get-capabilities';
+import { createBridgeGetDownloadLinkHandler } from '@/lib/tools/handlers/runtime/bridge-get-download-link';
+import { createBridgeOpenAppHandler } from '@/lib/tools/handlers/runtime/bridge-open-app';
+import { createBridgeGetRecommendationForTaskHandler } from '@/lib/tools/handlers/runtime/bridge-get-recommendation-for-task';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -161,6 +166,7 @@ export interface ChatRuntimeRunnerDeps {
   mcpRegistry?: McpRegistry;
   scheduledTaskRepo?: ScheduledTaskRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
+  bridgeStore?: import('@/stores/bridge-store').BridgeStore;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -710,11 +716,43 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           mcpConnectionManager: deps.mcpConnectionManager,
+          getBridgeStatus: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeStatus : undefined,
+          getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
+          getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
+          getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().port : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Bridge tools
+      if (deps.bridgeStore) {
+        const bs = deps.bridgeStore;
+        toolRegistry.register(createBridgeGetStatusHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeHealth: () => bs.getState().bridgeHealth,
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetCapabilitiesHandler({
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetDownloadLinkHandler({
+          getDownloadUrl: () => bs.getState().downloadUrl,
+          getPlatform: () => bs.getState().bridgeHealth?.os?.platform ?? null,
+        }));
+        toolRegistry.register(createBridgeOpenAppHandler({
+          launchBridge: () => bs.getState().launchBridge(),
+        }));
+        toolRegistry.register(createBridgeGetRecommendationForTaskHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeConnected: () => bs.getState().sessionState === 'active',
+          getBridgeCapabilities: () => bs.getState().capabilities,
+          getMcpServersWithIncompatibility: () => [],
+          getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
         }));
       }
 
@@ -746,6 +784,12 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
+        bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
+        bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
+        bridgePort: deps.bridgeStore?.getState().port,
+        bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
+        bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
       });
 
       await executeRun(
@@ -1085,11 +1129,43 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           mcpConnectionManager: deps.mcpConnectionManager,
+          getBridgeStatus: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeStatus : undefined,
+          getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
+          getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
+          getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().port : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Bridge tools (resume path)
+      if (deps.bridgeStore) {
+        const bs = deps.bridgeStore;
+        toolRegistry.register(createBridgeGetStatusHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeHealth: () => bs.getState().bridgeHealth,
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetCapabilitiesHandler({
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetDownloadLinkHandler({
+          getDownloadUrl: () => bs.getState().downloadUrl,
+          getPlatform: () => bs.getState().bridgeHealth?.os?.platform ?? null,
+        }));
+        toolRegistry.register(createBridgeOpenAppHandler({
+          launchBridge: () => bs.getState().launchBridge(),
+        }));
+        toolRegistry.register(createBridgeGetRecommendationForTaskHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeConnected: () => bs.getState().sessionState === 'active',
+          getBridgeCapabilities: () => bs.getState().capabilities,
+          getMcpServersWithIncompatibility: () => [],
+          getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
         }));
       }
 
@@ -1116,6 +1192,12 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
+        bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
+        bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
+        bridgePort: deps.bridgeStore?.getState().port,
+        bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
+        bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
       });
 
       await executeRunFromCheckpoint(

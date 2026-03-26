@@ -214,6 +214,76 @@ describe('buildRuntimeCapabilitySnapshot', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
     expect(snapshot.schedulerTaskCount).toBe(0);
   });
+
+  it('marks bridge as active when bridge is available and connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeVersion: '1.2.0',
+      bridgeCapabilities: ['mcp_proxy', 'filesystem', 'awake'],
+      bridgePort: 46321,
+      bridgeSessionValid: true,
+    }));
+    expect(snapshot.bridge.state).toBe('active');
+    expect(snapshot.bridge.detail).toContain('1.2.0');
+    expect(snapshot.bridgeVersion).toBe('1.2.0');
+    expect(snapshot.bridgeCapabilities).toHaveLength(3);
+    expect(snapshot.discoveryPort).toBe(46321);
+    expect(snapshot.sessionValid).toBe(true);
+    expect(snapshot.bridgeConnected).toBe(true);
+  });
+
+  it('marks bridge as not_configured when status is not_installed', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'not_installed',
+    }));
+    expect(snapshot.bridge.state).toBe('not_configured');
+  });
+
+  it('marks bridge as not_configured when status is unknown', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'unknown',
+    }));
+    expect(snapshot.bridge.state).toBe('not_configured');
+  });
+
+  it('marks bridge as not_configured when status is not_running', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'not_running',
+    }));
+    expect(snapshot.bridge.state).toBe('not_configured');
+  });
+
+  it('marks bridge as unavailable when status is outdated', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'outdated',
+    }));
+    expect(snapshot.bridge.state).toBe('unavailable');
+  });
+
+  it('marks bridge as unavailable when handshake_failed', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'handshake_failed',
+    }));
+    expect(snapshot.bridge.state).toBe('unavailable');
+  });
+
+  it('marks bridge as unavailable when session_expired', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'session_expired',
+    }));
+    expect(snapshot.bridge.state).toBe('unavailable');
+  });
+
+  it('defaults bridge fields when no bridge input provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.bridge.state).toBe('not_configured');
+    expect(snapshot.bridgeVersion).toBeNull();
+    expect(snapshot.bridgeCapabilities).toHaveLength(0);
+    expect(snapshot.discoveryPort).toBeNull();
+    expect(snapshot.sessionValid).toBe(false);
+    expect(snapshot.bridgeConnected).toBe(false);
+  });
 });
 
 describe('formatCapabilitySnapshotForPrompt', () => {
@@ -321,6 +391,38 @@ describe('formatCapabilitySnapshotForPrompt', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).not.toContain('Scheduled Tasks');
+  });
+
+  it('includes Bridge entry in formatted output', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Bridge:');
+  });
+
+  it('includes bridge version and capabilities when connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeVersion: '1.2.0',
+      bridgeCapabilities: ['mcp_proxy', 'filesystem'],
+      bridgePort: 46321,
+      bridgeSessionValid: true,
+    }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Bridge:');
+    expect(text).toContain('[active]');
+    expect(text).toContain('1.2.0');
+    expect(text).toContain('Bridge Port: 46321');
+    expect(text).toContain('mcp_proxy');
+  });
+
+  it('does not include bridge port line when bridge is not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'not_installed',
+    }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Bridge Port');
+    expect(text).not.toContain('Bridge Capabilities');
   });
 });
 

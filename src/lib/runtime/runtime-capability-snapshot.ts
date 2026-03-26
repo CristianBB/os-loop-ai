@@ -1,4 +1,5 @@
 import type { LlmProvider, AgentSettings } from '@/types';
+import type { BridgeStatus, BridgeCapabilityName } from '@/lib/bridge/contracts';
 
 export type CapabilityState = 'active' | 'not_configured' | 'unavailable';
 
@@ -24,6 +25,13 @@ export interface RuntimeCapabilitySnapshot {
   marketplace: CapabilityEntry;
   sync: CapabilityEntry;
   wakeLock: CapabilityEntry;
+  bridge: CapabilityEntry;
+  bridgeVersion: string | null;
+  bridgeCapabilities: readonly string[];
+  discoveryPort: number | null;
+  sessionValid: boolean;
+  bridgeConnected: boolean;
+  bridgeRawStatus: BridgeStatus;
   tools: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; capabilities: string[] }>;
   mcpServers: McpServerSummaryEntry[];
@@ -56,6 +64,75 @@ export interface RuntimeCapabilitySnapshotInput {
   filesystemHandleCount?: number;
   schedulerTaskCount?: number;
   schedulerTaskNames?: string[];
+  bridgeStatus?: BridgeStatus;
+  bridgeVersion?: string | null;
+  bridgeCapabilities?: readonly BridgeCapabilityName[];
+  bridgePort?: number | null;
+  bridgeSessionValid?: boolean;
+  bridgeConnected?: boolean;
+}
+
+function buildBridgeCapabilityEntry(
+  status: BridgeStatus,
+  connected: boolean,
+  version: string | null,
+  capabilities: readonly BridgeCapabilityName[],
+): CapabilityEntry {
+  if (status === 'available' && connected) {
+    const capList = capabilities.length > 0 ? ` (${capabilities.join(', ')})` : '';
+    return {
+      name: 'Bridge',
+      state: 'active',
+      detail: `OS Loop Bridge v${version ?? 'unknown'} connected${capList}`,
+    };
+  }
+
+  if (status === 'outdated') {
+    return {
+      name: 'Bridge',
+      state: 'unavailable',
+      detail: 'OS Loop Bridge detected but uses an incompatible protocol version. Please update the bridge.',
+    };
+  }
+
+  if (status === 'handshake_failed') {
+    return {
+      name: 'Bridge',
+      state: 'unavailable',
+      detail: 'OS Loop Bridge detected but handshake failed. Try restarting the bridge.',
+    };
+  }
+
+  if (status === 'session_expired') {
+    return {
+      name: 'Bridge',
+      state: 'unavailable',
+      detail: 'OS Loop Bridge session expired. Reconnecting may resolve this.',
+    };
+  }
+
+  if (status === 'not_running') {
+    return {
+      name: 'Bridge',
+      state: 'not_configured',
+      detail: 'OS Loop Bridge is installed but not running. Launch it to expand capabilities.',
+    };
+  }
+
+  if (status === 'not_installed') {
+    return {
+      name: 'Bridge',
+      state: 'not_configured',
+      detail: 'OS Loop Bridge not installed. Install it to expand capabilities beyond browser limits.',
+    };
+  }
+
+  // unknown or other
+  return {
+    name: 'Bridge',
+    state: 'not_configured',
+    detail: 'OS Loop Bridge not detected.',
+  };
 }
 
 export function buildRuntimeCapabilitySnapshot(
@@ -161,6 +238,10 @@ export function buildRuntimeCapabilitySnapshot(
         detail: 'Screen wake lock not available on this device.',
       };
 
+  const bridgeStatus = input.bridgeStatus ?? 'unknown';
+  const bridgeConnected = input.bridgeConnected ?? false;
+  const bridgeEntry: CapabilityEntry = buildBridgeCapabilityEntry(bridgeStatus, bridgeConnected, input.bridgeVersion ?? null, input.bridgeCapabilities ?? []);
+
   return {
     llmProvider: llmProviderEntry,
     voice: voiceEntry,
@@ -170,6 +251,13 @@ export function buildRuntimeCapabilitySnapshot(
     marketplace: marketplaceEntry,
     sync: syncEntry,
     wakeLock: wakeLockEntry,
+    bridge: bridgeEntry,
+    bridgeVersion: input.bridgeVersion ?? null,
+    bridgeCapabilities: input.bridgeCapabilities ? [...input.bridgeCapabilities] : [],
+    discoveryPort: input.bridgePort ?? null,
+    sessionValid: input.bridgeSessionValid ?? false,
+    bridgeConnected,
+    bridgeRawStatus: bridgeStatus,
     tools: input.toolSummaries.map((t) => ({ name: t.name, description: t.description })),
     skills: input.skillSummaries.map((s) => ({
       name: s.name,
@@ -207,10 +295,18 @@ export function formatCapabilitySnapshotForPrompt(
     snapshot.marketplace,
     snapshot.sync,
     snapshot.wakeLock,
+    snapshot.bridge,
   ];
 
   for (const entry of entries) {
     sections.push(`- ${entry.name}: [${entry.state}] ${entry.detail}`);
+  }
+
+  if (snapshot.bridgeConnected && snapshot.discoveryPort !== null) {
+    sections.push(`- Bridge Port: ${snapshot.discoveryPort}`);
+    if (snapshot.bridgeCapabilities.length > 0) {
+      sections.push(`- Bridge Capabilities: ${snapshot.bridgeCapabilities.join(', ')}`);
+    }
   }
 
   sections.push(`- Onboarding: ${snapshot.onboardingStage}`);
