@@ -75,10 +75,6 @@ export interface AgentSettings extends Timestamped, Versioned {
     maxResults: number;
     minRelevanceScore: number;
   };
-  uiPreferences: {
-    theme: 'light' | 'dark' | 'system';
-    compactMode: boolean;
-  };
   syncPreferences: SyncPreferences;
   marketplacePreferences: {
     autoUpdateInstalled: boolean;

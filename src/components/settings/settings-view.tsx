@@ -2,10 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { GeneralSettingsSection } from './general-settings-section';
-import { ProviderSettingsSection } from './provider-settings-section';
 import { CompactionSettingsSection } from './compaction-settings-section';
 import { MemorySettingsSection } from './memory-settings-section';
-import { UiPreferencesSection } from './ui-preferences-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
 import { DangerZoneSection } from './danger-zone-section';
 import { AgentDocumentsSection } from './agent-documents-section';
@@ -14,11 +12,9 @@ import { cn } from '@/lib/ui/cn';
 
 const TABS = [
   { id: 'general', label: 'General' },
-  { id: 'providers', label: 'Providers' },
   { id: 'agent-documents', label: 'Agent Documents' },
   { id: 'compaction', label: 'Compaction' },
   { id: 'memory', label: 'Memory' },
-  { id: 'ui', label: 'UI' },
   { id: 'sync', label: 'Sync' },
   { id: 'danger', label: 'Danger Zone' },
 ] as const;
@@ -59,11 +55,9 @@ export function SettingsView() {
 
       <div className="flex-1 overflow-auto p-6">
         {activeTab === 'general' && <GeneralSettingsSection />}
-        {activeTab === 'providers' && <ProviderSettingsSection />}
         {activeTab === 'agent-documents' && <AgentDocumentsSection />}
         {activeTab === 'compaction' && <CompactionSettingsSection />}
         {activeTab === 'memory' && <MemorySettingsSection />}
-        {activeTab === 'ui' && <UiPreferencesSection />}
         {activeTab === 'sync' && <SyncPreferencesSection />}
         {activeTab === 'danger' && <DangerZoneSection />}
       </div>

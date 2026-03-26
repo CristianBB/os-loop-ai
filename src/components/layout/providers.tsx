@@ -233,6 +233,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       agentDocumentRepo,
       secretRepo,
       bindingRepo,
+      db,
       idGen: generateId,
       tsGen: generateTimestamp,
     });

@@ -132,7 +132,6 @@ export async function seedOnboarding(page: Page): Promise<void> {
     },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
-    uiPreferences: { theme: 'system', compactMode: false },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null },
     marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
     version: 1,

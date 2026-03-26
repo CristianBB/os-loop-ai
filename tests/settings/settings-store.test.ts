@@ -62,6 +62,7 @@ describe('settings-store', () => {
       agentDocumentRepo,
       secretRepo,
       bindingRepo,
+      db: null,
       idGen: makeIdGen(),
       tsGen: makeTsGen(),
     });
@@ -93,8 +94,10 @@ describe('settings-store', () => {
   });
 
   describe('updateProvider', () => {
-    it('updates persisted and store state', async () => {
+    it('updates persisted and store state when provider key exists', async () => {
       await store.getState().loadSettings();
+      // Pre-configure gemini as having an API key
+      await store.getState().saveProviderApiKey('gemini', 'test-key-123');
       await store.getState().updateProvider('gemini');
 
       const { settings, validationErrors } = store.getState();
@@ -102,12 +105,54 @@ describe('settings-store', () => {
       expect(validationErrors).toEqual([]);
     });
 
-    it('sets validationErrors for invalid provider', async () => {
+    it('sets pendingProviderSwitch when provider is not configured', async () => {
       await store.getState().loadSettings();
-      await store.getState().updateProvider('bad-vendor');
+      await store.getState().updateProvider('gemini');
 
-      const { validationErrors } = store.getState();
+      const { pendingProviderSwitch, settings } = store.getState();
+      expect(pendingProviderSwitch).toBe('gemini');
+      // Provider should NOT have changed yet
+      expect(settings!.defaultProvider).toBe('openai');
+    });
+
+    it('completePendingProviderSwitch persists the switch', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updateProvider('claude');
+      expect(store.getState().pendingProviderSwitch).toBe('claude');
+
+      await store.getState().completePendingProviderSwitch();
+
+      const { settings, pendingProviderSwitch } = store.getState();
+      expect(settings!.defaultProvider).toBe('claude');
+      expect(pendingProviderSwitch).toBeNull();
+    });
+
+    it('cancelPendingProviderSwitch clears pending state', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updateProvider('claude');
+      expect(store.getState().pendingProviderSwitch).toBe('claude');
+
+      store.getState().cancelPendingProviderSwitch();
+      expect(store.getState().pendingProviderSwitch).toBeNull();
+    });
+  });
+
+  describe('updatePreferredLanguage', () => {
+    it('updates language for valid code', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updatePreferredLanguage('es');
+
+      const { settings } = store.getState();
+      expect(settings!.preferredLanguage).toBe('es');
+    });
+
+    it('rejects unsupported language code', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updatePreferredLanguage('zz-invalid');
+
+      const { validationErrors, settings } = store.getState();
       expect(validationErrors.length).toBeGreaterThan(0);
+      expect(settings!.preferredLanguage).toBe('en');
     });
   });
 
@@ -171,17 +216,6 @@ describe('settings-store', () => {
 
       const { validationErrors } = store.getState();
       expect(validationErrors.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('updateUiPreferences', () => {
-    it('merges partial ui preferences', async () => {
-      await store.getState().loadSettings();
-      await store.getState().updateUiPreferences({ theme: 'dark' });
-
-      const { settings } = store.getState();
-      expect(settings!.uiPreferences.theme).toBe('dark');
-      expect(settings!.uiPreferences.compactMode).toBe(false);
     });
   });
 

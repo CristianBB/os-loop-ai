@@ -161,7 +161,6 @@ describe('Agent document serialization', () => {
       defaultModelPerProvider: { openai: 'gpt-4o', gemini: 'gemini-1.5-pro', claude: 'claude-sonnet-4-20250514' },
       preferredLanguage: 'en',
       memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.5 },
-      uiPreferences: { theme: 'system', compactMode: false },
       syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300_000, deviceName: null },
       marketplacePreferences: { autoUpdateInstalled: true, allowPrerelease: false },
       version: 1,

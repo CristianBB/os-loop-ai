@@ -48,11 +48,7 @@ export function makeAgentSettings(overrides?: Partial<AgentSettings>): AgentSett
       maxResults: 10,
       minRelevanceScore: 0.5,
     },
-    uiPreferences: {
-      theme: 'system',
-      compactMode: false,
-    },
-    syncPreferences: {
+syncPreferences: {
       enabled: false,
       secretSyncPolicy: 'never',
       syncIntervalMs: 300_000,

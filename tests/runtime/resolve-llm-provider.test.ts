@@ -39,7 +39,6 @@ function makeSettings(overrides: Partial<AgentSettings> = {}): AgentSettings {
     defaultModelPerProvider: { openai: 'gpt-4o' },
     preferredLanguage: 'en',
     memoryRetrievalLimits: { maxResults: 10, minRelevanceScore: 0.6 },
-    uiPreferences: { theme: 'system', compactMode: false },
     syncPreferences: { enabled: false, secretSyncPolicy: 'never', syncIntervalMs: 300000, deviceName: null },
     marketplacePreferences: { autoUpdateInstalled: false, allowPrerelease: false },
     createdAt: '2025-01-01T00:00:00.000Z' as IsoDateString,

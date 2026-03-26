@@ -38,7 +38,6 @@ describe('settings-service', () => {
       expect(settings.compactionThresholds.maxTurns).toBeGreaterThan(0);
       expect(settings.memoryRetrievalLimits.maxResults).toBeGreaterThan(0);
       expect(settings.preferredLanguage).toBe('en');
-      expect(settings.uiPreferences.theme).toBe('system');
       expect(settings.syncPreferences.enabled).toBe(false);
       expect(settings.marketplacePreferences.autoUpdateInstalled).toBe(true);
     });

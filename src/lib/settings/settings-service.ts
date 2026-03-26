@@ -33,10 +33,6 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
       maxResults: 10,
       minRelevanceScore: 0.5,
     },
-    uiPreferences: {
-      theme: 'system',
-      compactMode: false,
-    },
     syncPreferences: {
       enabled: false,
       secretSyncPolicy: 'never',
@@ -93,10 +89,6 @@ export async function updateSettings(
     memoryRetrievalLimits: {
       ...current.memoryRetrievalLimits,
       ...(partial.memoryRetrievalLimits ?? {}),
-    },
-    uiPreferences: {
-      ...current.uiPreferences,
-      ...(partial.uiPreferences ?? {}),
     },
     syncPreferences: {
       ...current.syncPreferences,
