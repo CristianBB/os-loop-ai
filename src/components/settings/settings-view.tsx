@@ -13,6 +13,7 @@ import { FileAccessSection } from './file-access-section';
 import { LongRunningTasksSection } from './long-running-tasks-section';
 import { SchedulerSection } from './scheduler-section';
 import { CapabilityOverviewSection } from './capability-overview-section';
+import { BridgeSettingsSection } from './bridge-settings-section';
 import { useSettingsStore } from '@/stores/settings-store-context';
 import { cn } from '@/lib/ui/cn';
 
@@ -25,6 +26,7 @@ const TABS = [
   { id: 'long-running-tasks', label: 'Long-Running Tasks' },
   { id: 'scheduler', label: 'Scheduler' },
   { id: 'capabilities', label: 'Capabilities' },
+  { id: 'bridge', label: 'Bridge' },
   { id: 'compaction', label: 'Compaction' },
   { id: 'memory', label: 'Memory' },
   { id: 'sync', label: 'Sync' },
@@ -74,6 +76,7 @@ export function SettingsView() {
         {activeTab === 'long-running-tasks' && <LongRunningTasksSection />}
         {activeTab === 'scheduler' && <SchedulerSection />}
         {activeTab === 'capabilities' && <CapabilityOverviewSection />}
+        {activeTab === 'bridge' && <BridgeSettingsSection />}
         {activeTab === 'compaction' && <CompactionSettingsSection />}
         {activeTab === 'memory' && <MemorySettingsSection />}
         {activeTab === 'sync' && <SyncPreferencesSection />}

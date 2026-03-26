@@ -1032,6 +1032,30 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 | `src/stores/settings-store-context.ts` | React context + hooks |
 | `src/components/settings/settings-view.tsx` | Tabbed settings UI |
 | `src/app/settings/page.tsx` | Next.js route |
+| `src/components/settings/bridge-settings-section.tsx` | Bridge settings tab section |
+| `src/components/bridge/bridge-cta.tsx` | Agent-triggered bridge CTA banner |
+| `src/lib/bridge/bridge-status-display.ts` | Pure functions mapping BridgeStatus to UI display values |
+
+### Bridge Settings Tab
+
+The **Bridge** tab in Settings displays:
+
+- **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), discovery port, bridge version, session state, and error details.
+- **Capabilities**: Grid of 6 capability cards (mcp_proxy, filesystem, awake, scheduler, health, version) showing active/inactive status.
+- **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Scheduler, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
+- **Discovery**: Displays the default port range 46321-46330. In development mode, a manual single-port override input is available for local debugging.
+- **Actions**: Download Bridge (OS-specific URL), Open Bridge, Focus Bridge, Open Bridge Settings, Retry Detection, Retry Handshake.
+- **About**: Bridge explanation copy and OS-specific download link.
+
+### Bridge CTA (Agent-Triggered)
+
+The `BridgeCta` component renders contextual banners when the agent recommends or requires the bridge:
+
+- **Required**: Red banner with download/retry actions, no dismiss.
+- **Recommended**: Amber banner with setup/open/retry actions and dismiss.
+- **Optional**: Not rendered.
+
+Adapts actions based on bridge status (not installed → download, outdated → update, available → connected confirmation).
 
 ---
 
