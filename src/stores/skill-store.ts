@@ -10,6 +10,9 @@ import type {
   LlmProvider,
   UUIDv7,
   IsoDateString,
+  SkillFamilyListItem,
+  SkillFamilyDetailView,
+  SkillInstanceUpgradeResult,
 } from '@/types';
 import type {
   SkillPackageRepository,
@@ -20,6 +23,11 @@ import type {
   SecretRecordRepository,
   CredentialBindingRepository,
   OAuthTokenRepository,
+  SkillDefinitionRepository,
+  SkillVersionRepository,
+  SkillInstanceRepository,
+  SecretBindingRepository,
+  TransactionRunner,
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
@@ -52,7 +60,28 @@ import {
   importSkill as ieImportSkill,
   serializeExportPackage,
   deserializeExportPackage,
+  exportSkillV2 as ieExportSkillV2,
+  importSkillV2 as ieImportSkillV2,
+  serializeExportPackage as serializeV2,
+  deserializeExportPackage as deserializeV2,
 } from '@/lib/skills/skill-import-export-service';
+import {
+  getSkillFamilyList,
+  getSkillFamilyDetail,
+  buildInstanceUpgradeResult,
+} from '@/lib/skills/skill-query-service';
+import {
+  createDraftV2 as authoringCreateDraftV2,
+} from '@/lib/skills/skill-authoring-service';
+import {
+  activateSkillV2,
+  disableSkillInstance,
+  enableSkillInstance,
+} from '@/lib/skills/skill-lifecycle-service';
+import {
+  updateSkillInstanceConfiguration,
+  switchSkillInstanceVersion,
+} from '@/lib/skills/skill-instance-service';
 import {
   searchRepositories as marketplaceSearch,
   createRepositoryInstallPlan as marketplaceCreateInstallPlan,
@@ -84,8 +113,13 @@ export interface SkillStoreDeps {
   secretRepo: SecretRecordRepository;
   bindingRepo: CredentialBindingRepository;
   oauthTokenRepo: OAuthTokenRepository;
+  definitionRepo: SkillDefinitionRepository;
+  versionRepo: SkillVersionRepository;
+  instanceRepo: SkillInstanceRepository;
+  secretBindingRepo: SecretBindingRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
+  transactionRunner: TransactionRunner;
 }
 
 export interface SkillStoreState {
@@ -111,6 +145,12 @@ export interface SkillStoreState {
   marketplaceDetailLoading: boolean;
   marketplaceSearchLoading: boolean;
   marketplaceInstallLoading: boolean;
+
+  // --- New domain model state ---
+  families: SkillFamilyListItem[];
+  selectedFamilyDetail: SkillFamilyDetailView | null;
+  activeDefinitionId: UUIDv7 | null;
+  familiesLoading: boolean;
 
   error: string | null;
   packageConfigErrors: string[];
@@ -148,6 +188,19 @@ export interface SkillStoreState {
   forkSkill: (skillId: UUIDv7) => Promise<void>;
   savePackageConfig: (skillId: UUIDv7, config: Record<string, unknown>) => Promise<void>;
   authorizeOAuth: (skillId: UUIDv7, oauthDef: import('@/types/events').SkillSetupOAuthProvider) => Promise<void>;
+
+  // --- New domain model actions ---
+  loadFamilies: (workspaceId: string) => Promise<void>;
+  loadFamilyDetail: (definitionId: UUIDv7) => Promise<void>;
+  selectFamily: (definitionId: UUIDv7 | null) => void;
+  createDraftV2: (input: CreateDraftInput) => Promise<void>;
+  activateDraftV2: (versionId: UUIDv7) => Promise<void>;
+  disableInstance: (instanceId: UUIDv7) => Promise<void>;
+  enableInstance: (instanceId: UUIDv7) => Promise<void>;
+  switchInstanceVersion: (instanceId: UUIDv7, targetVersionId: UUIDv7) => Promise<SkillInstanceUpgradeResult>;
+  updateInstanceConfig: (instanceId: UUIDv7, configValues: Record<string, unknown>, secretBindings?: Array<{ requirementKey: string; vaultSecretRef: string }>) => Promise<void>;
+  exportSkillV2: (definitionId: UUIDv7, versionId?: UUIDv7) => Promise<string>;
+  importSkillV2: (json: string) => Promise<void>;
 }
 
 export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState> {
@@ -164,11 +217,21 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     llmProviderResolver,
     idGen,
     tsGen,
+    definitionRepo,
+    versionRepo,
+    instanceRepo,
+    secretBindingRepo,
+    transactionRunner,
   } = deps;
 
   const authoringDeps = { packageRepo, idGen, tsGen };
   const lifecycleDeps = { packageRepo, skillRegistry, toolRegistry, idGen, tsGen };
   const importExportDeps = { packageRepo, idGen, tsGen };
+  const queryDeps = { definitionRepo, versionRepo, instanceRepo, secretBindingRepo };
+  const v2LifecycleDeps = { definitionRepo, versionRepo, instanceRepo, secretBindingRepo, skillRegistry, toolRegistry, idGen, tsGen, transactionRunner };
+  const v2AuthoringDeps = { definitionRepo, versionRepo, instanceRepo, toolRegistry, idGen, tsGen, transactionRunner };
+  const v2InstanceDeps = { definitionRepo, versionRepo, instanceRepo, secretBindingRepo, idGen, tsGen, transactionRunner };
+  const v2ImportExportDeps = { definitionRepo, versionRepo, idGen, tsGen };
   const repoSourceDeps = { repositorySourceRepo, tsGen };
   const marketplaceDeps = {
     repositoryAdapter,
@@ -187,6 +250,12 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     detailMode: 'none',
     packages: [],
     installedRecords: [],
+
+    // New domain model state
+    families: [],
+    selectedFamilyDetail: null,
+    activeDefinitionId: null,
+    familiesLoading: false,
 
     activeSkillId: null,
 
@@ -648,6 +717,178 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         const result = await flowInitiator.startFlow(oauthDef as import('@/types/skill-manifest').SkillOAuthDefinition);
         await tokenStore.storeToken(oauthDef.providerId, result);
         set({ error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+        throw err;
+      }
+    },
+
+    // --- New domain model actions ---
+
+    async loadFamilies(workspaceId: string) {
+      set({ familiesLoading: true });
+      try {
+        const families = await getSkillFamilyList(queryDeps, workspaceId);
+        set({ families, familiesLoading: false, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ familiesLoading: false, error: msg });
+      }
+    },
+
+    async loadFamilyDetail(definitionId: UUIDv7) {
+      try {
+        const detail = await getSkillFamilyDetail(queryDeps, 'default', definitionId);
+        set({ selectedFamilyDetail: detail, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ selectedFamilyDetail: null, error: msg });
+      }
+    },
+
+    selectFamily(definitionId: UUIDv7 | null) {
+      if (definitionId) {
+        set({
+          activeDefinitionId: definitionId,
+          detailMode: 'skill',
+          activeSkillId: null,
+          selectedMarketplaceSkillRef: null,
+          marketplaceInstallPlan: null,
+          validationResult: null,
+          executionResult: null,
+          packageConfigErrors: [],
+        });
+        // Trigger detail load
+        get().loadFamilyDetail(definitionId);
+      } else {
+        set({
+          activeDefinitionId: null,
+          selectedFamilyDetail: null,
+          detailMode: 'none',
+        });
+      }
+    },
+
+    async createDraftV2(input: CreateDraftInput) {
+      try {
+        const result = await authoringCreateDraftV2(v2AuthoringDeps, input);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        set({
+          families,
+          activeDefinitionId: result.definitionId,
+          detailMode: 'skill',
+          error: null,
+        });
+        get().loadFamilyDetail(result.definitionId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+        throw err;
+      }
+    },
+
+    async activateDraftV2(versionId: UUIDv7) {
+      try {
+        await activateSkillV2(v2LifecycleDeps, versionId);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        const state = get();
+        set({ families, error: null });
+        if (state.activeDefinitionId) {
+          get().loadFamilyDetail(state.activeDefinitionId);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async disableInstance(instanceId: UUIDv7) {
+      try {
+        await disableSkillInstance(v2LifecycleDeps, instanceId);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        const state = get();
+        set({ families, error: null });
+        if (state.activeDefinitionId) {
+          get().loadFamilyDetail(state.activeDefinitionId);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async enableInstance(instanceId: UUIDv7) {
+      try {
+        await enableSkillInstance(v2LifecycleDeps, instanceId);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        const state = get();
+        set({ families, error: null });
+        if (state.activeDefinitionId) {
+          get().loadFamilyDetail(state.activeDefinitionId);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async switchInstanceVersion(instanceId: UUIDv7, targetVersionId: UUIDv7) {
+      try {
+        await switchSkillInstanceVersion(v2InstanceDeps, instanceId, targetVersionId);
+        const upgradeResult = await buildInstanceUpgradeResult(queryDeps, instanceId, targetVersionId);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        const state = get();
+        set({ families, error: null });
+        if (state.activeDefinitionId) {
+          get().loadFamilyDetail(state.activeDefinitionId);
+        }
+        return upgradeResult;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+        throw err;
+      }
+    },
+
+    async updateInstanceConfig(instanceId: UUIDv7, configValues: Record<string, unknown>, secretBindings?) {
+      try {
+        await updateSkillInstanceConfiguration(v2InstanceDeps, {
+          instanceId,
+          configValues,
+          secretBindings,
+        });
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        const state = get();
+        set({ families, error: null });
+        if (state.activeDefinitionId) {
+          get().loadFamilyDetail(state.activeDefinitionId);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async exportSkillV2(definitionId: UUIDv7, versionId?: UUIDv7) {
+      try {
+        const exportPkg = await ieExportSkillV2(v2ImportExportDeps, definitionId, versionId);
+        const json = serializeV2(exportPkg);
+        set({ error: null });
+        return json;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+        throw err;
+      }
+    },
+
+    async importSkillV2(json: string) {
+      try {
+        const exportPkg = deserializeV2(json);
+        await ieImportSkillV2(v2ImportExportDeps, exportPkg);
+        const families = await getSkillFamilyList(queryDeps, 'default');
+        set({ families, error: null });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ error: msg });

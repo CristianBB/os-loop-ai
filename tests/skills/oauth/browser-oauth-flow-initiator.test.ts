@@ -307,4 +307,26 @@ describe('createBrowserOAuthFlowInitiator', () => {
     expect(err.message).toMatch(/popup was blocked/i);
     expect(fetchFn).not.toHaveBeenCalled();
   });
+
+  // --- Test 12: Duplicate postMessage (React StrictMode) ---
+  it('ignores duplicate postMessage for the same state to prevent double token exchange', async () => {
+    fetchFn.mockResolvedValue(new Response(JSON.stringify(makeTokenResponse()), { status: 200 }));
+
+    const initiator = createBrowserOAuthFlowInitiator({ resolveBindingFn, fetchFn });
+    const promise = initiator.startFlow(makeDefinition());
+    await flushMicrotasks();
+
+    const openUrl = getPopupUrl();
+    const state = openUrl.searchParams.get('state')!;
+
+    // Simulate React StrictMode: postMessage fires twice with same code
+    postOAuthMessage({ type: 'oauth_callback', state, code: 'auth-code-123' });
+    postOAuthMessage({ type: 'oauth_callback', state, code: 'auth-code-123' });
+    await flushMicrotasks();
+
+    const result = await promise;
+    expect(result.accessToken).toBe('ya29.mock-access-token');
+    // Token exchange fetch should only be called once
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
 });

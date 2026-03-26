@@ -8,9 +8,11 @@ export type {
   MemoryEntryRepository,
   AgentRunRepository,
   AgentRunStepRepository,
+  RunCheckpointRepository,
   RuntimeEventLogRepository,
   SkillPackageRepository,
   InstalledSkillRepository,
+  RepositorySourceRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
   SecretRecordRepository,
@@ -23,6 +25,14 @@ export type {
   SyncOperationRepository,
   DeviceRecordRepository,
   SyncChangeRecordRepository,
+  VoiceSessionRepository,
+  AgentChangeLogRepository,
+  SkillDefinitionRepository,
+  SkillVersionRepository,
+  SkillInstanceRepository,
+  SecretBindingRepository,
+  SkillNormalizationAuditRepository,
+  SkillReadRepository,
 } from './interfaces';
 
 // Base
@@ -62,3 +72,12 @@ export {
   DexieDeviceRecordRepository,
   DexieSyncChangeRecordRepository,
 } from './sync.repository';
+export { DexieRunCheckpointRepository } from './run-checkpoint.repository';
+export { DexieVoiceSessionRepository } from './voice.repository';
+export { DexieAgentChangeLogRepository } from './change-log.repository';
+export { DexieSkillDefinitionRepository } from './skill-definition.repository';
+export { DexieSkillVersionRepository } from './skill-version.repository';
+export { DexieSkillInstanceRepository } from './skill-instance.repository';
+export { DexieSecretBindingRepository } from './secret-binding.repository';
+export { DexieSkillNormalizationAuditRepository } from './skill-normalization-audit.repository';
+export { CompositeSkillReadRepository } from './skill-read.repository';

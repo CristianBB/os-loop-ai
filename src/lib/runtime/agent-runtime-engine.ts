@@ -338,7 +338,7 @@ export async function executeRun(
             runId,
             timestamp: tsGen(),
             type: 'tool.completed',
-            payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 },
+            payload: { toolId: 'replay-skipped', toolName: toolCall.name, result: skipMsg, duration: 0 },
           });
           continue;
         }
@@ -478,7 +478,7 @@ export async function executeRun(
             runId,
             timestamp: tsGen(),
             type: 'tool.completed',
-            payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) },
+            payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) },
           });
 
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
@@ -519,7 +519,7 @@ export async function executeRun(
             runId,
             timestamp: tsGen(),
             type: 'tool.failed',
-            payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) },
+            payload: { toolId: registration.manifest.id, toolName: toolCall.name, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) },
           });
 
           toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
@@ -809,7 +809,7 @@ export async function executeRunFromCheckpoint(
           if (allCompletedToolCallIds.has(toolCall.id)) {
             const skipMsg = `Replay protection: tool call ${toolCall.id} already executed, skipping`;
             toolResults.push({ callId: toolCall.id, content: skipMsg, isError: false });
-            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 } });
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: 'replay-skipped', toolName: toolCall.name, result: skipMsg, duration: 0 } });
             continue;
           }
 
@@ -863,7 +863,7 @@ export async function executeRunFromCheckpoint(
           try {
             const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
             const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
-            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) } });
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
             toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
             stepNumber++;
             run.toolCallsExecuted = stepNumber;
@@ -875,7 +875,7 @@ export async function executeRunFromCheckpoint(
             if (deps.abortSignal?.aborted) { exitReason = 'cancelled'; run.status = 'cancelled'; run.error = 'Run cancelled'; break; }
           } catch (err) {
             const errorMsg = err instanceof Error ? err.message : String(err);
-            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
             toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
             stepNumber++;
             run.toolCallsExecuted = stepNumber;
@@ -1007,7 +1007,7 @@ export async function executeRunFromCheckpoint(
             runId,
             timestamp: tsGen(),
             type: 'tool.completed',
-            payload: { toolId: 'replay-skipped', result: skipMsg, duration: 0 },
+            payload: { toolId: 'replay-skipped', toolName: toolCall.name, result: skipMsg, duration: 0 },
           });
           continue;
         }
@@ -1071,7 +1071,7 @@ export async function executeRunFromCheckpoint(
         try {
           const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
-          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, result, duration: Math.round(performance.now() - toolPerfStart) } });
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
           stepNumber++;
           run.toolCallsExecuted = stepNumber;
@@ -1091,7 +1091,7 @@ export async function executeRunFromCheckpoint(
           }
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
-          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
+          eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.failed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, error: errorMsg, duration: Math.round(performance.now() - toolPerfStart) } });
           toolResults.push({ callId: toolCall.id, content: errorMsg, isError: true });
           stepNumber++;
           run.toolCallsExecuted = stepNumber;

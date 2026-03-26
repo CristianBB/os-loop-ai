@@ -21,6 +21,7 @@ interface PendingFlow {
   popupRef: Window | null;
   timeoutTimer: ReturnType<typeof setTimeout>;
   pollTimer: ReturnType<typeof setInterval>;
+  exchanging: boolean;
 }
 
 export interface BrowserOAuthFlowDeps {
@@ -45,6 +46,10 @@ export function createBrowserOAuthFlowInitiator(deps: BrowserOAuthFlowDeps): OAu
 
       const pending = pendingFlows.get(state);
       if (!pending) return;
+
+      // Guard against duplicate postMessage (e.g. React StrictMode double-fire)
+      if (pending.exchanging) return;
+      pending.exchanging = true;
 
       if (event.data.error) {
         const errorMsg = event.data.errorDescription
@@ -213,6 +218,7 @@ export function createBrowserOAuthFlowInitiator(deps: BrowserOAuthFlowDeps): OAu
           popupRef: popup,
           timeoutTimer,
           pollTimer,
+          exchanging: false,
         });
       });
     },

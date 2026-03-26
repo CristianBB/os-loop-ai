@@ -1,14 +1,20 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 function OAuthCallbackContent() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<'posting' | 'success' | 'error' | 'no-opener'>('posting');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const sentRef = useRef(false);
 
   useEffect(() => {
+    // Guard against React StrictMode double-fire which would send the
+    // authorization code twice and cause an invalid_grant error.
+    if (sentRef.current) return;
+    sentRef.current = true;
+
     const code = searchParams.get('code');
     const state = searchParams.get('state');
     const error = searchParams.get('error');

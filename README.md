@@ -1106,7 +1106,7 @@ The system prompt is assembled from three layers:
    - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
    - **Capability Explanation Behavior** — 4-tier response structure for "what can you do?" queries: (1) Available now, (2) Available after setup, (3) Installable from marketplace, (4) Not available
    - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
-   - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_uninstall, and marketplace_get_details
+   - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_search_installed, skill_uninstall, and marketplace_get_details
    - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
    - **Self-Modification Rules** — which agent documents can be modified and which require approval
    - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
@@ -1460,7 +1460,8 @@ These tools are registered per-run and provide the model with its full capabilit
 | `memory_write` | Write episodic, semantic, user, or checkpoint memory | Never |
 | `memory_search` | Search stored memories using semantic similarity with category/tag filters | Never |
 | `skill_execute` | Execute an installed skill by ID | Never |
-| `skill_list_installed` | List all installed and active skills | Never |
+| `skill_list_installed` | List all installed and active skills with their inputSchema | Never |
+| `skill_search_installed` | Search installed skills by name/capability/description with hybrid semantic+lexical ranking | Never |
 | `skill_install` | Install a skill from a marketplace repository | Per policy |
 | `skill_uninstall` | Disable and remove an installed skill | Always |
 | `skill_generate_local` | Generate a new local skill from description | Never |
@@ -1470,7 +1471,7 @@ These tools are registered per-run and provide the model with its full capabilit
 | `request_approval` | Explicitly request user approval for an action | Never |
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
 
-Total: **17 tools** (3 built-in + 14 runtime)
+Total: **18 tools** (3 built-in + 15 runtime)
 
 ### Tool Manifest
 
@@ -1549,7 +1550,7 @@ const result = await executeTool(
 | `src/lib/tools/handlers/local-datetime.ts` | `local_datetime` built-in tool |
 | `src/lib/tools/handlers/controlled-http-fetch.ts` | `controlled_http_fetch` built-in tool |
 | `src/lib/tools/handlers/local-storage-inspector.ts` | `local_storage_inspector` built-in tool |
-| `src/lib/tools/handlers/runtime/` | Runtime tool handlers (14 tools: self_modify_document, agent_read_document, memory_write, memory_search, skill_execute, skill_list_installed, skill_install, skill_uninstall, skill_generate_local, skill_update_local, marketplace_search, marketplace_get_details, request_approval, conversation_compact) |
+| `src/lib/tools/handlers/runtime/` | Runtime tool handlers (15 tools: self_modify_document, agent_read_document, memory_write, memory_search, skill_execute, skill_list_installed, skill_search_installed, skill_install, skill_uninstall, skill_generate_local, skill_update_local, marketplace_search, marketplace_get_details, request_approval, conversation_compact) |
 
 ---
 

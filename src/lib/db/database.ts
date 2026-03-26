@@ -27,6 +27,13 @@ import type {
   SyncChangeRecord,
   OAuthTokenRecord,
 } from '@/types';
+import type {
+  SkillDefinitionRecord,
+  SkillVersionRecord,
+  SkillInstanceRecord,
+  SecretBindingRecord,
+  SkillNormalizationAuditRecordRow,
+} from './records/skill-records';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
 
@@ -57,6 +64,11 @@ export class AppDatabase extends Dexie {
   agentChangeLogs!: Table<AgentChangeLog, string>;
   syncChangeRecords!: Table<SyncChangeRecord, string>;
   oauthTokens!: Table<OAuthTokenRecord, string>;
+  skillDefinitions!: Table<SkillDefinitionRecord, string>;
+  skillVersions!: Table<SkillVersionRecord, string>;
+  skillInstances!: Table<SkillInstanceRecord, string>;
+  secretBindings!: Table<SecretBindingRecord, string>;
+  skillNormalizationAudits!: Table<SkillNormalizationAuditRecordRow, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

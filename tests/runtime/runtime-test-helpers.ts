@@ -26,6 +26,7 @@ import type {
   NormalizedMessage,
   ToolDefinition,
   ToolCallRequest,
+  StructuredOutputSchema,
   EmbeddingProvider,
   ApprovalRequest,
   ApprovalDecisionRecord,
@@ -488,6 +489,7 @@ export class StubLlmProvider implements LlmProvider {
   readonly capabilities: LlmProviderCapabilities = {
     streaming: true,
     functionCalling: true,
+    structuredOutput: false,
     vision: false,
     maxContextTokens: 8192,
   };
@@ -507,6 +509,10 @@ export class StubLlmProvider implements LlmProvider {
     this.capturedMessages.push([...messages]);
     this.capturedTools.push([...tools]);
     return this.responses[this.callIndex++] ?? { textContent: '', toolCalls: [], stopReason: 'end_turn' };
+  }
+
+  async generateStructuredResponse(_systemPrompt: string, _messages: NormalizedMessage[], _outputSchema: StructuredOutputSchema): Promise<Record<string, unknown>> {
+    return {};
   }
 
   async *generateResponseStream(systemPrompt: string, messages: NormalizedMessage[], tools: ToolDefinition[]): AsyncGenerator<LlmResponseChunk> {

@@ -8,12 +8,12 @@ export interface SkillExecuteDeps {
 export const SKILL_EXECUTE_MANIFEST: ToolManifest = {
   id: '01942e8f-0000-7000-8000-000000000203' as UUIDv7,
   name: 'skill_execute',
-  description: 'Execute an installed skill by its ID with the given arguments.',
+  description: 'Execute an installed skill by its ID or name with the given arguments.',
   version: '1.0.0',
   inputSchema: {
     type: 'object',
     properties: {
-      skillId: { type: 'string', description: 'The ID of the skill to execute' },
+      skillId: { type: 'string', description: 'The ID or name of the skill to execute' },
       args: { type: 'object', additionalProperties: true, description: 'Arguments to pass to the skill' },
     },
     required: ['skillId', 'args'],

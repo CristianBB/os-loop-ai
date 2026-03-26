@@ -22,6 +22,7 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
       maxContextTokens: 128000,
       supportsVision: true,
       supportsFunctionCalling: true,
+      supportsStructuredOutput: true,
       supportsStreaming: true,
     },
     apiKeySecretName: 'openai-key',
@@ -185,5 +186,41 @@ describe('OpenAiProvider', () => {
     const blob = await provider.capabilities.voiceOutput!.synthesize('Hello', 'alloy');
     expect(blob.constructor.name).toBe('Blob');
     expect(blob.size).toBeGreaterThan(0);
+  });
+
+  it('generateStructuredResponse sends response_format and returns parsed JSON', async () => {
+    let capturedBody: Record<string, unknown> = {};
+    server.use(
+      http.post(`${BASE_URL}/chat/completions`, async ({ request }) => {
+        capturedBody = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({
+          choices: [{ message: { content: '{"name":"test-skill","value":42}' }, finish_reason: 'stop' }],
+        });
+      }),
+    );
+
+    const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
+    const result = await provider.generateStructuredResponse(
+      'system prompt',
+      [{ role: 'user', content: 'generate' }],
+      { name: 'test_schema', schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] } },
+    );
+
+    expect(result).toEqual({ name: 'test-skill', value: 42 });
+    expect(capturedBody.response_format).toEqual({
+      type: 'json_schema',
+      json_schema: {
+        name: 'test_schema',
+        schema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'] },
+        strict: true,
+      },
+    });
+    // Should NOT have tools
+    expect(capturedBody.tools).toBeUndefined();
+  });
+
+  it('declares structuredOutput capability', () => {
+    const provider = new OpenAiProvider(makeConfig(), makeFakeGetApiKey());
+    expect(provider.capabilities.structuredOutput).toBe(true);
   });
 });

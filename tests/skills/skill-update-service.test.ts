@@ -46,6 +46,7 @@ function createMockLlmProvider(textContent: string | null = UPDATED_SKILL_JSON):
     capabilities: {
       streaming: false,
       functionCalling: true,
+      structuredOutput: true,
       vision: false,
       maxContextTokens: 8000,
     },
@@ -54,6 +55,10 @@ function createMockLlmProvider(textContent: string | null = UPDATED_SKILL_JSON):
       toolCalls: [],
       stopReason: 'end_turn',
     })),
+    generateStructuredResponse: vi.fn(async (): Promise<Record<string, unknown>> => {
+      if (!textContent) throw new Error('LLM returned empty response when updating skill');
+      return JSON.parse(textContent) as Record<string, unknown>;
+    }),
     async *generateResponseStream() {
       yield { type: 'done' as const, stopReason: 'end_turn' as const };
     },
@@ -81,7 +86,7 @@ describe('SkillUpdateService', () => {
     await packageRepo.put(existingPkg);
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.register(existingPkg);
+    skillRegistry.registerLegacy(existingPkg);
 
     deps = {
       llmProvider: mockLlm,
@@ -121,7 +126,7 @@ describe('SkillUpdateService', () => {
   it('includes current skill definition in LLM prompt', async () => {
     await updateSkillWithLlm(deps, existingPkg.id, { description: 'add filter' });
 
-    const generateFn = mockLlm.generateResponse as ReturnType<typeof vi.fn>;
+    const generateFn = mockLlm.generateStructuredResponse as ReturnType<typeof vi.fn>;
     const [, messages] = generateFn.mock.calls[0];
     expect(messages[0].content).toContain('gmail-reader');
     expect(messages[0].content).toContain('email-read');
@@ -130,14 +135,18 @@ describe('SkillUpdateService', () => {
   it('includes requested changes in LLM prompt', async () => {
     await updateSkillWithLlm(deps, existingPkg.id, { addFilter: true, maxResults: 50 });
 
-    const generateFn = mockLlm.generateResponse as ReturnType<typeof vi.fn>;
+    const generateFn = mockLlm.generateStructuredResponse as ReturnType<typeof vi.fn>;
     const [, messages] = generateFn.mock.calls[0];
     expect(messages[0].content).toContain('addFilter');
     expect(messages[0].content).toContain('50');
   });
 
-  it('propagates LLM parse errors', async () => {
-    deps.llmProvider = createMockLlmProvider('This is not JSON at all');
+  it('propagates structured output errors', async () => {
+    const errorProvider: LlmProvider = {
+      ...createMockLlmProvider(),
+      generateStructuredResponse: vi.fn(async () => { throw new Error('Failed to parse structured output'); }),
+    };
+    deps.llmProvider = errorProvider;
     await expect(
       updateSkillWithLlm(deps, existingPkg.id, {}),
     ).rejects.toThrow(/Failed to parse/);

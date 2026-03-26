@@ -15,6 +15,7 @@ import type { WasmModuleCache } from './host/host-wasm-capability';
 import { compileSkillModule } from './sandbox/skill-compiler';
 import { createSkillSandbox } from './sandbox/skill-sandbox';
 import { createHostCapabilities } from './host';
+import { normalizeArgsToSchema } from './skill-args-normalizer';
 
 export interface SkillModuleExecutorDeps {
   toolRegistry: ToolRegistry;
@@ -152,10 +153,11 @@ export async function executeSkillModule(
       timeout: definition.timeout,
     });
 
-    // Step 4: Execute
+    // Step 4: Execute (normalize args to match the declared inputSchema)
+    const normalizedArgs = normalizeArgsToSchema(definition.args, pkg.manifest.inputSchema);
     let result: unknown;
     try {
-      result = await sandbox.execute(definition.args);
+      result = await sandbox.execute(normalizedArgs);
     } finally {
       // Step 5: Always dispose
       sandbox.dispose();

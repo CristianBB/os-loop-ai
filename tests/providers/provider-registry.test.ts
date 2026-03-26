@@ -12,6 +12,7 @@ function makeFakeProvider(
     capabilities: {
       streaming: true,
       functionCalling: true,
+      structuredOutput: true,
       vision: false,
       maxContextTokens: 128000,
       ...caps,
@@ -22,6 +23,9 @@ function makeFakeProvider(
       _tools: ToolDefinition[],
     ): Promise<LlmResponse> {
       return { textContent: 'hello', toolCalls: [], stopReason: 'end_turn' };
+    },
+    async generateStructuredResponse(): Promise<Record<string, unknown>> {
+      return {};
     },
     async *generateResponseStream(
       _systemPrompt: string,

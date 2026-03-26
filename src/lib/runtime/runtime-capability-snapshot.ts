@@ -32,6 +32,7 @@ export interface RuntimeCapabilitySnapshotInput {
     name: string;
     description: string;
     capabilities: string[];
+    inputSchema: Record<string, unknown>;
   }>;
   memoryCount: number;
   hasApiKey: boolean;

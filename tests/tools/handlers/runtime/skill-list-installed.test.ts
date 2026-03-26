@@ -34,8 +34,8 @@ describe('skill_list_installed tool', () => {
 
   it('returns installed skills with correct shape', async () => {
     const installed = [
-      { id: 'skill-1', name: 'Web Search', description: 'Search the web', capabilities: ['search'] },
-      { id: 'skill-2', name: 'Code Review', description: 'Review code', capabilities: ['review', 'lint'] },
+      { id: 'skill-1', name: 'Web Search', description: 'Search the web', capabilities: ['search'], inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+      { id: 'skill-2', name: 'Code Review', description: 'Review code', capabilities: ['review', 'lint'], inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] } },
     ];
     const handler = createSkillListInstalledHandler({
       listInstalled: async () => installed,
@@ -49,12 +49,23 @@ describe('skill_list_installed tool', () => {
   it('output validates against outputSchema', async () => {
     const handler = createSkillListInstalledHandler({
       listInstalled: async () => [
-        { id: 'skill-1', name: 'Test', description: 'A test skill', capabilities: ['test'] },
+        { id: 'skill-1', name: 'Test', description: 'A test skill', capabilities: ['test'], inputSchema: {} },
       ],
     });
     const result = await handler.execute({}, context);
     const validation = validateAgainstSchema(result, SKILL_LIST_INSTALLED_MANIFEST.outputSchema);
     expect(validation.valid).toBe(true);
+  });
+
+  it('includes inputSchema for each skill', async () => {
+    const schema = { type: 'object', properties: { action: { type: 'string', enum: ['list', 'get'] } }, required: ['action'] };
+    const handler = createSkillListInstalledHandler({
+      listInstalled: async () => [
+        { id: 'skill-1', name: 'gmail', description: 'Gmail skill', capabilities: ['email'], inputSchema: schema },
+      ],
+    });
+    const result = (await handler.execute({}, context)) as { skills: Array<{ inputSchema: Record<string, unknown> }> };
+    expect(result.skills[0].inputSchema).toEqual(schema);
   });
 
   it('output validates against outputSchema when empty', async () => {

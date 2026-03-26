@@ -1,62 +1,57 @@
 import type { SkillPackage } from '@/types';
+import type { SkillDefinition } from '@/types/skill-definition';
+import type { SkillVersion } from '@/types/skill-version';
+import type { SkillInstance } from '@/types/skill-instance';
 
 export interface SkillRegistration {
+  definition: SkillDefinition;
+  version: SkillVersion;
+  instance: SkillInstance;
+  /** @deprecated Use definition/version/instance fields instead */
   package: SkillPackage;
 }
 
 export interface SkillRegistry {
-  register(pkg: SkillPackage): void;
-  unregister(skillId: string): void;
-  resolve(skillId: string): SkillRegistration | undefined;
+  register(definition: SkillDefinition, version: SkillVersion, instance: SkillInstance): void;
+  /** @deprecated Use register(definition, version, instance) instead */
+  registerLegacy(pkg: SkillPackage): void;
+  unregister(instanceId: string): void;
+  resolve(instanceId: string): SkillRegistration | undefined;
+  /** Resolve by ID first, then slug, then name. Use when the input may be either. */
+  resolveFlexible(idOrName: string): SkillRegistration | undefined;
+  resolveBySlug(slug: string): SkillRegistration | undefined;
+  /** @deprecated Use resolveBySlug instead */
   resolveByName(name: string): SkillRegistration | undefined;
   resolveByCapability(capability: string): SkillRegistration[];
   list(): SkillRegistration[];
-  summaries(): Array<{ id: string; name: string; description: string; capabilities: string[] }>;
+  summaries(): Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }>;
 }
 
-const REGISTRABLE_STATES = new Set(['ready', 'installed', 'configured', 'update_available']);
+const REGISTRABLE_INSTANCE_STATUSES = new Set(['ready']);
+const REGISTRABLE_LEGACY_STATES = new Set(['ready', 'installed', 'configured', 'update_available']);
 
 export function createSkillRegistry(): SkillRegistry {
   const byId = new Map<string, SkillRegistration>();
+  const slugToId = new Map<string, string>();
   const nameToId = new Map<string, string>();
   const capabilityIndex = new Map<string, Set<string>>();
 
-  function register(pkg: SkillPackage): void {
-    if (!REGISTRABLE_STATES.has(pkg.lifecycleState)) {
-      throw new Error(
-        `Cannot register skill "${pkg.name}" with state "${pkg.lifecycleState}". Must be one of: ${[...REGISTRABLE_STATES].join(', ')}`,
-      );
-    }
-
-    if (nameToId.has(pkg.name)) {
-      throw new Error(`Skill name "${pkg.name}" is already registered`);
-    }
-
-    const registration: SkillRegistration = { package: pkg };
-    byId.set(pkg.id, registration);
-    nameToId.set(pkg.name, pkg.id);
-
-    for (const cap of pkg.manifest.capabilities ?? []) {
+  function addToCapabilityIndex(capabilities: string[], id: string): void {
+    for (const cap of capabilities) {
       let ids = capabilityIndex.get(cap);
       if (!ids) {
         ids = new Set();
         capabilityIndex.set(cap, ids);
       }
-      ids.add(pkg.id);
+      ids.add(id);
     }
   }
 
-  function unregister(skillId: string): void {
-    const reg = byId.get(skillId);
-    if (!reg) return;
-
-    byId.delete(skillId);
-    nameToId.delete(reg.package.name);
-
-    for (const cap of reg.package.manifest.capabilities ?? []) {
+  function removeFromCapabilityIndex(capabilities: string[], id: string): void {
+    for (const cap of capabilities) {
       const ids = capabilityIndex.get(cap);
       if (ids) {
-        ids.delete(skillId);
+        ids.delete(id);
         if (ids.size === 0) {
           capabilityIndex.delete(cap);
         }
@@ -64,8 +59,74 @@ export function createSkillRegistry(): SkillRegistry {
     }
   }
 
-  function resolve(skillId: string): SkillRegistration | undefined {
-    return byId.get(skillId);
+  function register(definition: SkillDefinition, version: SkillVersion, instance: SkillInstance): void {
+    if (!REGISTRABLE_INSTANCE_STATUSES.has(instance.status)) {
+      throw new Error(
+        `Cannot register skill "${definition.slug}" with instance status "${instance.status}". Must be one of: ${[...REGISTRABLE_INSTANCE_STATUSES].join(', ')}`,
+      );
+    }
+
+    if (slugToId.has(definition.slug)) {
+      throw new Error(`Skill slug "${definition.slug}" is already registered`);
+    }
+
+    // Build legacy SkillPackage shim for backward compatibility
+    const legacyPkg = buildLegacyPackage(definition, version, instance);
+
+    const registration: SkillRegistration = { definition, version, instance, package: legacyPkg };
+    byId.set(instance.id, registration);
+    slugToId.set(definition.slug, instance.id);
+    nameToId.set(definition.slug, instance.id);
+
+    const capabilities = version.manifest.capabilities ?? [];
+    addToCapabilityIndex(capabilities, instance.id);
+  }
+
+  function registerLegacy(pkg: SkillPackage): void {
+    if (!REGISTRABLE_LEGACY_STATES.has(pkg.lifecycleState)) {
+      throw new Error(
+        `Cannot register skill "${pkg.name}" with state "${pkg.lifecycleState}". Must be one of: ${[...REGISTRABLE_LEGACY_STATES].join(', ')}`,
+      );
+    }
+
+    if (nameToId.has(pkg.name)) {
+      throw new Error(`Skill name "${pkg.name}" is already registered`);
+    }
+
+    const { definition, version, instance } = buildFromLegacyPackage(pkg);
+    const registration: SkillRegistration = { definition, version, instance, package: pkg };
+    byId.set(pkg.id, registration);
+    nameToId.set(pkg.name, pkg.id);
+    slugToId.set(pkg.name, pkg.id);
+
+    const capabilities = pkg.manifest.capabilities ?? [];
+    addToCapabilityIndex(capabilities, pkg.id);
+  }
+
+  function unregister(id: string): void {
+    const reg = byId.get(id);
+    if (!reg) return;
+
+    byId.delete(id);
+    slugToId.delete(reg.definition.slug);
+    nameToId.delete(reg.definition.slug);
+
+    const capabilities = reg.version.manifest.capabilities ?? [];
+    removeFromCapabilityIndex(capabilities, id);
+  }
+
+  function resolve(id: string): SkillRegistration | undefined {
+    return byId.get(id);
+  }
+
+  function resolveFlexible(idOrName: string): SkillRegistration | undefined {
+    return byId.get(idOrName) ?? resolveBySlug(idOrName) ?? resolveByName(idOrName);
+  }
+
+  function resolveBySlug(slug: string): SkillRegistration | undefined {
+    const id = slugToId.get(slug);
+    if (!id) return undefined;
+    return byId.get(id);
   }
 
   function resolveByName(name: string): SkillRegistration | undefined {
@@ -89,14 +150,106 @@ export function createSkillRegistry(): SkillRegistry {
     return [...byId.values()];
   }
 
-  function summaries(): Array<{ id: string; name: string; description: string; capabilities: string[] }> {
-    return [...byId.values()].map(({ package: pkg }) => ({
-      id: pkg.id,
-      name: pkg.name,
-      description: pkg.description,
-      capabilities: pkg.manifest.capabilities ?? [],
+  function summaries(): Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }> {
+    return [...byId.values()].map((reg) => ({
+      id: reg.definition.id,
+      name: reg.definition.slug,
+      description: reg.definition.description,
+      capabilities: reg.version.manifest.capabilities ?? [],
+      inputSchema: reg.version.manifest.inputSchema,
     }));
   }
 
-  return { register, unregister, resolve, resolveByName, resolveByCapability, list, summaries };
+  return { register, registerLegacy, unregister, resolve, resolveFlexible, resolveBySlug, resolveByName, resolveByCapability, list, summaries };
+}
+
+function buildLegacyPackage(definition: SkillDefinition, version: SkillVersion, instance: SkillInstance): SkillPackage {
+  return {
+    id: instance.id,
+    name: definition.slug,
+    description: definition.description,
+    version: version.version,
+    sourceType: definition.sourceType,
+    lifecycleState: instance.status === 'ready' ? 'ready' : 'draft',
+    sourceRepositoryUrl: null,
+    author: version.createdBy,
+    authorship: { origin: version.createdBy === 'agent' ? 'agent' : 'user' },
+    moduleSource: version.moduleSource,
+    manifest: version.manifest,
+    compiledModule: version.compiledModule,
+    config: instance.configValues as Record<string, unknown> | null,
+    configSchema: version.configSchema,
+    runtimeDependencies: version.runtimeDependencies,
+    requiredTools: version.requiredTools,
+    docs: version.docs,
+    trustMetadata: null,
+    installedAt: instance.createdAt,
+    forkedFrom: null,
+    createdAt: definition.createdAt,
+    updatedAt: instance.updatedAt,
+  };
+}
+
+function buildFromLegacyPackage(pkg: SkillPackage): { definition: SkillDefinition; version: SkillVersion; instance: SkillInstance } {
+  const now = pkg.updatedAt;
+  const definition: SkillDefinition = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    slug: pkg.name,
+    displayName: pkg.name,
+    description: pkg.description,
+    sourceType: pkg.sourceType,
+    lifecycleStatus: pkg.lifecycleState === 'draft' ? 'draft' : 'ready',
+    latestVersionId: pkg.id as any,
+    defaultInstanceId: pkg.id as any,
+    tags: [],
+    archivedAt: null,
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  const version: SkillVersion = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    skillDefinitionId: pkg.id as any,
+    version: pkg.version,
+    status: pkg.lifecycleState === 'draft' ? 'draft' : 'ready',
+    manifest: pkg.manifest as any,
+    moduleSource: pkg.moduleSource,
+    compiledModule: pkg.compiledModule,
+    configSchema: pkg.configSchema,
+    secretRequirements: [],
+    capabilitySummary: pkg.manifest.capabilities ?? [],
+    changelog: null,
+    compatibilityHash: 'empty',
+    runtimeDependencies: pkg.runtimeDependencies,
+    requiredTools: pkg.requiredTools,
+    docs: pkg.docs,
+    createdBy: pkg.authorship.origin === 'agent' ? 'agent' : 'user',
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  const instance: SkillInstance = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    skillDefinitionId: pkg.id as any,
+    selectedVersionId: pkg.id as any,
+    instanceKey: pkg.name,
+    displayName: pkg.name,
+    purpose: null,
+    status: pkg.lifecycleState === 'ready' || pkg.lifecycleState === 'installed' || pkg.lifecycleState === 'configured' ? 'ready' : 'draft',
+    isDefault: true,
+    configValues: pkg.config ?? {},
+    lastValidationAt: null,
+    lastUsedAt: null,
+    archivedAt: null,
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  return { definition, version, instance };
 }

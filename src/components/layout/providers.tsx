@@ -38,8 +38,13 @@ import {
   DexieApprovalRequestRepository,
   DexieApprovalDecisionRepository,
 } from '@/lib/db/repositories/approval.repository';
+import { DexieSkillDefinitionRepository } from '@/lib/db/repositories/skill-definition.repository';
+import { DexieSkillVersionRepository } from '@/lib/db/repositories/skill-version.repository';
+import { DexieSkillInstanceRepository } from '@/lib/db/repositories/skill-instance.repository';
+import { DexieSecretBindingRepository } from '@/lib/db/repositories/secret-binding.repository';
 import { DexieAgentChangeLogRepository } from '@/lib/db/repositories/change-log.repository';
 import { DexieRunCheckpointRepository } from '@/lib/db/repositories/run-checkpoint.repository';
+import { DexieTransactionRunner } from '@/lib/db/transaction-runner';
 import { createRunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
 import { RunRuntimeManagerContext } from '@/stores/run-runtime-manager-context';
 import { createChatStore } from '@/stores/chat-store';
@@ -132,6 +137,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const repositorySourceRepo = new DexieRepositorySourceRepository(db.repositorySources);
     const runCheckpointRepo = new DexieRunCheckpointRepository(db.runCheckpoints);
 
+    const definitionRepo = new DexieSkillDefinitionRepository(db.skillDefinitions);
+    const versionRepo = new DexieSkillVersionRepository(db.skillVersions);
+    const instanceRepo = new DexieSkillInstanceRepository(db.skillInstances);
+    const secretBindingRepo = new DexieSecretBindingRepository(db.secretBindings);
+    const transactionRunner = new DexieTransactionRunner(db);
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -156,6 +167,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       bindingRepo,
       oauthTokenRepo,
       runCheckpointRepo,
+      definitionRepo,
+      versionRepo,
+      instanceRepo,
+      secretBindingRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -205,8 +220,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       secretRepo,
       bindingRepo,
       oauthTokenRepo,
+      definitionRepo,
+      versionRepo,
+      instanceRepo,
+      secretBindingRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
+      transactionRunner,
     });
 
     const settings = createSettingsStore({
@@ -253,6 +273,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       approvalDecisionRepo,
       changeLogRepo,
       secretRepo,
+      definitionRepo,
+      versionRepo,
+      instanceRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -314,7 +337,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       runCheckpointRepo,
       approvalRequestRepo,
       approvalDecisionRepo,
-      eventBus: bus,
     };
   }, []);
 
@@ -325,6 +347,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
     runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
     approvalRequestRepo, approvalDecisionRepo,
   } = stores;
+
+  // Auto-refresh skill store when the runtime generates, updates, or installs skills
+  useEffect(() => {
+    const refresh = () => {
+      skillStore.getState().loadPackages();
+      skillStore.getState().loadFamilies('default');
+    };
+    const unsubs = [
+      eventBus.subscribe('skill.generate.completed', refresh),
+      eventBus.subscribe('skill.install.completed', refresh),
+      eventBus.subscribe('run.completed', refresh),
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, [eventBus, skillStore]);
 
   useEffect(() => {
     let loaded = false;
@@ -359,6 +395,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         skillStore.getState().loadPackages();
         skillStore.getState().loadInstalledRecords();
         skillStore.getState().loadRepositorySources();
+        skillStore.getState().loadFamilies('default');
         settingsStore.getState().loadSettings();
         approvalStore.getState().loadPendingApprovals();
         schedulerStore.getState().loadTasks();

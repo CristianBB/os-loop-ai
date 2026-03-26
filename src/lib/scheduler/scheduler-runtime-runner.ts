@@ -21,6 +21,9 @@ import type {
   SecretRecordRepository,
   ApprovalRequestRepository,
   ApprovalDecisionRepository,
+  SkillDefinitionRepository,
+  SkillVersionRepository,
+  SkillInstanceRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { loadAgentStateBundle } from '@/lib/agent/services/agent-state-bundle';
@@ -84,6 +87,9 @@ export interface SchedulerRuntimeRunnerDeps {
   approvalDecisionRepo?: ApprovalDecisionRepository;
   changeLogRepo: AgentChangeLogRepository;
   secretRepo: SecretRecordRepository;
+  definitionRepo?: SkillDefinitionRepository;
+  versionRepo?: SkillVersionRepository;
+  instanceRepo?: SkillInstanceRepository;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -122,7 +128,7 @@ export function createSchedulerRuntimeRunner(
     const toolRegistry = createToolRegistry();
     const skillRegistry = createSkillRegistry();
 
-    await registerInstalledSkills(skillRegistry, deps.packageRepo);
+    await registerInstalledSkills(skillRegistry, deps.packageRepo, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
 
     const marketplaceHandler = createMarketplaceHandler({
       marketplaceServiceDeps: {
@@ -178,6 +184,7 @@ export function createSchedulerRuntimeRunner(
       execute: async (skillId, args) => {
         const skill = skillRegistry.resolve(skillId);
         if (!skill) throw new Error(`Skill not found: ${skillId}`);
+        const resolvedSkillId = skill.instance.id;
         const execResult = await executeSkillModule(
           {
             toolRegistry,
@@ -199,17 +206,17 @@ export function createSchedulerRuntimeRunner(
             fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
           },
           {
-            skillId: skillId as UUIDv7,
+            skillId: resolvedSkillId,
             executionId: deps.idGen(),
             runId: deps.idGen(),
             args,
             timeout: 30_000,
           },
           {
-            manifest: skill.package.manifest,
-            moduleSource: skill.package.moduleSource,
-            compiledModule: skill.package.compiledModule,
-            skillName: skill.package.name,
+            manifest: skill.version.manifest,
+            moduleSource: skill.version.moduleSource,
+            compiledModule: skill.version.compiledModule,
+            skillName: skill.definition.slug,
           },
         );
         return {
@@ -489,11 +496,38 @@ function createDefaultSchedulerSummarizer(): Summarizer {
 async function registerInstalledSkills(
   skillRegistry: ReturnType<typeof createSkillRegistry>,
   packageRepo: SkillPackageRepository,
+  definitionRepo?: SkillDefinitionRepository,
+  versionRepo?: SkillVersionRepository,
+  instanceRepo?: SkillInstanceRepository,
 ): Promise<void> {
+  // New domain model: register from SkillDefinition → SkillVersion → SkillInstance
+  if (definitionRepo && versionRepo && instanceRepo) {
+    const definitions = await definitionRepo.getAll();
+    for (const def of definitions) {
+      if (def.lifecycleStatus === 'archived') continue;
+      try {
+        const instances = await instanceRepo.getByDefinitionId(def.id);
+        const defaultInst = def.defaultInstanceId
+          ? instances.find((i) => i.id === def.defaultInstanceId && i.status === 'ready')
+          : undefined;
+        const candidate = defaultInst ?? instances.find((i) => i.status === 'ready');
+        if (!candidate) continue;
+
+        const version = await versionRepo.get(candidate.selectedVersionId);
+        if (!version) continue;
+
+        skillRegistry.register(def, version, candidate);
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  // Legacy: register from SkillPackage
   const packages = await packageRepo.getAll();
   for (const pkg of packages) {
     try {
-      skillRegistry.register(pkg);
+      skillRegistry.registerLegacy(pkg);
     } catch {
       continue;
     }

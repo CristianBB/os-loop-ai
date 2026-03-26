@@ -1,4 +1,5 @@
-import type { LlmProvider, LlmProviderCapabilities, LlmResponse, LlmResponseChunk, NormalizedMessage, ToolDefinition } from '@/types';
+import type { LlmProvider, LlmProviderCapabilities, LlmResponse, LlmResponseChunk, NormalizedMessage, ToolDefinition, StructuredOutputSchema } from '@/types';
+import { ProviderError } from '@/lib/providers/provider-error';
 
 export class LocalFallbackProvider implements LlmProvider {
   readonly id = 'local-fallback';
@@ -6,6 +7,7 @@ export class LocalFallbackProvider implements LlmProvider {
   readonly capabilities: LlmProviderCapabilities = {
     streaming: true,
     functionCalling: false,
+    structuredOutput: false,
     vision: false,
     maxContextTokens: 8192,
   };
@@ -20,6 +22,19 @@ export class LocalFallbackProvider implements LlmProvider {
       toolCalls: [],
       stopReason: 'end_turn',
     };
+  }
+
+  async generateStructuredResponse(
+    _systemPrompt: string,
+    _messages: NormalizedMessage[],
+    _outputSchema: StructuredOutputSchema,
+  ): Promise<Record<string, unknown>> {
+    throw new ProviderError({
+      code: 'unsupported_capability',
+      message: 'Local fallback provider does not support structured output',
+      providerId: this.id,
+      vendor: 'openai',
+    });
   }
 
   async *generateResponseStream(

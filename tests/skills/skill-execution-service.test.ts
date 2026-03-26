@@ -168,7 +168,7 @@ describe('SkillExecutionService', () => {
         lifecycleState: 'installed',
         moduleSource: 'exports.execute = async function(ctx) { return "from-nested"; };',
       });
-      skillRegistry.register(nestedPkg);
+      skillRegistry.registerLegacy(nestedPkg);
       const deps = makeDeps({ skillRegistry });
 
       const moduleSource = `

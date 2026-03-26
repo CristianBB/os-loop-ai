@@ -70,7 +70,7 @@ describe('SkillActionsBar', () => {
   it('shows disable button for installed package', async () => {
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.register(pkg);
+    deps.skillRegistry.registerLegacy(pkg);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 
@@ -81,7 +81,7 @@ describe('SkillActionsBar', () => {
   it('shows delete button for installed package', async () => {
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.register(pkg);
+    deps.skillRegistry.registerLegacy(pkg);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 
@@ -93,7 +93,7 @@ describe('SkillActionsBar', () => {
     const user = userEvent.setup();
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.register(pkg);
+    deps.skillRegistry.registerLegacy(pkg);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 

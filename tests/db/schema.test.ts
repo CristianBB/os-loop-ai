@@ -7,8 +7,21 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has four versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4']);
+  it('has five versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('version 5 adds skill domain tables', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[5]);
+    expect(tables).toContain('skillDefinitions');
+    expect(tables).toContain('skillVersions');
+    expect(tables).toContain('skillInstances');
+    expect(tables).toContain('secretBindings');
+    expect(SCHEMA_VERSIONS[5].skillDefinitions).toContain('&id');
+    expect(SCHEMA_VERSIONS[5].skillDefinitions).toContain('[workspaceId+slug]');
+    expect(SCHEMA_VERSIONS[5].skillVersions).toContain('[workspaceId+skillDefinitionId+version]');
+    expect(SCHEMA_VERSIONS[5].skillInstances).toContain('[workspaceId+instanceKey]');
+    expect(SCHEMA_VERSIONS[5].secretBindings).toContain('[workspaceId+skillInstanceId+requirementKey]');
   });
 
   it('version 1 declares all 25 tables', () => {

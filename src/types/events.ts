@@ -101,12 +101,14 @@ export interface ToolProgressPayload {
 
 export interface ToolCompletedPayload {
   toolId: string;
+  toolName: string;
   result: unknown;
   duration: number;
 }
 
 export interface ToolFailedPayload {
   toolId: string;
+  toolName: string;
   error: string;
   duration: number;
 }

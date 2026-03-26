@@ -11,6 +11,7 @@ import type {
   RealtimeConversationCapability,
   RealtimeConfig,
   RealtimeSession,
+  StructuredOutputSchema,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
@@ -64,6 +65,7 @@ export class OpenAiProvider implements LlmProvider {
     this.capabilities = {
       streaming: config.model.supportsStreaming,
       functionCalling: config.model.supportsFunctionCalling,
+      structuredOutput: config.model.supportsStructuredOutput ?? false,
       vision: config.model.supportsVision,
       maxContextTokens: config.model.maxContextTokens,
       voiceInput,
@@ -233,6 +235,70 @@ export class OpenAiProvider implements LlmProvider {
     }
 
     yield { type: 'done', stopReason };
+  }
+
+  async generateStructuredResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    outputSchema: StructuredOutputSchema,
+  ): Promise<Record<string, unknown>> {
+    const apiKey = await this.getApiKey();
+    const oaiMessages = toOaiMessages([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const body: Record<string, unknown> = {
+      model: this.config.model.modelId,
+      messages: oaiMessages,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: outputSchema.name,
+          schema: outputSchema.schema,
+          strict: true,
+        },
+      },
+    };
+
+    const response = await this.fetchWithErrorHandling(
+      `${this.baseUrl}/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+
+    const result = (await response.json()) as {
+      choices: Array<{
+        message: { content: string | null };
+      }>;
+    };
+
+    const content = result.choices[0]?.message?.content;
+    if (!content) {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'No content in structured output response',
+        providerId: this.id,
+        vendor: 'openai',
+      });
+    }
+
+    try {
+      return JSON.parse(content) as Record<string, unknown>;
+    } catch {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'Failed to parse structured output as JSON',
+        providerId: this.id,
+        vendor: 'openai',
+      });
+    }
   }
 
   private async fetchWithErrorHandling(

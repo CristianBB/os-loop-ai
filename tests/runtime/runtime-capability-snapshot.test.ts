@@ -16,6 +16,7 @@ function makeMockProvider(overrides: Partial<Omit<LlmProvider, 'capabilities'>> 
     capabilities: {
       streaming: true,
       functionCalling: true,
+      structuredOutput: true,
       vision: true,
       maxContextTokens: 128000,
       ...capOverrides,
@@ -26,6 +27,9 @@ function makeMockProvider(overrides: Partial<Omit<LlmProvider, 'capabilities'>> 
       _tools: ToolDefinition[],
     ): Promise<LlmResponse> {
       return { textContent: '', toolCalls: [], stopReason: 'end_turn' };
+    },
+    async generateStructuredResponse(): Promise<Record<string, unknown>> {
+      return {};
     },
     async *generateResponseStream(
       _systemPrompt: string,

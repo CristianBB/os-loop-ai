@@ -48,11 +48,20 @@ export interface LlmResponse {
   stopReason: 'end_turn' | 'tool_use';
 }
 
+// --- Structured Output ---
+
+export interface StructuredOutputSchema {
+  name: string;
+  description?: string;
+  schema: Record<string, unknown>;
+}
+
 // --- LLM Provider ---
 
 export interface LlmProviderCapabilities {
   streaming: boolean;
   functionCalling: boolean;
+  structuredOutput: boolean;
   vision: boolean;
   maxContextTokens: number;
   voiceInput?: VoiceInputCapability;
@@ -76,6 +85,12 @@ export interface LlmProvider {
     messages: NormalizedMessage[],
     tools: ToolDefinition[],
   ): AsyncGenerator<LlmResponseChunk>;
+
+  generateStructuredResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    outputSchema: StructuredOutputSchema,
+  ): Promise<Record<string, unknown>>;
 }
 
 // --- Voice capabilities ---

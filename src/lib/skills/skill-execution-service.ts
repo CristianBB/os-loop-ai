@@ -247,7 +247,7 @@ function buildExecutionContext(
           skillId: skillId as UUIDv7,
           executionId: deps.idGen(),
         },
-        registration.package.moduleSource,
+        registration.version.moduleSource,
         nestedState,
       );
 

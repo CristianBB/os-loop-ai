@@ -6,6 +6,7 @@ import type {
   ToolDefinition,
   ToolCallRequest,
   NormalizedMessage,
+  StructuredOutputSchema,
 } from '@/types';
 import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
@@ -53,6 +54,7 @@ export class GeminiProvider implements LlmProvider {
     this.capabilities = {
       streaming: config.model.supportsStreaming,
       functionCalling: config.model.supportsFunctionCalling,
+      structuredOutput: config.model.supportsStructuredOutput ?? false,
       vision: config.model.supportsVision,
       maxContextTokens: config.model.maxContextTokens,
     };
@@ -197,6 +199,60 @@ export class GeminiProvider implements LlmProvider {
     }
 
     yield { type: 'done', stopReason: hasToolCalls ? 'tool_use' : 'end_turn' };
+  }
+
+  async generateStructuredResponse(
+    systemPrompt: string,
+    messages: NormalizedMessage[],
+    outputSchema: StructuredOutputSchema,
+  ): Promise<Record<string, unknown>> {
+    const apiKey = await this.getApiKey();
+    const { systemInstruction, contents } = toGeminiRequest([
+      { role: 'system', content: systemPrompt },
+      ...messages,
+    ]);
+
+    const url = `${this.baseUrl}/models/${this.config.model.modelId}:generateContent?key=${apiKey}`;
+
+    const body: Record<string, unknown> = {
+      systemInstruction,
+      contents,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: outputSchema.schema,
+      },
+    };
+
+    const response = await this.fetchWithErrorHandling(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const result = (await response.json()) as {
+      candidates: Array<{ content: { parts: GeminiPart[] } }>;
+    };
+
+    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'No text in structured output response',
+        providerId: this.id,
+        vendor: 'gemini',
+      });
+    }
+
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new ProviderError({
+        code: 'invalid_response',
+        message: 'Failed to parse structured output as JSON',
+        providerId: this.id,
+        vendor: 'gemini',
+      });
+    }
   }
 
   private async fetchWithErrorHandling(

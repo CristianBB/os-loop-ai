@@ -1,3 +1,5 @@
+export type { TransactionRunner } from '@/lib/db/transaction-runner';
+
 import type {
   UUIDv7,
   IsoDateString,
@@ -41,6 +43,11 @@ import type {
   VoiceSession,
   VoiceSessionState,
 } from '@/types';
+import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/skill-definition';
+import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
+import type { SkillInstance, SkillInstanceStatus } from '@/types/skill-instance';
+import type { SecretBinding } from '@/types/secret-binding';
+import type { SkillNormalizationAuditRecord, SkillFamilyListItem, SkillFamilyDetailView } from '@/types/skill-read-models';
 
 export interface Repository<T, K = string> {
   get(id: K): Promise<T | undefined>;
@@ -187,4 +194,83 @@ export interface AgentChangeLogRepository extends Repository<AgentChangeLog> {
   getByRunId(runId: UUIDv7): Promise<AgentChangeLog[]>;
   getByDocumentType(type: AgentDocumentType): Promise<AgentChangeLog[]>;
   getLatestByDocumentId(documentId: UUIDv7): Promise<AgentChangeLog | undefined>;
+}
+
+/**
+ * Skill domain model repositories.
+ *
+ * Terminology — three independent version concepts:
+ * - "skill version" (SkillVersion): a domain artifact — one immutable release of a skill's code + manifest.
+ * - "schema version" (manifest.schemaVersion): the format version of the SkillManifest JSON structure.
+ * - "migration version" (DB_VERSION / SCHEMA_VERSIONS in database.ts): the Dexie/IndexedDB schema migration sequence.
+ *
+ * These three evolve independently. A new skill version does not imply a DB migration,
+ * and a DB migration does not imply a manifest schema change.
+ *
+ * Entity separation rationale:
+ * - SkillDefinition: the family-level identity. One per logical skill. Owns the slug.
+ * - SkillVersion: immutable snapshot. Multiple per definition. Owns code, manifest, config schema, secret requirements.
+ * - SkillInstance: configured installation. Multiple per definition. Owns config values, selected version, default election.
+ * - SecretBinding: instance-scoped. Binds a declared secret requirement to a vault entry.
+ *   Instance-scoped because the same skill family may need different credentials per instance
+ *   (e.g., personal vs work email accounts).
+ *
+ * Dexie is an adapter, not the domain source of truth. Domain services depend only on these
+ * interfaces. Any storage backend can replace Dexie by implementing these interfaces and
+ * the TransactionRunner interface, without changing domain models, services, or UI contracts.
+ */
+
+export interface SkillDefinitionRepository extends Repository<SkillDefinition> {
+  getBySlug(workspaceId: string, slug: string): Promise<SkillDefinition | undefined>;
+  getBySourceType(type: SkillSourceType): Promise<SkillDefinition[]>;
+  getByLifecycleStatus(status: SkillDefinitionLifecycleStatus): Promise<SkillDefinition[]>;
+  existsBySlug(workspaceId: string, slug: string): Promise<boolean>;
+  /** Sets lifecycleStatus to 'archived' and stamps archivedAt/updatedAt. No-op if id not found or workspaceId mismatches. */
+  archive(workspaceId: string, id: UUIDv7, archivedAt: IsoDateString): Promise<void>;
+  /** Returns all definitions in the workspace, including archived. Archival filtering is a read-model concern. */
+  listByWorkspace(workspaceId: string): Promise<SkillDefinition[]>;
+}
+
+export interface SkillVersionRepository extends Repository<SkillVersion> {
+  getByDefinitionId(definitionId: UUIDv7): Promise<SkillVersion[]>;
+  getLatestByDefinitionId(definitionId: UUIDv7): Promise<SkillVersion | undefined>;
+  getByStatus(status: SkillVersionStatus): Promise<SkillVersion[]>;
+  getByVersion(workspaceId: string, skillDefinitionId: UUIDv7, version: string): Promise<SkillVersion | undefined>;
+  listBySkillDefinition(workspaceId: string, skillDefinitionId: UUIDv7): Promise<SkillVersion[]>;
+  /** Changes status and stamps updatedAt. No-op if id not found or workspaceId mismatches. */
+  updateStatus(workspaceId: string, id: UUIDv7, status: SkillVersionStatus): Promise<void>;
+}
+
+export interface SkillInstanceRepository extends Repository<SkillInstance> {
+  getByDefinitionId(definitionId: UUIDv7): Promise<SkillInstance[]>;
+  getByInstanceKey(workspaceId: string, key: string): Promise<SkillInstance | undefined>;
+  getByStatus(status: SkillInstanceStatus): Promise<SkillInstance[]>;
+  getDefaults(): Promise<SkillInstance[]>;
+  listByWorkspace(workspaceId: string): Promise<SkillInstance[]>;
+  listBySkillDefinition(workspaceId: string, skillDefinitionId: UUIDv7): Promise<SkillInstance[]>;
+  /** Sets status to 'archived' and stamps archivedAt/updatedAt. No-op if id not found or workspaceId mismatches. */
+  archive(workspaceId: string, id: UUIDv7, archivedAt: IsoDateString): Promise<void>;
+  existsByInstanceKey(workspaceId: string, instanceKey: string): Promise<boolean>;
+  /** Sets isDefault to false for all instances matching workspace + definition. Does not affect other workspaces or definitions. */
+  unsetDefaultForSkillDefinition(workspaceId: string, skillDefinitionId: UUIDv7): Promise<void>;
+}
+
+export interface SecretBindingRepository extends Repository<SecretBinding> {
+  getByInstanceId(instanceId: UUIDv7): Promise<SecretBinding[]>;
+  getByRequirementKey(instanceId: UUIDv7, key: string): Promise<SecretBinding | undefined>;
+  listBySkillInstance(workspaceId: string, skillInstanceId: UUIDv7): Promise<SecretBinding[]>;
+  upsert(binding: SecretBinding): Promise<void>;
+  /** Removes the binding matching workspace + instance + requirement key. No-op if no match found. */
+  deleteByRequirementKey(workspaceId: string, skillInstanceId: UUIDv7, requirementKey: string): Promise<void>;
+  deleteBySkillInstance(workspaceId: string, skillInstanceId: UUIDv7): Promise<void>;
+}
+
+export interface SkillNormalizationAuditRepository extends Repository<SkillNormalizationAuditRecord> {
+  listByWorkspace(workspaceId: string): Promise<SkillNormalizationAuditRecord[]>;
+  listByCanonicalDefinitionId(canonicalSkillDefinitionId: UUIDv7): Promise<SkillNormalizationAuditRecord[]>;
+}
+
+export interface SkillReadRepository {
+  listSkillFamilies(workspaceId: string): Promise<SkillFamilyListItem[]>;
+  getSkillFamilyDetail(workspaceId: string, definitionId: UUIDv7): Promise<SkillFamilyDetailView | null>;
 }

@@ -447,7 +447,7 @@ export async function installFromRepository(
   };
 
   await deps.packageRepo.put(pkg);
-  deps.skillRegistry.register(pkg);
+  deps.skillRegistry.registerLegacy(pkg);
 
   const record: InstalledSkillRecord = {
     skillId,
@@ -502,7 +502,7 @@ export async function updateFromRepository(
   };
 
   await deps.packageRepo.put(updatedPkg);
-  deps.skillRegistry.register(updatedPkg);
+  deps.skillRegistry.registerLegacy(updatedPkg);
 
   await deps.installedSkillRepo.put({
     ...installedRecord,

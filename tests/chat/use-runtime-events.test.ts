@@ -63,6 +63,10 @@ function makeStubSkillStore(): StoreApi<SkillStoreState> {
     detailMode: 'none',
     packages: [],
     installedRecords: [],
+    families: [],
+    selectedFamilyDetail: null,
+    activeDefinitionId: null,
+    familiesLoading: false,
     activeSkillId: null,
     validationResult: null,
     validationLoading: false,
@@ -94,6 +98,7 @@ function makeStubSkillStore(): StoreApi<SkillStoreState> {
     clearValidation: () => {},
     executeDraft: async () => {},
     activateDraft: async () => {},
+    deleteSkill: async () => {},
     disableSkill: async () => {},
     enableSkill: async () => {},
     exportSkill: async () => '',
@@ -103,6 +108,18 @@ function makeStubSkillStore(): StoreApi<SkillStoreState> {
     installMarketplaceSkill: async () => {},
     forkSkill: async () => {},
     savePackageConfig: async () => {},
+    authorizeOAuth: async () => {},
+    loadFamilies: async () => {},
+    loadFamilyDetail: async () => {},
+    selectFamily: () => {},
+    createDraftV2: async () => {},
+    activateDraftV2: async () => {},
+    disableInstance: async () => {},
+    enableInstance: async () => {},
+    switchInstanceVersion: async () => { throw new Error('stub'); },
+    updateInstanceConfig: async () => {},
+    exportSkillV2: async () => '',
+    importSkillV2: async () => {},
   }));
 }
 
@@ -287,7 +304,7 @@ describe('useRuntimeEvents', () => {
       runId,
       timestamp: '2025-01-15T10:30:01.000Z' as IsoDateString,
       type: 'assistant.message.completed',
-      payload: { messageId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7 },
+      payload: { messageId: '01942e8f-8e3a-7000-8000-000000000002' as UUIDv7, finalContent: 'Streamed text' },
     });
 
     // Wait for the async reload to complete

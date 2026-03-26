@@ -213,10 +213,12 @@ export type {
 // Skills
 export type {
   SkillSourceType,
+  /** @deprecated Use SkillDefinitionLifecycleStatus, SkillVersionStatus, or SkillInstanceStatus instead. */
   SkillLifecycleState,
   TrustMetadata,
   SkillAuthorshipMeta,
   ForkOriginMetadata,
+  /** @deprecated Use SkillDefinition + SkillVersion + SkillInstance instead. */
   SkillPackage,
   SkillExecutionDefinition,
   SkillValidationResult,
@@ -229,6 +231,38 @@ export type {
   SkillExecutionResult,
 } from './skill';
 export { assertFullManifest } from './skill';
+
+// Skill domain model (Definition/Version/Instance)
+export type { SkillDefinitionLifecycleStatus, SkillDefinition } from './skill-definition';
+export type { SkillVersionStatus, SkillVersion } from './skill-version';
+export type { SkillInstanceStatus, SkillInstance } from './skill-instance';
+export type { SkillConfigSchema } from './skill-config-schema';
+export type {
+  SecretKind,
+  SecretBindingStatus,
+  SecretRequirementDefinition,
+  SecretBinding,
+} from './secret-binding';
+export type { VersionCompatibilityResult } from './skill-compatibility';
+export type {
+  VersionMigrationPlan,
+  CreateSkillDefinitionCommand,
+  CreateSkillVersionCommand,
+  CreateSkillInstanceCommand,
+  UpdateSkillInstanceConfigurationCommand,
+  SwitchSkillInstanceVersionCommand,
+  SkillMutationCommand,
+} from './skill-commands';
+
+// Skill read models (UI-facing projections)
+export type {
+  SkillFamilyListItem,
+  SkillVersionListItem,
+  SkillInstanceListItem,
+  SkillFamilyDetailView,
+  SkillInstanceUpgradeResult,
+  SkillNormalizationAuditRecord,
+} from './skill-read-models';
 
 // Memory
 export type {
@@ -324,6 +358,7 @@ export type {
   ToolCallResult,
   LlmResponseChunk,
   LlmResponse,
+  StructuredOutputSchema,
   LlmProviderCapabilities,
   LlmProvider,
   VoiceInputCapability,

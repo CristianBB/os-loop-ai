@@ -37,6 +37,7 @@ export type {
   MemorySearchDeps,
   MarketplaceGetDetailsDeps,
   SkillUninstallDeps,
+  SkillSearchInstalledDeps,
 } from './handlers/runtime';
 export {
   createSelfModifyDocumentHandler,
@@ -67,4 +68,6 @@ export {
   MARKETPLACE_GET_DETAILS_MANIFEST,
   createSkillUninstallHandler,
   SKILL_UNINSTALL_MANIFEST,
+  createSkillSearchInstalledHandler,
+  SKILL_SEARCH_INSTALLED_MANIFEST,
 } from './handlers/runtime';

@@ -217,7 +217,7 @@ describe('skill-store', () => {
     it('changes lifecycleState to disabled', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'installed' });
       await deps.packageRepo.put(pkg);
-      deps.skillRegistry.register(pkg);
+      deps.skillRegistry.registerLegacy(pkg);
       await store.getState().loadPackages();
 
       await store.getState().disableSkill(pkg.id);
@@ -383,6 +383,194 @@ describe('skill-store', () => {
       await store.getState().activateDraft(nonExistentId);
 
       expect(store.getState().error).not.toBeNull();
+    });
+  });
+
+  // --- New domain model (v2) tests ---
+
+  describe('loadFamilies', () => {
+    it('starts empty', () => {
+      expect(store.getState().families).toHaveLength(0);
+      expect(store.getState().familiesLoading).toBe(false);
+    });
+
+    it('populates families from definitions', async () => {
+      await deps.definitionRepo.put({
+        id: '01942e8f-9000-7000-8000-000000000101' as import('@/types').UUIDv7,
+        workspaceId: 'default',
+        slug: 'my-skill',
+        displayName: 'My Skill',
+        description: 'Desc',
+        sourceType: 'local',
+        lifecycleStatus: 'ready',
+        latestVersionId: null,
+        defaultInstanceId: null,
+        tags: [],
+        archivedAt: null,
+        metadata: {},
+        createdAt: '2025-01-01T00:00:00.000Z' as import('@/types').IsoDateString,
+        updatedAt: '2025-01-01T00:00:00.000Z' as import('@/types').IsoDateString,
+      });
+
+      await store.getState().loadFamilies('default');
+
+      expect(store.getState().families).toHaveLength(1);
+      expect(store.getState().families[0].slug).toBe('my-skill');
+      expect(store.getState().familiesLoading).toBe(false);
+    });
+
+    it('excludes archived definitions', async () => {
+      const ts = '2025-01-01T00:00:00.000Z' as import('@/types').IsoDateString;
+      await deps.definitionRepo.put({
+        id: '01942e8f-9000-7000-8000-000000000102' as import('@/types').UUIDv7,
+        workspaceId: 'default',
+        slug: 'archived-skill',
+        displayName: 'Archived',
+        description: 'Archived',
+        sourceType: 'local',
+        lifecycleStatus: 'archived',
+        latestVersionId: null,
+        defaultInstanceId: null,
+        tags: [],
+        archivedAt: ts,
+        metadata: {},
+        createdAt: ts,
+        updatedAt: ts,
+      });
+
+      await store.getState().loadFamilies('default');
+
+      expect(store.getState().families).toHaveLength(0);
+    });
+  });
+
+  describe('createDraftV2', () => {
+    it('creates definition + version and populates families', async () => {
+      await store.getState().createDraftV2({
+        name: 'new-v2-skill',
+        description: 'A v2 skill',
+        moduleSource: 'export async function execute() { return "ok"; }',
+        authorship: { origin: 'user' },
+        author: 'test-user',
+      });
+
+      expect(store.getState().families).toHaveLength(1);
+      expect(store.getState().families[0].slug).toBe('new-v2-skill');
+      expect(store.getState().families[0].lifecycleStatus).toBe('draft');
+      expect(store.getState().activeDefinitionId).not.toBeNull();
+      expect(store.getState().error).toBeNull();
+    });
+  });
+
+  describe('activateDraftV2', () => {
+    it('publishes version and transitions definition to ready', async () => {
+      await store.getState().createDraftV2({
+        name: 'activatable-v2',
+        description: 'Test',
+        moduleSource: 'export async function execute() { return "ok"; }',
+        manifest: makeSkillManifest(),
+        authorship: { origin: 'user' },
+        author: 'test-user',
+      });
+
+      // Wait for loadFamilyDetail triggered by createDraftV2
+      await new Promise((r) => setTimeout(r, 50));
+
+      const detail = store.getState().selectedFamilyDetail;
+      expect(detail).not.toBeNull();
+      const draftVersion = detail!.versions[0];
+
+      await store.getState().activateDraftV2(draftVersion.skillVersionId);
+
+      // Wait for loadFamilyDetail reload
+      await new Promise((r) => setTimeout(r, 50));
+
+      const updatedFamilies = store.getState().families;
+      expect(updatedFamilies).toHaveLength(1);
+      expect(updatedFamilies[0].lifecycleStatus).toBe('ready');
+      expect(store.getState().error).toBeNull();
+    });
+  });
+
+  describe('selectFamily', () => {
+    it('sets activeDefinitionId and loads detail', async () => {
+      const defId = '01942e8f-9000-7000-8000-000000000201' as import('@/types').UUIDv7;
+      const ts = '2025-01-01T00:00:00.000Z' as import('@/types').IsoDateString;
+      await deps.definitionRepo.put({
+        id: defId,
+        workspaceId: 'default',
+        slug: 'selectable',
+        displayName: 'Selectable',
+        description: 'Desc',
+        sourceType: 'local',
+        lifecycleStatus: 'ready',
+        latestVersionId: null,
+        defaultInstanceId: null,
+        tags: [],
+        archivedAt: null,
+        metadata: {},
+        createdAt: ts,
+        updatedAt: ts,
+      });
+
+      store.getState().selectFamily(defId);
+
+      expect(store.getState().activeDefinitionId).toBe(defId);
+      expect(store.getState().detailMode).toBe('skill');
+
+      // Wait for async loadFamilyDetail
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(store.getState().selectedFamilyDetail).not.toBeNull();
+      expect(store.getState().selectedFamilyDetail!.family.slug).toBe('selectable');
+    });
+
+    it('clears state when deselecting', () => {
+      store.getState().selectFamily(null);
+
+      expect(store.getState().activeDefinitionId).toBeNull();
+      expect(store.getState().selectedFamilyDetail).toBeNull();
+      expect(store.getState().detailMode).toBe('none');
+    });
+  });
+
+  describe('disableInstance / enableInstance', () => {
+    it('disables and re-enables an instance', async () => {
+      // Create a draft and activate it (creates an instance)
+      await store.getState().createDraftV2({
+        name: 'toggle-skill',
+        description: 'Test',
+        moduleSource: 'export async function execute() { return "ok"; }',
+        manifest: makeSkillManifest(),
+        authorship: { origin: 'user' },
+        author: 'test',
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      const detail = store.getState().selectedFamilyDetail!;
+      const versionId = detail.versions[0].skillVersionId;
+
+      await store.getState().activateDraftV2(versionId);
+      await new Promise((r) => setTimeout(r, 50));
+
+      // Get the instance
+      const updatedDetail = store.getState().selectedFamilyDetail!;
+      expect(updatedDetail.instances.length).toBeGreaterThanOrEqual(1);
+      const instanceId = updatedDetail.instances[0].skillInstanceId;
+
+      // Disable
+      await store.getState().disableInstance(instanceId);
+      await new Promise((r) => setTimeout(r, 50));
+      const afterDisable = store.getState().selectedFamilyDetail!;
+      const disabledInst = afterDisable.instances.find((i) => i.skillInstanceId === instanceId);
+      expect(disabledInst!.status).toBe('disabled');
+
+      // Enable
+      await store.getState().enableInstance(instanceId);
+      await new Promise((r) => setTimeout(r, 50));
+      const afterEnable = store.getState().selectedFamilyDetail!;
+      const enabledInst = afterEnable.instances.find((i) => i.skillInstanceId === instanceId);
+      expect(enabledInst!.status).toBe('ready');
     });
   });
 });
