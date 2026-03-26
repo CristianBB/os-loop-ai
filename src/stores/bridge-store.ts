@@ -37,6 +37,7 @@ export interface BridgeStoreState {
   launchBridge(): void;
   focusBridge(): void;
   openBridgeSettings(): void;
+  getHttpClient(): BridgeHttpClient | null;
 }
 
 // --- Dependencies ---
@@ -198,6 +199,10 @@ export function createBridgeStore(deps: BridgeStoreDeps): BridgeStore {
 
     openBridgeSettings() {
       openBridgeSettingsFn(deps.protocolLaunchDeps);
+    },
+
+    getHttpClient() {
+      return httpClient;
     },
   }));
 

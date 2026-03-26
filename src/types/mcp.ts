@@ -4,6 +4,12 @@ import type { IsoDateString, UUIDv7, Timestamped } from './common';
 
 export type McpTransportType = 'streamable-http' | 'sse';
 
+/**
+ * Transport mode controls whether the MCP connection goes through
+ * the browser directly or through the bridge proxy.
+ */
+export type McpTransportMode = 'browser_direct' | 'bridge_proxy';
+
 export type McpServerConnectionStatus =
   | 'disconnected'
   | 'connecting'
@@ -28,6 +34,7 @@ export interface McpServerConfig extends Timestamped {
   headers: Record<string, string>;
   credentialBindingIds: UUIDv7[];
   reconnectPolicy: McpReconnectPolicy;
+  transportMode?: McpTransportMode;
 }
 
 // --- Discovered capabilities ---

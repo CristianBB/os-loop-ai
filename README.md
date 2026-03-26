@@ -2460,6 +2460,27 @@ A `loading: boolean` flag indicates when scan/connect is in progress. The pure `
 
 Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, scheduler task CRUD, filesystem targets/select/read/write.
 
+### Bridge Capability Routing
+
+The runtime can route capabilities through either the browser-native implementation or the bridge desktop companion, based on per-domain preferences stored in `AgentSettings.bridgeCapabilityPreferences`.
+
+| Domain | Browser Fallback | Bridge Backend | Preference Key |
+|---|---|---|---|
+| MCP | SSE / Streamable HTTP | Bridge MCP proxy (stdio/custom support) | `mcp` |
+| Awake | `navigator.wakeLock` | Bridge native sleep prevention | `awake` |
+| Scheduler | Browser reconciler + IndexedDB | Bridge native scheduler | `scheduler` |
+| Filesystem | File System Access API | Bridge native filesystem | `filesystem` |
+
+**Preference values:** `'auto'` (default — browser first, bridge fallback), `'prefer_bridge'`, `'prefer_browser'`.
+
+**MCP auto mode:** servers with `browserCompatibility: 'incompatible'` are automatically routed through bridge proxy. CORS failures on browser_direct trigger automatic fallback to bridge_proxy.
+
+**Scheduler merging:** browser tasks and bridge tasks coexist. `listTasks()` merges both.
+
+**Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/scheduler/routing/scheduler-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
+
+**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link` (in `src/lib/tools/handlers/runtime/`).
+
 ### Contract Document
 
 See [`docs/osloop-bridge-contract.md`](./docs/osloop-bridge-contract.md) for the full bridge protocol specification.

@@ -16,6 +16,13 @@ export type {
   WakeLockPreference,
 } from './agent';
 
+// Bridge capability routing
+export type {
+  BridgeCapabilityPreference,
+  BridgeCapabilityPreferences,
+} from './bridge';
+export { DEFAULT_BRIDGE_CAPABILITY_PREFERENCES } from './bridge';
+
 // Conversations
 export type {
   ConversationStatus,
@@ -439,6 +446,7 @@ export type {
 // MCP
 export type {
   McpTransportType,
+  McpTransportMode,
   McpServerConnectionStatus,
   McpReconnectPolicy,
   McpServerConfig,

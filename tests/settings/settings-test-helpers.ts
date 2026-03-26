@@ -59,6 +59,12 @@ syncPreferences: {
       allowPrerelease: false,
     },
     wakeLockPreference: 'ask_every_time',
+    bridgeCapabilityPreferences: {
+      mcp: 'auto',
+      awake: 'auto',
+      scheduler: 'auto',
+      filesystem: 'auto',
+    },
     version: 1,
     createdAt: now,
     updatedAt: now,

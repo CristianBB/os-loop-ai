@@ -18,6 +18,8 @@ import type {
   BridgeSchedulerTaskUpdatedPayload,
   BridgeSchedulerTaskDeletedPayload,
   BridgeSchedulerTaskTriggeredPayload,
+  BridgeFilesystemSelectionCompletedPayload,
+  BridgeFilesystemTargetInvalidatedPayload,
 } from '../contracts';
 
 // --- Interface ---
@@ -191,8 +193,43 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
       }),
     );
 
+    // Filesystem events
+    unsubscribers.push(
+      deps.eventSource.onEvent('filesystem.selection.completed', (data: BridgeFilesystemSelectionCompletedPayload) => {
+        for (const target of data.targets) {
+          deps.runtimeEventBus.emit({
+            eventId: deps.idGen(),
+            runId: syntheticRunId(),
+            timestamp: deps.tsGen(),
+            type: 'filesystem.handle_opened',
+            payload: {
+              handleId: target.id,
+              name: target.name,
+              kind: target.kind as 'file' | 'directory',
+              skillId: 'bridge',
+            },
+          });
+        }
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('filesystem.target.invalidated', (data: BridgeFilesystemTargetInvalidatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'filesystem.handle_revoked',
+          payload: {
+            handleId: data.targetId,
+            reason: data.reason,
+          },
+        });
+      }),
+    );
+
     // bridge.ready, bridge.session.expiring, bridge.session.expired,
-    // mcp.call.progress, scheduler.task.failed, filesystem.* — NOT relayed
+    // mcp.call.progress, scheduler.task.failed — NOT relayed
   }
 
   function stop(): void {

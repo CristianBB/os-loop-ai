@@ -1,4 +1,5 @@
 import type { AgentSettings, UUIDv7, IsoDateString } from '@/types';
+import { DEFAULT_BRIDGE_CAPABILITY_PREFERENCES } from '@/types';
 import type { AgentDocumentRepository } from '@/lib/db/repositories/interfaces';
 import { validateSettings } from './settings-validation-service';
 
@@ -44,6 +45,7 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
       allowPrerelease: false,
     },
     wakeLockPreference: 'ask_every_time',
+    bridgeCapabilityPreferences: { ...DEFAULT_BRIDGE_CAPABILITY_PREFERENCES },
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -98,6 +100,10 @@ export async function updateSettings(
     marketplacePreferences: {
       ...current.marketplacePreferences,
       ...(partial.marketplacePreferences ?? {}),
+    },
+    bridgeCapabilityPreferences: {
+      ...current.bridgeCapabilityPreferences,
+      ...(partial.bridgeCapabilityPreferences ?? {}),
     },
     defaultModelPerProvider: {
       ...current.defaultModelPerProvider,

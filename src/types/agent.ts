@@ -1,5 +1,6 @@
 import type { IsoDateString, UUIDv7, Timestamped, Versioned } from './common';
 import type { SyncPreferences } from './sync';
+import type { BridgeCapabilityPreferences } from './bridge';
 import type {
   FilesystemPolicyConfig,
   McpClientPolicyConfig,
@@ -97,6 +98,7 @@ export interface AgentSettings extends Timestamped, Versioned {
     allowPrerelease: boolean;
   };
   wakeLockPreference: WakeLockPreference;
+  bridgeCapabilityPreferences: BridgeCapabilityPreferences;
 }
 
 export interface BootDefinition extends Timestamped, Versioned {
