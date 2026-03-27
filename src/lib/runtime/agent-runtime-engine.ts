@@ -70,6 +70,8 @@ const TOOL_POLICY_ACTION_MAP: Record<string, PolicyAction> = {
   system_install_tool: 'system.install_tool',
   system_execute_command: 'system.execute_command',
   system_terminate_command_run: 'system.terminate_command_run',
+  system_list_install_recipes: 'system.list_install_recipes',
+  system_resolve_install_recipe: 'system.resolve_install_recipe',
 };
 
 /**

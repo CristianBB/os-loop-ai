@@ -86,6 +86,18 @@ export type {
   BridgeCommandRunCommandBlock,
   BridgeCommandRunDetail,
   BridgeCommandTerminateResponse,
+  BridgeRecipeVersionStrategy,
+  BridgeRecipeInstallMethod,
+  BridgeRecipeVerify,
+  BridgeToolRecipe,
+  BridgeToolRecipeListResponse,
+  BridgeToolRecipeResolveRequest,
+  BridgeResolvedRecipeInstallMethod,
+  BridgeToolRecipeResolveSuccess,
+  BridgeToolRecipeResolveFailureCode,
+  BridgeToolRecipeResolveFailure,
+  BridgeToolRecipeResolveResponse,
+  ToolInstallStrategy,
 } from './system';
 
 export type {

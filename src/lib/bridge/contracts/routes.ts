@@ -51,6 +51,8 @@ export const BRIDGE_ROUTES = {
   SYSTEM_TOOLS_LIST:        { method: 'GET',    path: '/api/v1/system/tools' },
   SYSTEM_TOOLS_LOCATE:      { method: 'POST',   path: '/api/v1/system/tools/locate' },
   SYSTEM_TOOLS_INSTALL:     { method: 'POST',   path: '/api/v1/system/tools/install' },
+  SYSTEM_TOOLS_RECIPES:     { method: 'GET',    path: '/api/v1/system/tools/recipes' },
+  SYSTEM_TOOLS_RECIPES_RESOLVE: { method: 'POST', path: '/api/v1/system/tools/recipes/resolve' },
 
   // System Commands
   SYSTEM_COMMANDS_EXECUTE:  { method: 'POST',   path: '/api/v1/system/commands/execute' },

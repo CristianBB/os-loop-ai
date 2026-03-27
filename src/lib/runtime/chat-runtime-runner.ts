@@ -113,6 +113,8 @@ import { createSystemExecuteCommandHandler } from '@/lib/tools/handlers/runtime/
 import { createSystemListCommandRunsHandler } from '@/lib/tools/handlers/runtime/system-list-command-runs';
 import { createSystemGetCommandRunHandler } from '@/lib/tools/handlers/runtime/system-get-command-run';
 import { createSystemTerminateCommandRunHandler } from '@/lib/tools/handlers/runtime/system-terminate-command-run';
+import { createSystemListInstallRecipesHandler } from '@/lib/tools/handlers/runtime/system-list-install-recipes';
+import { createSystemResolveInstallRecipeHandler } from '@/lib/tools/handlers/runtime/system-resolve-install-recipe';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -804,6 +806,19 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
           isBridgeCapable: isBridgeSystemToolsCapable,
         }));
+
+        // Tool install recipes handlers (require bridge + tool_install_recipes capability)
+        const isBridgeToolInstallRecipesCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('tool_install_recipes');
+
+        toolRegistry.register(createSystemListInstallRecipesHandler({
+          listToolRecipes: () => bs.getState().getHttpClient()!.listToolRecipes(),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
+        }));
+        toolRegistry.register(createSystemResolveInstallRecipeHandler({
+          resolveToolRecipe: (req) => bs.getState().getHttpClient()!.resolveToolRecipe(req),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
+        }));
       }
 
       // Build environment data from state store for system prompt
@@ -1257,6 +1272,19 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createSystemTerminateCommandRunHandler({
           terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
           isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+
+        // Tool install recipes handlers (require bridge + tool_install_recipes capability)
+        const isBridgeToolInstallRecipesCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('tool_install_recipes');
+
+        toolRegistry.register(createSystemListInstallRecipesHandler({
+          listToolRecipes: () => bs.getState().getHttpClient()!.listToolRecipes(),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
+        }));
+        toolRegistry.register(createSystemResolveInstallRecipeHandler({
+          resolveToolRecipe: (req) => bs.getState().getHttpClient()!.resolveToolRecipe(req),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
         }));
       }
 

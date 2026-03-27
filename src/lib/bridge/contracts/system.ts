@@ -160,3 +160,86 @@ export interface BridgeCommandRunDetail {
 export interface BridgeCommandTerminateResponse {
   readonly terminated: true;
 }
+
+// --- Tool install recipes ---
+
+export type BridgeRecipeVersionStrategy = 'latest' | 'exact_optional' | 'exact_required';
+
+export interface BridgeRecipeInstallMethod {
+  readonly kind: BridgeInstallMethodKind;
+  readonly packageManager: BridgePackageManagerName | null;
+  readonly commandTemplate: string;
+  readonly versionStrategy: BridgeRecipeVersionStrategy;
+}
+
+export interface BridgeRecipeVerify {
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+export interface BridgeToolRecipe {
+  readonly toolId: string;
+  readonly displayName: string;
+  readonly supportedPlatforms: readonly BridgePlatform[];
+  readonly supportedArchitectures: readonly string[];
+  readonly installMethods: readonly BridgeRecipeInstallMethod[];
+  readonly verify: BridgeRecipeVerify;
+}
+
+// --- GET /api/v1/system/tools/recipes ---
+
+export interface BridgeToolRecipeListResponse {
+  readonly recipes: readonly BridgeToolRecipe[];
+}
+
+// --- POST /api/v1/system/tools/recipes/resolve ---
+
+export interface BridgeToolRecipeResolveRequest {
+  readonly toolId: string;
+  readonly platform: BridgePlatform;
+  readonly architecture: string;
+  readonly availablePackageManagers: readonly BridgePackageManagerName[];
+  readonly requestedVersion: string | null;
+}
+
+export interface BridgeResolvedRecipeInstallMethod {
+  readonly kind: BridgeInstallMethodKind;
+  readonly packageManager: BridgePackageManagerName | null;
+  readonly command: string;
+}
+
+export interface BridgeToolRecipeResolveSuccess {
+  readonly resolved: true;
+  readonly recipe: {
+    readonly toolId: string;
+    readonly displayName: string;
+    readonly installMethod: BridgeResolvedRecipeInstallMethod;
+    readonly requestedVersion: string | null;
+    readonly verify: BridgeRecipeVerify;
+  };
+}
+
+export type BridgeToolRecipeResolveFailureCode =
+  | 'tool_not_found'
+  | 'platform_not_supported'
+  | 'architecture_not_supported'
+  | 'no_compatible_install_method';
+
+export interface BridgeToolRecipeResolveFailure {
+  readonly resolved: false;
+  readonly reason: {
+    readonly code: BridgeToolRecipeResolveFailureCode;
+    readonly message: string;
+  };
+}
+
+export type BridgeToolRecipeResolveResponse =
+  | BridgeToolRecipeResolveSuccess
+  | BridgeToolRecipeResolveFailure;
+
+// --- Tool install strategy ---
+
+export type ToolInstallStrategy =
+  | 'recipe_required'
+  | 'prefer_recipe_fallback_custom'
+  | 'custom_only';

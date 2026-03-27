@@ -11,6 +11,9 @@ import type {
   BridgeSystemInfoResponse,
   BridgeSystemToolEntry,
   BridgeCommandRunSummary,
+  BridgeToolRecipe,
+  BridgeToolRecipeResolveSuccess,
+  BridgeToolRecipeResolveFailure,
 } from '@/lib/bridge/contracts';
 
 // --- Branded type helpers ---
@@ -30,7 +33,7 @@ export function makeBridgeHealthResponse(
     status: 'available',
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };
@@ -63,7 +66,7 @@ export function makeBridgeHandshakeResponse(
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
     session: makeBridgeSessionInfo(),
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };
@@ -217,6 +220,72 @@ export function makeBridgeCommandRunSummary(
     finishedAt: '2026-03-26T12:01:00.000Z',
     requestId: 'req-001',
     summary: { command: 'git status', toolId: null },
+    ...overrides,
+  };
+}
+
+// --- Factory: tool recipe ---
+
+export function makeBridgeToolRecipe(
+  overrides?: Partial<BridgeToolRecipe>,
+): BridgeToolRecipe {
+  return {
+    toolId: 'ripgrep',
+    displayName: 'ripgrep',
+    supportedPlatforms: ['macos', 'linux'],
+    supportedArchitectures: ['arm64', 'x86_64'],
+    installMethods: [
+      {
+        kind: 'package_manager',
+        packageManager: 'brew',
+        commandTemplate: 'brew install ripgrep',
+        versionStrategy: 'latest',
+      },
+      {
+        kind: 'package_manager',
+        packageManager: 'apt',
+        commandTemplate: 'apt-get install -y ripgrep',
+        versionStrategy: 'latest',
+      },
+    ],
+    verify: { command: 'rg', args: ['--version'] },
+    ...overrides,
+  };
+}
+
+// --- Factory: tool recipe resolve success ---
+
+export function makeBridgeToolRecipeResolveSuccess(
+  overrides?: Partial<BridgeToolRecipeResolveSuccess>,
+): BridgeToolRecipeResolveSuccess {
+  return {
+    resolved: true,
+    recipe: {
+      toolId: 'ripgrep',
+      displayName: 'ripgrep',
+      installMethod: {
+        kind: 'package_manager',
+        packageManager: 'brew',
+        command: 'brew install ripgrep',
+      },
+      requestedVersion: null,
+      verify: { command: 'rg', args: ['--version'] },
+    },
+    ...overrides,
+  };
+}
+
+// --- Factory: tool recipe resolve failure ---
+
+export function makeBridgeToolRecipeResolveFailure(
+  overrides?: Partial<BridgeToolRecipeResolveFailure>,
+): BridgeToolRecipeResolveFailure {
+  return {
+    resolved: false,
+    reason: {
+      code: 'tool_not_found',
+      message: 'No recipe found for the requested tool',
+    },
     ...overrides,
   };
 }

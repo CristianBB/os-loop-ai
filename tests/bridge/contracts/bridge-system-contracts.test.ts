@@ -14,17 +14,30 @@ import type {
   BridgeCommandRunSummary,
   BridgeCommandRunDetail,
   BridgeCommandTerminateResponse,
+  BridgeToolRecipe,
+  BridgeToolRecipeListResponse,
+  BridgeToolRecipeResolveRequest,
+  BridgeToolRecipeResolveSuccess,
+  BridgeToolRecipeResolveFailure,
+  BridgeToolRecipeResolveResponse,
+  ToolInstallStrategy,
 } from '@/lib/bridge/contracts';
-import { makeBridgeSystemInfoResponse, makeBridgeSystemToolEntry } from '../bridge-test-helpers';
+import {
+  makeBridgeSystemInfoResponse,
+  makeBridgeSystemToolEntry,
+  makeBridgeToolRecipe,
+  makeBridgeToolRecipeResolveSuccess,
+  makeBridgeToolRecipeResolveFailure,
+} from '../bridge-test-helpers';
 
 // --- Capability list ---
 
 describe('BridgeCapabilityName includes system capabilities', () => {
   it('covers all 7 capability names', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
     ];
-    expect(allCapabilities).toHaveLength(7);
+    expect(allCapabilities).toHaveLength(8);
   });
 });
 
@@ -193,5 +206,119 @@ describe('System contract type shapes', () => {
   it('terminate response has terminated flag', () => {
     const resp: BridgeCommandTerminateResponse = { terminated: true };
     expect(resp.terminated).toBe(true);
+  });
+});
+
+// --- Tool install recipe routes ---
+
+describe('Bridge tool install recipe routes', () => {
+  it('has correct recipes list route', () => {
+    expect(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES.method).toBe('GET');
+    expect(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES.path).toBe('/api/v1/system/tools/recipes');
+  });
+
+  it('has correct recipes resolve route', () => {
+    expect(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES_RESOLVE.method).toBe('POST');
+    expect(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES_RESOLVE.path).toBe('/api/v1/system/tools/recipes/resolve');
+  });
+});
+
+// --- Tool install recipe type shapes ---
+
+describe('Tool install recipe contract shapes', () => {
+  it('recipe has correct shape', () => {
+    const recipe = makeBridgeToolRecipe();
+    expect(recipe.toolId).toBe('ripgrep');
+    expect(recipe.displayName).toBe('ripgrep');
+    expect(recipe.supportedPlatforms).toContain('macos');
+    expect(recipe.supportedPlatforms).toContain('linux');
+    expect(recipe.supportedArchitectures).toContain('arm64');
+    expect(recipe.installMethods).toHaveLength(2);
+    expect(recipe.installMethods[0].kind).toBe('package_manager');
+    expect(recipe.installMethods[0].packageManager).toBe('brew');
+    expect(recipe.installMethods[0].commandTemplate).toBe('brew install ripgrep');
+    expect(recipe.installMethods[0].versionStrategy).toBe('latest');
+    expect(recipe.verify.command).toBe('rg');
+    expect(recipe.verify.args).toEqual(['--version']);
+  });
+
+  it('recipe round-trips through JSON', () => {
+    const original = makeBridgeToolRecipe();
+    const roundTripped = JSON.parse(JSON.stringify(original)) as BridgeToolRecipe;
+    expect(roundTripped).toEqual(original);
+  });
+
+  it('recipe list response has correct shape', () => {
+    const response: BridgeToolRecipeListResponse = {
+      recipes: [makeBridgeToolRecipe(), makeBridgeToolRecipe({ toolId: 'fd' })],
+    };
+    expect(response.recipes).toHaveLength(2);
+    expect(response.recipes[0].toolId).toBe('ripgrep');
+    expect(response.recipes[1].toolId).toBe('fd');
+  });
+
+  it('resolve request has correct structure', () => {
+    const req: BridgeToolRecipeResolveRequest = {
+      toolId: 'ripgrep',
+      platform: 'macos',
+      architecture: 'arm64',
+      availablePackageManagers: ['brew', 'npm'],
+      requestedVersion: null,
+    };
+    expect(req.toolId).toBe('ripgrep');
+    expect(req.platform).toBe('macos');
+    expect(req.availablePackageManagers).toContain('brew');
+  });
+
+  it('resolve success has correct shape', () => {
+    const success = makeBridgeToolRecipeResolveSuccess();
+    expect(success.resolved).toBe(true);
+    expect(success.recipe.toolId).toBe('ripgrep');
+    expect(success.recipe.installMethod.kind).toBe('package_manager');
+    expect(success.recipe.installMethod.packageManager).toBe('brew');
+    expect(success.recipe.installMethod.command).toBe('brew install ripgrep');
+    expect(success.recipe.requestedVersion).toBeNull();
+    expect(success.recipe.verify.command).toBe('rg');
+  });
+
+  it('resolve failure has correct shape', () => {
+    const failure = makeBridgeToolRecipeResolveFailure();
+    expect(failure.resolved).toBe(false);
+    expect(failure.reason.code).toBe('tool_not_found');
+    expect(failure.reason.message).toBeDefined();
+  });
+
+  it('resolve failure covers all failure codes', () => {
+    const codes: BridgeToolRecipeResolveFailure['reason']['code'][] = [
+      'tool_not_found',
+      'platform_not_supported',
+      'architecture_not_supported',
+      'no_compatible_install_method',
+    ];
+    for (const code of codes) {
+      const failure = makeBridgeToolRecipeResolveFailure({ reason: { code, message: `test ${code}` } });
+      expect(failure.reason.code).toBe(code);
+    }
+  });
+
+  it('resolve response is a discriminated union', () => {
+    const success: BridgeToolRecipeResolveResponse = makeBridgeToolRecipeResolveSuccess();
+    const failure: BridgeToolRecipeResolveResponse = makeBridgeToolRecipeResolveFailure();
+
+    if (success.resolved) {
+      expect(success.recipe.toolId).toBe('ripgrep');
+    }
+    if (!failure.resolved) {
+      expect(failure.reason.code).toBe('tool_not_found');
+    }
+  });
+
+  it('install strategy covers all modes', () => {
+    const strategies: ToolInstallStrategy[] = [
+      'recipe_required',
+      'prefer_recipe_fallback_custom',
+      'custom_only',
+    ];
+    expect(strategies).toHaveLength(3);
   });
 });

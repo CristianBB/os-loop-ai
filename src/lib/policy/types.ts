@@ -23,7 +23,9 @@ export type PolicyAction =
   | 'system.locate_tools'
   | 'system.install_tool'
   | 'system.execute_command'
-  | 'system.terminate_command_run';
+  | 'system.terminate_command_run'
+  | 'system.list_install_recipes'
+  | 'system.resolve_install_recipe';
 
 export type PolicyDecisionOutcome = 'allow' | 'deny' | 'require_user_approval';
 

@@ -118,7 +118,7 @@ describe('BridgeHealthResponse', () => {
       status: 'available',
       instanceId: 'inst-001',
       discoveryPort: 46321,
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHealthResponse = raw;
@@ -150,7 +150,7 @@ describe('BridgeHandshakeResponse', () => {
         wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
         httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
       },
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHandshakeResponse = raw;
@@ -380,14 +380,14 @@ describe('BridgeError', () => {
 describe('BridgeCapabilityName exhaustiveness', () => {
   it('covers all capability names', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
     ];
-    expect(allCapabilities).toHaveLength(7);
+    expect(allCapabilities).toHaveLength(8);
   });
 
   it('does not include scheduler as a capability', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
     ];
     for (const cap of allCapabilities) {
       expect(cap).not.toBe('scheduler');

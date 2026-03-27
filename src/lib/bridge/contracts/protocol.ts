@@ -33,6 +33,7 @@ export type BridgeCapabilityName =
   | 'awake'
   | 'system_info'
   | 'system_tools'
+  | 'tool_install_recipes'
   | 'health'
   | 'version';
 

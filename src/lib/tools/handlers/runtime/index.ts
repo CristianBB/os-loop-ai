@@ -108,3 +108,9 @@ export { createSystemGetCommandRunHandler, SYSTEM_GET_COMMAND_RUN_MANIFEST } fro
 
 export type { SystemTerminateCommandRunDeps } from './system-terminate-command-run';
 export { createSystemTerminateCommandRunHandler, SYSTEM_TERMINATE_COMMAND_RUN_MANIFEST } from './system-terminate-command-run';
+
+export type { SystemListInstallRecipesDeps } from './system-list-install-recipes';
+export { createSystemListInstallRecipesHandler, SYSTEM_LIST_INSTALL_RECIPES_MANIFEST } from './system-list-install-recipes';
+
+export type { SystemResolveInstallRecipeDeps } from './system-resolve-install-recipe';
+export { createSystemResolveInstallRecipeHandler, SYSTEM_RESOLVE_INSTALL_RECIPE_MANIFEST } from './system-resolve-install-recipe';

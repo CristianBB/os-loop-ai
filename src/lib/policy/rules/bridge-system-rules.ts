@@ -2,7 +2,7 @@ import type { UnifiedPolicyRule } from '../types';
 
 export const systemReadInfoRule: UnifiedPolicyRule = {
   id: 'system_read_info',
-  actions: ['system.get_os_info', 'system.list_tools', 'system.locate_tools'],
+  actions: ['system.get_os_info', 'system.list_tools', 'system.locate_tools', 'system.list_install_recipes', 'system.resolve_install_recipe'],
   evaluate(_action, context) {
     if (!context.bridgeActive) {
       return {

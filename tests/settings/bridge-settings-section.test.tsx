@@ -18,12 +18,12 @@ const HEALTH_RESPONSE: BridgeHealthResponse = {
   status: 'available',
   instanceId: 'inst-001',
   discoveryPort: 46321,
-  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
+  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
   os: { platform: 'macos', arch: 'arm64' },
 };
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
 ];
 
 function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<BridgeStoreState> {
@@ -158,7 +158,7 @@ describe('BridgeSettingsSection', () => {
   });
 
   describe('capability cards', () => {
-    it('renders all 7 capability cards with correct active/inactive states', () => {
+    it('renders all 8 capability cards with correct active/inactive states', () => {
       renderSection({
         bridgeOverrides: {
           capabilities: ['mcp_proxy', 'filesystem', 'health'],
@@ -171,6 +171,7 @@ describe('BridgeSettingsSection', () => {
       expect(screen.getByTestId('bridge-capability-awake')).toHaveTextContent('Inactive');
       expect(screen.getByTestId('bridge-capability-system_info')).toHaveTextContent('Inactive');
       expect(screen.getByTestId('bridge-capability-system_tools')).toHaveTextContent('Inactive');
+      expect(screen.getByTestId('bridge-capability-tool_install_recipes')).toHaveTextContent('Inactive');
       expect(screen.getByTestId('bridge-capability-version')).toHaveTextContent('Inactive');
     });
 

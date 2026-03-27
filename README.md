@@ -1045,7 +1045,7 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 The **Bridge** tab in Settings displays:
 
 - **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), discovery port, bridge version, session state, and error details.
-- **Capabilities**: Grid of 7 capability cards (mcp_proxy, filesystem, awake, system_info, system_tools, health, version) showing active/inactive status with per-capability descriptions.
+- **Capabilities**: Grid of 8 capability cards (mcp_proxy, filesystem, awake, system_info, system_tools, tool_install_recipes, health, version) showing active/inactive status with per-capability descriptions.
 - **Discovered System Tools**: Panel showing tools discovered by the bridge (name, status, version, path, source). Shows "Bridge required" when bridge is not connected.
 - **Command Runs**: Panel showing command/install execution history with kind badges, status badges (running/completed/failed/terminated), and timestamps. Shows "Bridge required" when bridge is not connected.
 - **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
@@ -1247,14 +1247,14 @@ The unified policy engine (`src/lib/policy/`) provides centralized policy enforc
 | MCP Server | `mcp_server.expose_tool`, `mcp_server.expose_resource`, `mcp_server.handle_request` |
 | Wake Lock | `wake_lock.acquire`, `wake_lock.release` |
 | Scheduler | `scheduler.create_task`, `scheduler.modify_task`, `scheduler.delete_task` |
-| Bridge System | `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.install_tool`, `system.execute_command`, `system.terminate_command_run` |
+| Bridge System | `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.install_tool`, `system.execute_command`, `system.terminate_command_run`, `system.list_install_recipes`, `system.resolve_install_recipe` |
 
 **Decision outcomes:** `allow`, `deny`, `require_user_approval`
 
 Every non-allow decision includes structured explainability (reasonCode, message, matchedRule) and emits a `policy.evaluated` audit event.
 
 **Bridge system tool policy rules:**
-- `system.get_os_info`, `system.list_tools`, `system.locate_tools`: auto-allowed when bridge is active, denied otherwise
+- `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.list_install_recipes`, `system.resolve_install_recipe`: auto-allowed when bridge is active, denied otherwise
 - `system.install_tool`: always requires user approval when bridge is active, denied otherwise
 - `system.execute_command`: always requires user approval when bridge is active, denied otherwise
 - `system.terminate_command_run`: auto-allowed when bridge is active (safety action), denied otherwise
@@ -2514,6 +2514,7 @@ The runtime can route capabilities through either the browser-native implementat
 | Filesystem | File System Access API | Bridge native filesystem | `filesystem` |
 | System Info | `navigator.platform` / `userAgent` (limited) | Full OS info via bridge | `system_info` capability |
 | System Tools | Unavailable | Tool discovery, install, command exec | `system_tools` capability |
+| Install Recipes | Unavailable | Curated install recipes for known tools | `tool_install_recipes` capability |
 
 **Preference values:** `'auto'` (default — browser first, bridge fallback), `'prefer_bridge'`, `'prefer_browser'`.
 
@@ -2523,7 +2524,9 @@ The runtime can route capabilities through either the browser-native implementat
 
 **Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
 
-**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task`, `system_get_os_info`, `system_list_tools`, `system_locate_tools`, `system_install_tool`, `system_execute_command`, `system_list_command_runs`, `system_get_command_run`, `system_terminate_command_run` (in `src/lib/tools/handlers/runtime/`).
+**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task`, `system_get_os_info`, `system_list_tools`, `system_locate_tools`, `system_install_tool`, `system_execute_command`, `system_list_command_runs`, `system_get_command_run`, `system_terminate_command_run`, `system_list_install_recipes`, `system_resolve_install_recipe` (in `src/lib/tools/handlers/runtime/`).
+
+**Tool install recipes:** The bridge provides a curated catalog of install recipes for known developer tools via `GET /api/v1/system/tools/recipes` and `POST /api/v1/system/tools/recipes/resolve`. Recipes are platform- and architecture-aware and specify package manager commands, version strategies, and verification commands. The resolve endpoint returns a concrete install command for the current environment or a structured failure reason (`tool_not_found`, `platform_not_supported`, `architecture_not_supported`, `no_compatible_install_method`). The `tool_install_recipes` bridge capability must be present for recipe actions. Install strategy modes: `recipe_required` (only curated recipes allowed), `prefer_recipe_fallback_custom` (try recipe first, fall back to custom proposal), `custom_only` (direct install proposal). Default behavior: prefer recipe resolution for known tools; custom proposals remain possible for unknown tools but are approval-gated.
 
 ### Bridge Agent Awareness
 

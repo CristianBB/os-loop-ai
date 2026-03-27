@@ -254,4 +254,49 @@ describe('BridgeHttpClient', () => {
     const client = makeClient();
     await expect(client.getInfo()).rejects.toThrow(BridgeError);
   });
+
+  // --- Tool install recipe routes ---
+
+  it('listToolRecipes calls correct URL with auth', async () => {
+    mockFetchJson({ recipes: [{ toolId: 'ripgrep', displayName: 'ripgrep' }] });
+
+    const client = makeClient();
+    const result = await client.listToolRecipes();
+
+    expect(result.recipes).toHaveLength(1);
+    expect(result.recipes[0].toolId).toBe('ripgrep');
+    const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/recipes');
+    expect(init.method).toBe('GET');
+    expect(init.headers[BRIDGE_AUTH_HEADER]).toBe(token);
+  });
+
+  it('resolveToolRecipe sends POST with body', async () => {
+    const successResponse = {
+      resolved: true,
+      recipe: {
+        toolId: 'ripgrep',
+        displayName: 'ripgrep',
+        installMethod: { kind: 'package_manager', packageManager: 'brew', command: 'brew install ripgrep' },
+        requestedVersion: null,
+        verify: { command: 'rg', args: ['--version'] },
+      },
+    };
+    mockFetchJson(successResponse);
+
+    const client = makeClient();
+    const result = await client.resolveToolRecipe({
+      toolId: 'ripgrep',
+      platform: 'macos',
+      architecture: 'arm64',
+      availablePackageManagers: ['brew'],
+      requestedVersion: null,
+    });
+
+    expect(result.resolved).toBe(true);
+    const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/recipes/resolve');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toMatchObject({ toolId: 'ripgrep', platform: 'macos' });
+  });
 });

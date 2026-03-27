@@ -42,6 +42,9 @@ import type {
   BridgeCommandRunListResponse,
   BridgeCommandRunDetail,
   BridgeCommandTerminateResponse,
+  BridgeToolRecipeListResponse,
+  BridgeToolRecipeResolveRequest,
+  BridgeToolRecipeResolveResponse,
   RouteDefinition,
 } from '../contracts';
 
@@ -83,6 +86,10 @@ export interface BridgeHttpClient {
   listSystemTools(): Promise<BridgeSystemToolListResponse>;
   locateSystemTools(req: BridgeSystemLocateRequest): Promise<BridgeSystemLocateResponse>;
   installSystemTool(req: BridgeSystemInstallRequest): Promise<BridgeSystemInstallResponse>;
+
+  // Tool Install Recipes
+  listToolRecipes(): Promise<BridgeToolRecipeListResponse>;
+  resolveToolRecipe(req: BridgeToolRecipeResolveRequest): Promise<BridgeToolRecipeResolveResponse>;
 
   // System Commands
   executeSystemCommand(req: BridgeSystemExecuteRequest): Promise<BridgeSystemExecuteResponse>;
@@ -225,6 +232,12 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
       request<BridgeSystemLocateResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_LOCATE, { body: req }),
     installSystemTool: (req) =>
       request<BridgeSystemInstallResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_INSTALL, { body: req }),
+
+    // Tool Install Recipes
+    listToolRecipes: () =>
+      request<BridgeToolRecipeListResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES),
+    resolveToolRecipe: (req) =>
+      request<BridgeToolRecipeResolveResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_RECIPES_RESOLVE, { body: req }),
 
     // System Commands
     executeSystemCommand: (req) =>

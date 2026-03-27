@@ -16,7 +16,7 @@ import { SystemToolsPanel } from '@/components/bridge/system-tools-panel';
 import { CommandRunsPanel } from '@/components/bridge/command-runs-panel';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
 ];
 
 const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
@@ -25,6 +25,7 @@ const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
   awake: 'Awake',
   system_info: 'System Info',
   system_tools: 'System Tools',
+  tool_install_recipes: 'Install Recipes',
   health: 'Health',
   version: 'Version',
 };
@@ -35,6 +36,7 @@ const CAPABILITY_DESCRIPTIONS: Record<BridgeCapabilityName, string> = {
   awake: 'Prevents the OS from sleeping during long-running tasks',
   system_info: 'Queries OS, shell, and package manager information',
   system_tools: 'Discovers, installs, and manages local developer tools',
+  tool_install_recipes: 'Curated tool install recipes for known developer tools',
   health: 'Bridge health and availability monitoring',
   version: 'Bridge version reporting',
 };
