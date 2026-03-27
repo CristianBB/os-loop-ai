@@ -10,6 +10,7 @@ import type {
   BridgePlatform,
   BridgeSystemInfoResponse,
   BridgeSystemToolEntry,
+  BridgeCommandRunSummary,
 } from '@/lib/bridge/contracts';
 
 // --- Branded type helpers ---
@@ -199,6 +200,23 @@ export function makeBridgeSystemToolEntry(
     version: '2.43.0',
     path: '/usr/bin/git',
     source: 'path',
+    ...overrides,
+  };
+}
+
+// --- Factory: command run summary ---
+
+export function makeBridgeCommandRunSummary(
+  overrides?: Partial<BridgeCommandRunSummary>,
+): BridgeCommandRunSummary {
+  return {
+    runId: 'run-001',
+    kind: 'command',
+    status: 'completed',
+    startedAt: '2026-03-26T12:00:00.000Z',
+    finishedAt: '2026-03-26T12:01:00.000Z',
+    requestId: 'req-001',
+    summary: { command: 'git status', toolId: null },
     ...overrides,
   };
 }

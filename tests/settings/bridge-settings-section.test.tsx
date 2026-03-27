@@ -158,7 +158,7 @@ describe('BridgeSettingsSection', () => {
   });
 
   describe('capability cards', () => {
-    it('renders all 5 capability cards with correct active/inactive states', () => {
+    it('renders all 7 capability cards with correct active/inactive states', () => {
       renderSection({
         bridgeOverrides: {
           capabilities: ['mcp_proxy', 'filesystem', 'health'],
@@ -169,7 +169,38 @@ describe('BridgeSettingsSection', () => {
       expect(screen.getByTestId('bridge-capability-filesystem')).toHaveTextContent('Active');
       expect(screen.getByTestId('bridge-capability-health')).toHaveTextContent('Active');
       expect(screen.getByTestId('bridge-capability-awake')).toHaveTextContent('Inactive');
+      expect(screen.getByTestId('bridge-capability-system_info')).toHaveTextContent('Inactive');
+      expect(screen.getByTestId('bridge-capability-system_tools')).toHaveTextContent('Inactive');
       expect(screen.getByTestId('bridge-capability-version')).toHaveTextContent('Inactive');
+    });
+
+    it('shows system_info and system_tools as active when included in capabilities', () => {
+      renderSection({
+        bridgeOverrides: {
+          capabilities: ['system_info', 'system_tools'],
+        },
+      });
+
+      expect(screen.getByTestId('bridge-capability-system_info')).toHaveTextContent('Active');
+      expect(screen.getByTestId('bridge-capability-system_tools')).toHaveTextContent('Active');
+    });
+
+    it('each capability card contains a description', () => {
+      renderSection();
+      const capCard = screen.getByTestId('bridge-capability-mcp_proxy');
+      expect(capCard).toHaveTextContent('Proxies MCP server connections through the bridge');
+    });
+  });
+
+  describe('system capabilities explanation', () => {
+    it('renders system tool capabilities explanation', () => {
+      renderSection();
+      expect(screen.getByText(BRIDGE_EXPLANATION.systemToolCapabilities)).toBeInTheDocument();
+    });
+
+    it('renders authorization note', () => {
+      renderSection();
+      expect(screen.getByText(BRIDGE_EXPLANATION.authorizationNote)).toBeInTheDocument();
     });
   });
 

@@ -1,7 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import type { ApprovalRequest, UUIDv7 } from '@/types';
 import { ApprovalActions } from './approval-actions';
+import { parseApprovalSummary, formatApprovalTitle } from './approval-summary';
 
 interface ApprovalDetailPanelProps {
   request: ApprovalRequest | null;
@@ -12,9 +14,14 @@ interface ApprovalDetailPanelProps {
 }
 
 export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onClose }: ApprovalDetailPanelProps) {
+  const [rawExpanded, setRawExpanded] = useState(false);
+
   if (!request) {
     return null;
   }
+
+  const summary = parseApprovalSummary(request.action, request.gatedAction);
+  const title = formatApprovalTitle(summary, request.action);
 
   return (
     <div className="rounded-lg border border-border p-4 space-y-4" data-testid="approval-detail-panel">
@@ -28,7 +35,7 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
       <div className="space-y-2">
         <div>
           <span className="text-xs text-muted-foreground">Action</span>
-          <p className="text-sm font-medium">{request.action}</p>
+          <p className="text-sm font-medium">{title}</p>
         </div>
         <div>
           <span className="text-xs text-muted-foreground">Reason</span>
@@ -47,12 +54,57 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
           <p className="text-sm">{new Date(request.requestedAt).toLocaleString()}</p>
         </div>
 
+        {summary.kind === 'system_install' && (
+          <div className="space-y-2 border-t border-border pt-2">
+            <div>
+              <span className="text-xs text-muted-foreground">Tool Name</span>
+              <p className="text-sm">{summary.toolName}</p>
+            </div>
+            <div>
+              <span className="text-xs text-muted-foreground">Install Method</span>
+              <p className="text-sm font-mono">{summary.installMethod}</p>
+            </div>
+            {summary.packageManager && (
+              <div>
+                <span className="text-xs text-muted-foreground">Package Manager</span>
+                <p className="text-sm">{summary.packageManager}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {summary.kind === 'system_execute' && (
+          <div className="space-y-2 border-t border-border pt-2">
+            <div>
+              <span className="text-xs text-muted-foreground">Command</span>
+              <p className="text-sm font-mono">{summary.command}</p>
+            </div>
+            <div>
+              <span className="text-xs text-muted-foreground">Arguments</span>
+              <p className="text-sm font-mono">{summary.args.join(' ')}</p>
+            </div>
+            {summary.workingDirectory && (
+              <div>
+                <span className="text-xs text-muted-foreground">Working Directory</span>
+                <p className="text-sm font-mono">{summary.workingDirectory}</p>
+              </div>
+            )}
+          </div>
+        )}
+
         {request.gatedAction && (
           <div>
-            <span className="text-xs text-muted-foreground">Gated Action</span>
-            <pre className="text-xs bg-muted p-2 rounded mt-1 overflow-auto max-h-40">
-              {JSON.stringify(request.gatedAction, null, 2)}
-            </pre>
+            <button
+              onClick={() => setRawExpanded(!rawExpanded)}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              {rawExpanded ? 'Hide' : 'Show'} raw details
+            </button>
+            {rawExpanded && (
+              <pre className="text-xs bg-muted p-2 rounded mt-1 overflow-auto max-h-40">
+                {JSON.stringify(request.gatedAction, null, 2)}
+              </pre>
+            )}
           </div>
         )}
       </div>

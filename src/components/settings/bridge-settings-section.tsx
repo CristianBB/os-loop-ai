@@ -12,17 +12,31 @@ import {
   bridgeStatusDescription,
 } from '@/lib/bridge/bridge-status-display';
 import { cn } from '@/lib/ui/cn';
+import { SystemToolsPanel } from '@/components/bridge/system-tools-panel';
+import { CommandRunsPanel } from '@/components/bridge/command-runs-panel';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
 ];
 
 const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
   mcp_proxy: 'MCP Proxy',
   filesystem: 'Filesystem',
   awake: 'Awake',
+  system_info: 'System Info',
+  system_tools: 'System Tools',
   health: 'Health',
   version: 'Version',
+};
+
+const CAPABILITY_DESCRIPTIONS: Record<BridgeCapabilityName, string> = {
+  mcp_proxy: 'Proxies MCP server connections through the bridge',
+  filesystem: 'Native filesystem access without browser permission prompts',
+  awake: 'Prevents the OS from sleeping during long-running tasks',
+  system_info: 'Queries OS, shell, and package manager information',
+  system_tools: 'Discovers, installs, and manages local developer tools',
+  health: 'Bridge health and availability monitoring',
+  version: 'Bridge version reporting',
 };
 
 const ROUTING_DOMAINS = ['mcp', 'awake', 'filesystem'] as const;
@@ -149,10 +163,25 @@ export function BridgeSettingsSection() {
                 <p className="text-xs text-muted-foreground mt-1">
                   {active ? 'Active' : 'Inactive'}
                 </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {CAPABILITY_DESCRIPTIONS[cap]}
+                </p>
               </div>
             );
           })}
         </div>
+      </section>
+
+      {/* Section 2b: Discovered System Tools */}
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold text-foreground">Discovered System Tools</h3>
+        <SystemToolsPanel />
+      </section>
+
+      {/* Section 2c: Command Runs */}
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold text-foreground">Command Runs</h3>
+        <CommandRunsPanel />
       </section>
 
       {/* Section 3: Routing Preferences */}
@@ -299,6 +328,13 @@ export function BridgeSettingsSection() {
         {downloadUrl && (
           <p className="text-xs text-muted-foreground break-all">{downloadUrl}</p>
         )}
+      </section>
+
+      {/* Section 7: System Capabilities */}
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold text-foreground">System Capabilities</h3>
+        <p className="text-sm text-muted-foreground">{BRIDGE_EXPLANATION.systemToolCapabilities}</p>
+        <p className="text-sm text-muted-foreground">{BRIDGE_EXPLANATION.authorizationNote}</p>
       </section>
     </div>
   );

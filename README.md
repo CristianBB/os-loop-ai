@@ -93,6 +93,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
 | [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
+| [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info and system_tools capabilities, approval flow, OS detection fallback. |
 | [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
 
 ---
@@ -1034,6 +1035,9 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 | `src/app/settings/page.tsx` | Next.js route |
 | `src/components/settings/bridge-settings-section.tsx` | Bridge settings tab section |
 | `src/components/bridge/bridge-cta.tsx` | Agent-triggered bridge CTA banner |
+| `src/components/bridge/system-tools-panel.tsx` | Discovered system tools panel (bridge-backed) |
+| `src/components/bridge/command-runs-panel.tsx` | Command/install runs panel (bridge-backed) |
+| `src/components/approvals/approval-summary.ts` | Approval summary parser for system tool operations |
 | `src/lib/bridge/bridge-status-display.ts` | Pure functions mapping BridgeStatus to UI display values |
 
 ### Bridge Settings Tab
@@ -1041,11 +1045,14 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 The **Bridge** tab in Settings displays:
 
 - **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), discovery port, bridge version, session state, and error details.
-- **Capabilities**: Grid of 5 capability cards (mcp_proxy, filesystem, awake, health, version) showing active/inactive status.
+- **Capabilities**: Grid of 7 capability cards (mcp_proxy, filesystem, awake, system_info, system_tools, health, version) showing active/inactive status with per-capability descriptions.
+- **Discovered System Tools**: Panel showing tools discovered by the bridge (name, status, version, path, source). Shows "Bridge required" when bridge is not connected.
+- **Command Runs**: Panel showing command/install execution history with kind badges, status badges (running/completed/failed/terminated), and timestamps. Shows "Bridge required" when bridge is not connected.
 - **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
 - **Discovery**: Displays the default port range 46321-46330. In development mode, a manual single-port override input is available for local debugging.
 - **Actions**: Download Bridge (OS-specific URL), Open Bridge, Focus Bridge, Open Bridge Settings, Retry Detection, Retry Handshake.
 - **About**: Bridge explanation copy and OS-specific download link.
+- **System Capabilities**: Explanation of bridge-only system tool capabilities (discovery, installation, command execution) and authorization requirements.
 
 ### Bridge CTA (Agent-Triggered)
 

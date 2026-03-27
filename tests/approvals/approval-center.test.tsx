@@ -117,6 +117,152 @@ describe('ApprovalDetailPanel', () => {
   });
 });
 
+import { ApprovalCard } from '@/components/approvals/approval-card';
+
+describe('system tool install approval rendering', () => {
+  it('ApprovalCard renders human-readable title for system install', () => {
+    const request = makeRequest({
+      action: 'system.install_tool',
+      reason: 'Installing a system tool requires user approval',
+      gatedAction: {
+        type: 'system.install_tool',
+        toolId: 'ripgrep',
+        displayName: 'ripgrep',
+        installMethod: {
+          kind: 'package_manager',
+          packageManager: 'brew',
+          command: 'brew install ripgrep',
+        },
+      },
+    });
+
+    render(
+      <ApprovalCard
+        request={request}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onCancel={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Install ripgrep')).toBeDefined();
+    expect(screen.getByText(/brew install ripgrep/)).toBeDefined();
+  });
+
+  it('ApprovalDetailPanel renders structured install details', () => {
+    const request = makeRequest({
+      action: 'system.install_tool',
+      reason: 'Installing a system tool requires user approval',
+      gatedAction: {
+        type: 'system.install_tool',
+        toolId: 'ripgrep',
+        displayName: 'ripgrep',
+        installMethod: {
+          kind: 'package_manager',
+          packageManager: 'brew',
+          command: 'brew install ripgrep',
+        },
+      },
+    });
+
+    render(
+      <ApprovalDetailPanel
+        request={request}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onCancel={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('ripgrep')).toBeDefined();
+    expect(screen.getByText('brew install ripgrep')).toBeDefined();
+    expect(screen.getByText('brew')).toBeDefined();
+  });
+});
+
+describe('system command execute approval rendering', () => {
+  it('ApprovalCard renders human-readable title for command execution', () => {
+    const request = makeRequest({
+      action: 'system.execute_command',
+      reason: 'Executing a system command requires user approval',
+      gatedAction: {
+        type: 'system.execute_command',
+        command: 'npm',
+        args: ['install', '-g', 'typescript'],
+        workingDirectory: '/home/user',
+      },
+    });
+
+    render(
+      <ApprovalCard
+        request={request}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onCancel={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Execute: npm install -g typescript')).toBeDefined();
+  });
+
+  it('ApprovalDetailPanel renders structured execute details', () => {
+    const request = makeRequest({
+      action: 'system.execute_command',
+      reason: 'Executing a system command requires user approval',
+      gatedAction: {
+        type: 'system.execute_command',
+        command: 'npm',
+        args: ['install', '-g', 'typescript'],
+        workingDirectory: '/home/user',
+      },
+    });
+
+    render(
+      <ApprovalDetailPanel
+        request={request}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onCancel={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('npm')).toBeDefined();
+    expect(screen.getByText('install -g typescript')).toBeDefined();
+    expect(screen.getByText('/home/user')).toBeDefined();
+  });
+});
+
+describe('periodic task approval with system tools', () => {
+  it('renders approval for scheduled task using system tools', () => {
+    const request = makeRequest({
+      action: 'scheduler.create_task',
+      reason: 'Creating a scheduled task that uses system tools requires approval',
+      gatedAction: {
+        type: 'scheduler.create_task',
+        taskUsesSystemTools: true,
+        taskName: 'Daily dependency check',
+      },
+    });
+
+    render(
+      <ApprovalDetailPanel
+        request={request}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onCancel={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('scheduler.create_task')).toBeDefined();
+    expect(screen.getByText(/scheduled task that uses system tools/)).toBeDefined();
+  });
+});
+
 describe('PendingApprovalBadge', () => {
   it('renders count when count > 0', () => {
     render(<PendingApprovalBadge count={3} />);
