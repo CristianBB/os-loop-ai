@@ -28,6 +28,22 @@ export const BRIDGE_GET_RECOMMENDATION_FOR_TASK_MANIFEST: ToolManifest = {
         type: 'boolean',
         description: 'Whether the task is expected to run for an extended period',
       },
+      requiresToolInstall: {
+        type: 'boolean',
+        description: 'Whether the task requires installing a system tool',
+      },
+      requiresCommandExecution: {
+        type: 'boolean',
+        description: 'Whether the task requires executing a system command',
+      },
+      requiresLocalToolDiscovery: {
+        type: 'boolean',
+        description: 'Whether the task requires discovering locally installed tools',
+      },
+      requiresOsDetection: {
+        type: 'boolean',
+        description: 'Whether the task requires OS detection',
+      },
     },
     required: ['requiresFilesystem', 'isLongRunning'],
     additionalProperties: false,
@@ -55,6 +71,10 @@ export function createBridgeGetRecommendationForTaskHandler(
     async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
       const requiresFilesystem = args.requiresFilesystem === true;
       const isLongRunning = args.isLongRunning === true;
+      const requiresToolInstall = args.requiresToolInstall === true;
+      const requiresCommandExecution = args.requiresCommandExecution === true;
+      const requiresLocalToolDiscovery = args.requiresLocalToolDiscovery === true;
+      const requiresOsDetection = args.requiresOsDetection === true;
 
       const bridgeStatus = deps.getBridgeStatus();
       const bridgeConnected = deps.getBridgeConnected();
@@ -70,6 +90,10 @@ export function createBridgeGetRecommendationForTaskHandler(
         taskRequiresFilesystem: requiresFilesystem,
         taskIsLongRunning: isLongRunning,
         hasFilesystemHandlesGranted: filesystemHandleCount > 0,
+        taskRequiresToolInstall: requiresToolInstall,
+        taskRequiresCommandExecution: requiresCommandExecution,
+        taskRequiresLocalToolDiscovery: requiresLocalToolDiscovery,
+        taskRequiresOsDetection: requiresOsDetection,
       });
 
       return {

@@ -7,6 +7,7 @@ export interface CoreAgentPromptParams {
   onboardingStage?: string;
   bridgeStatus?: BridgeStatus;
   bridgeConnected?: boolean;
+  bridgeCapabilities?: readonly string[];
 }
 
 export function buildCoreAgentPrompt(params: CoreAgentPromptParams): string {
@@ -50,7 +51,7 @@ These rules govern every response you produce. They are non-negotiable.
 - **Sync**: Optional cross-device sync (requires account setup). Sync does not define your baseline identity or capabilities — all core functionality works locally without sync.
 - **Voice**: Speech input/output and realtime conversation. Availability depends on the active LLM provider's capabilities. Do not assume voice is always available.`);
 
-  sections.push(buildBridgeSection(params.bridgeStatus, params.bridgeConnected));
+  sections.push(buildBridgeSection(params.bridgeStatus, params.bridgeConnected, params.bridgeCapabilities));
 
   sections.push(`## Capability Truthfulness Rules
 Your Runtime Status section below describes what is actually available right now. Follow these rules strictly:
@@ -224,7 +225,7 @@ Respond in the user's preferred language: ${language}. If the user writes in a d
   return sections.join('\n\n');
 }
 
-function buildBridgeSection(bridgeStatus?: BridgeStatus, bridgeConnected?: boolean): string {
+function buildBridgeSection(bridgeStatus?: BridgeStatus, bridgeConnected?: boolean, bridgeCapabilities?: readonly string[]): string {
   const useCases = BRIDGE_EXPLANATION.whenUseful.map(u => `  - ${u}`).join('\n');
 
   let statusLine = '';
@@ -235,6 +236,8 @@ function buildBridgeSection(bridgeStatus?: BridgeStatus, bridgeConnected?: boole
   } else if (bridgeStatus === 'not_installed') {
     statusLine = '\n\n**Current bridge status:** Not installed on this device.';
   }
+
+  const systemSection = buildSystemCapabilitiesSection(bridgeConnected, bridgeCapabilities);
 
   return `## OS Loop Bridge
 ${BRIDGE_EXPLANATION.whatItIs}
@@ -258,7 +261,45 @@ ${BRIDGE_EXPLANATION.installationNote}
 
 ${BRIDGE_EXPLANATION.launchNote}
 
-${BRIDGE_EXPLANATION.localhostNote}${statusLine}`;
+${BRIDGE_EXPLANATION.localhostNote}${statusLine}${systemSection}`;
+}
+
+function buildSystemCapabilitiesSection(bridgeConnected?: boolean, bridgeCapabilities?: readonly string[]): string {
+  const hasSystemTools = bridgeCapabilities?.includes('system_tools') ?? false;
+  const hasSystemInfo = bridgeCapabilities?.includes('system_info') ?? false;
+
+  if (bridgeConnected) {
+    const parts: string[] = ['\n\n### System Capabilities'];
+
+    if (hasSystemInfo) {
+      parts.push('- **OS Info**: Full system information is available via the bridge (platform, architecture, version, shell, package managers). Use the system_get_os_info tool.');
+    } else {
+      parts.push('- **OS Info**: Limited browser-based OS detection available. Connect a bridge with system_info capability for complete information.');
+    }
+
+    if (hasSystemTools) {
+      parts.push('- **Tool Discovery**: Use system_list_tools and system_locate_tools to discover installed developer tools on the user\'s system.');
+      parts.push('- **Tool Installation**: Use system_install_tool to install tools via the OS package manager. This ALWAYS requires user authorization.');
+      parts.push('- **Command Execution**: Use system_execute_command to run local commands. This ALWAYS requires user authorization. Use system_list_command_runs and system_get_command_run to monitor running commands. Use system_terminate_command_run to stop a running command.');
+      parts.push('- **Authorization**: All system tool installation and command execution operations require explicit user approval. The runtime policy engine gates these actions automatically — always issue the tool call and let the policy engine decide.');
+      parts.push('- **Periodic Tasks**: When creating or modifying scheduled tasks that use system tools (installation or command execution), the task must be approved at creation or modification time.');
+    } else {
+      parts.push('- **System Tools**: Not available. The connected bridge does not have the system_tools capability.');
+    }
+
+    parts.push('- **OS Reasoning**: Before proposing install methods or concrete tool variants, use system_get_os_info to reason about the operating system, architecture, and available package managers.');
+
+    return parts.join('\n');
+  }
+
+  return `\n\n### System Capabilities (Bridge Required)
+When the OS Loop Bridge is connected with appropriate capabilities:
+- **OS Info**: Full system detection including platform, architecture, version, shell, and package managers. Without the bridge, limited browser-based OS detection is available as a fallback.
+- **Tool Discovery**: Scan for locally installed developer tools, their versions, and locations.
+- **Tool Installation**: Install tools via the OS package manager (requires user authorization).
+- **Command Execution**: Run local commands and stream output (requires user authorization).
+- **Periodic Tasks**: Scheduled tasks that use system tools require approval when the task is created or modified.
+These capabilities require the bridge. If the user asks for them, explain that the bridge is needed and offer the download link via bridge_get_download_link.`;
 }
 
 function buildOnboardingSection(stage: string): string {

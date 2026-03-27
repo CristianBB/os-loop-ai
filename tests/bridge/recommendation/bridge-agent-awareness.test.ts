@@ -135,6 +135,127 @@ describe('Bridge Agent Awareness Integration', () => {
     );
   });
 
+  it('agent prompt includes system capabilities section when bridge connected with system_tools', () => {
+    const prompt = buildCoreAgentPrompt({
+      agentName: 'Loop',
+      language: 'en',
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    });
+
+    expect(prompt).toContain('### System Capabilities');
+    expect(prompt).toContain('system_install_tool');
+    expect(prompt).toContain('system_execute_command');
+    expect(prompt).toContain('system_list_tools');
+    expect(prompt).toContain('system_locate_tools');
+    expect(prompt).toContain('system_get_os_info');
+  });
+
+  it('agent prompt mentions authorization requirement for system tools', () => {
+    const prompt = buildCoreAgentPrompt({
+      agentName: 'Loop',
+      language: 'en',
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    });
+
+    expect(prompt).toContain('authorization');
+    expect(prompt).toContain('approval');
+  });
+
+  it('agent prompt mentions periodic task approval for system tools', () => {
+    const prompt = buildCoreAgentPrompt({
+      agentName: 'Loop',
+      language: 'en',
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    });
+
+    expect(prompt).toContain('Periodic Tasks');
+    expect(prompt).toContain('creation or modification');
+  });
+
+  it('agent prompt includes bridge-required guidance when bridge not connected', () => {
+    const prompt = buildCoreAgentPrompt({
+      agentName: 'Loop',
+      language: 'en',
+      bridgeStatus: 'not_installed',
+      bridgeConnected: false,
+    });
+
+    expect(prompt).toContain('Bridge Required');
+    expect(prompt).toContain('Tool Discovery');
+    expect(prompt).toContain('Tool Installation');
+    expect(prompt).toContain('Command Execution');
+    expect(prompt).toContain('bridge_get_download_link');
+  });
+
+  it('agent prompt mentions OS reasoning guidance when bridge connected', () => {
+    const prompt = buildCoreAgentPrompt({
+      agentName: 'Loop',
+      language: 'en',
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    });
+
+    expect(prompt).toContain('OS Reasoning');
+    expect(prompt).toContain('system_get_os_info');
+  });
+
+  it('capability snapshot osInfoSource is reflected in formatted prompt', () => {
+    const snapshotBridge = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info'],
+      bridgePort: 46321,
+      bridgeSessionValid: true,
+    }));
+    const textBridge = formatCapabilitySnapshotForPrompt(snapshotBridge);
+    expect(textBridge).toContain('OS Info Source: bridge');
+
+    const snapshotBrowser = buildRuntimeCapabilitySnapshot(makeInput());
+    const textBrowser = formatCapabilitySnapshotForPrompt(snapshotBrowser);
+    expect(textBrowser).toContain('OS Info Source: browser_fallback');
+  });
+
+  it('recommendation returns required for tool install without bridge', () => {
+    const result = computeBridgeRecommendation({
+      bridgeStatus: 'not_installed',
+      bridgeConnected: false,
+      bridgeCapabilities: [],
+      mcpServersWithIncompatibility: [],
+      taskRequiresFilesystem: false,
+      taskIsLongRunning: false,
+      hasFilesystemHandlesGranted: false,
+      taskRequiresToolInstall: true,
+      taskRequiresCommandExecution: false,
+      taskRequiresLocalToolDiscovery: false,
+      taskRequiresOsDetection: false,
+    });
+    expect(result.level).toBe('required');
+  });
+
+  it('recommendation returns required for local tool discovery without bridge', () => {
+    const result = computeBridgeRecommendation({
+      bridgeStatus: 'not_installed',
+      bridgeConnected: false,
+      bridgeCapabilities: [],
+      mcpServersWithIncompatibility: [],
+      taskRequiresFilesystem: false,
+      taskIsLongRunning: false,
+      hasFilesystemHandlesGranted: false,
+      taskRequiresToolInstall: false,
+      taskRequiresCommandExecution: false,
+      taskRequiresLocalToolDiscovery: true,
+      taskRequiresOsDetection: false,
+    });
+    expect(result.level).toBe('required');
+  });
+
   it('bridge guidance is grounded in runtime state not hardcoded', () => {
     // When bridge is unknown, prompt should not claim it's connected
     const promptUnknown = buildCoreAgentPrompt({

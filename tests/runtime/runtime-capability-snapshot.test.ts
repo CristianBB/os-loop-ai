@@ -325,6 +325,57 @@ describe('buildRuntimeCapabilitySnapshot', () => {
     }));
     expect(snapshot.systemTools.detail).toContain('15');
   });
+
+  it('sets toolInstallationPossible true when bridge connected with system_tools', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    }));
+    expect(snapshot.toolInstallationPossible).toBe(true);
+  });
+
+  it('sets toolInstallationPossible false when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.toolInstallationPossible).toBe(false);
+  });
+
+  it('sets commandExecutionPossible true when bridge connected with system_tools', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    }));
+    expect(snapshot.commandExecutionPossible).toBe(true);
+  });
+
+  it('sets commandExecutionPossible false when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.commandExecutionPossible).toBe(false);
+  });
+
+  it('sets osInfoSource to bridge when bridge has system_info capability', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info'],
+    }));
+    expect(snapshot.osInfoSource).toBe('bridge');
+  });
+
+  it('sets osInfoSource to browser_fallback when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.osInfoSource).toBe('browser_fallback');
+  });
+
+  it('sets osInfoSource to browser_fallback when bridge connected but lacks system_info', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['mcp_proxy'],
+    }));
+    expect(snapshot.osInfoSource).toBe('browser_fallback');
+  });
 });
 
 describe('formatCapabilitySnapshotForPrompt', () => {
@@ -464,6 +515,45 @@ describe('formatCapabilitySnapshotForPrompt', () => {
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).not.toContain('Bridge Port');
     expect(text).not.toContain('Bridge Capabilities');
+  });
+
+  it('includes tool installation and command execution lines when bridge connected with system_tools', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeVersion: '2.0.0',
+      bridgeCapabilities: ['system_info', 'system_tools'],
+      bridgePort: 46321,
+      bridgeSessionValid: true,
+    }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Tool Installation: available (requires authorization)');
+    expect(text).toContain('Command Execution: available (requires authorization)');
+  });
+
+  it('does not include tool installation line when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Tool Installation');
+    expect(text).not.toContain('Command Execution');
+  });
+
+  it('includes OS info source as bridge when bridge has system_info', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info'],
+      bridgePort: 46321,
+      bridgeSessionValid: true,
+    }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('OS Info Source: bridge');
+  });
+
+  it('includes OS info source as browser_fallback when no bridge', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('OS Info Source: browser_fallback');
   });
 });
 

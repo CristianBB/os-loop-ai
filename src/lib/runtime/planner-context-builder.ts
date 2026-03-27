@@ -37,6 +37,7 @@ function buildSystemPreamble(
     onboardingStage,
     bridgeStatus: runtimeCapabilities?.bridgeRawStatus,
     bridgeConnected: runtimeCapabilities?.bridgeConnected,
+    bridgeCapabilities: runtimeCapabilities?.bridgeCapabilities,
   }));
 
   if (agentState.profile?.bio) {

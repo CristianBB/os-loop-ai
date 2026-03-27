@@ -2520,15 +2520,22 @@ The runtime can route capabilities through either the browser-native implementat
 
 ### Bridge Agent Awareness
 
-The agent runtime is fully bridge-aware. The capability snapshot includes bridge state (status, version, capabilities, port, session validity, connection status). The core agent prompt includes a dedicated `## OS Loop Bridge` section that:
-- Explains what the bridge is and when it's useful
+The agent runtime is fully bridge-aware. The capability snapshot includes bridge state (status, version, capabilities, port, session validity, connection status) plus derived fields: `toolInstallationPossible`, `commandExecutionPossible`, and `osInfoSource` ('bridge' | 'browser_fallback'). The core agent prompt includes a dedicated `## OS Loop Bridge` section that:
+- Explains what the bridge is and when it's useful (MCP proxy, awake, filesystem, system tool discovery, tool installation, command execution)
 - Instructs the agent to use bridge tools to check status, get recommendations, offer downloads, and launch the app
 - Provides behavioral rules by recommendation level (required/recommended/optional)
 - Shows current bridge connection status dynamically
+- Includes a `### System Capabilities` subsection describing tool discovery, installation, command execution, and OS info resolution
+- Instructs the agent that tool installation and command execution always require user authorization
+- Instructs the agent that periodic tasks using system tools require approval at creation/modification time
+- When bridge is absent, explains what capabilities require the bridge and directs to `bridge_get_download_link`
+- Instructs the agent to reason about the OS (via `system_get_os_info`) before proposing install methods or tool variants
 
-**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, filesystem needs) and current bridge state.
+**Capability snapshot:** `src/lib/runtime/runtime-capability-snapshot.ts` — includes `toolInstallationPossible` (bridge + system_tools), `commandExecutionPossible` (bridge + system_tools), `osInfoSource` ('bridge' when system_info available, 'browser_fallback' otherwise). The formatted prompt includes Tool Installation/Command Execution availability with authorization note and OS Info Source.
 
-**Explanation copy:** `src/lib/bridge/bridge-explanation.ts` — reusable user-facing text shared between agent prompt and UI.
+**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, filesystem needs, tool installation, command execution, local tool discovery, OS detection) and current bridge state. Tool install/execute/discovery without bridge → required. OS detection without bridge → recommended (browser fallback exists).
+
+**Explanation copy:** `src/lib/bridge/bridge-explanation.ts` — reusable user-facing text shared between agent prompt and UI. Includes `systemToolCapabilities` and `authorizationNote` keys.
 
 ### Contract Document
 

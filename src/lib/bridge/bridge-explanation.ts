@@ -7,6 +7,9 @@ export const BRIDGE_EXPLANATION = {
     'MCP servers that use stdio transport or non-CORS-compatible endpoints — the bridge proxies these connections so they work from the browser.',
     'Long-running tasks that need the device to stay awake — bridge awake mode prevents the OS from sleeping during execution.',
     'Filesystem operations that benefit from native access — bridge filesystem avoids repeated browser permission prompts.',
+    'System tool discovery — the bridge can scan the local system for installed developer tools and report their versions and locations.',
+    'Tool installation — with user authorization, the bridge can install system tools via the OS package manager.',
+    'Command execution — with user authorization, the bridge can execute local commands and stream their output.',
   ],
 
   installationNote:
@@ -21,6 +24,16 @@ export const BRIDGE_EXPLANATION = {
   localhostNote:
     'During development on localhost, the bridge connects over HTTP to 127.0.0.1 on ports 46321-46330. ' +
     'In production, the same local discovery mechanism is used. This is expected behavior, not a security concern.',
+
+  systemToolCapabilities:
+    'When the bridge is connected with the system_tools capability, OS Loop AI can discover installed developer tools, ' +
+    'install new tools via the OS package manager, and execute commands on the local system. ' +
+    'All installation and execution actions require explicit user authorization.',
+
+  authorizationNote:
+    'System tool installation and command execution are privileged operations. ' +
+    'The agent must always request user approval before performing these actions. ' +
+    'The runtime policy engine enforces this gate automatically.',
 } as const;
 
 export type BridgeExplanationKey = keyof typeof BRIDGE_EXPLANATION;

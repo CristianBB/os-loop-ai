@@ -13,6 +13,10 @@ function makeInput(overrides: Partial<BridgeRecommendationInput> = {}): BridgeRe
     taskRequiresFilesystem: false,
     taskIsLongRunning: false,
     hasFilesystemHandlesGranted: false,
+    taskRequiresToolInstall: false,
+    taskRequiresCommandExecution: false,
+    taskRequiresLocalToolDiscovery: false,
+    taskRequiresOsDetection: false,
     ...overrides,
   };
 }
@@ -71,5 +75,73 @@ describe('computeBridgeRecommendation', () => {
     const result = computeBridgeRecommendation(makeInput());
     expect(result.level).toBe('optional');
     expect(result.reason).toContain('not needed');
+  });
+
+  it('returns required when task requires tool install and bridge not connected', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresToolInstall: true,
+      bridgeConnected: false,
+    }));
+    expect(result.level).toBe('required');
+    expect(result.reason).toContain('installation');
+  });
+
+  it('returns required when task requires tool install and bridge lacks system_tools', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresToolInstall: true,
+      bridgeConnected: true,
+      bridgeStatus: 'available',
+      bridgeCapabilities: ['mcp_proxy'],
+    }));
+    expect(result.level).toBe('required');
+    expect(result.reason).toContain('system_tools');
+  });
+
+  it('returns required when task requires command execution and bridge not connected', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresCommandExecution: true,
+      bridgeConnected: false,
+    }));
+    expect(result.level).toBe('required');
+    expect(result.reason).toContain('execution');
+  });
+
+  it('returns required when task requires command execution and bridge lacks system_tools', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresCommandExecution: true,
+      bridgeConnected: true,
+      bridgeStatus: 'available',
+      bridgeCapabilities: ['mcp_proxy'],
+    }));
+    expect(result.level).toBe('required');
+    expect(result.reason).toContain('system_tools');
+  });
+
+  it('returns required when task requires local tool discovery and bridge not connected', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresLocalToolDiscovery: true,
+      bridgeConnected: false,
+    }));
+    expect(result.level).toBe('required');
+    expect(result.reason).toContain('installed tools');
+  });
+
+  it('returns recommended when task requires OS detection and bridge not connected', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresOsDetection: true,
+      bridgeConnected: false,
+    }));
+    expect(result.level).toBe('recommended');
+    expect(result.reason).toContain('fallback');
+  });
+
+  it('returns optional when task requires tool install and bridge has system_tools', () => {
+    const result = computeBridgeRecommendation(makeInput({
+      taskRequiresToolInstall: true,
+      bridgeConnected: true,
+      bridgeStatus: 'available',
+      bridgeCapabilities: ['system_tools'],
+    }));
+    expect(result.level).toBe('optional');
   });
 });

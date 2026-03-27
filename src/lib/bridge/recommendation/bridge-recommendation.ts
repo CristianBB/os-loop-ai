@@ -10,6 +10,10 @@ export interface BridgeRecommendationInput {
   readonly taskRequiresFilesystem: boolean;
   readonly taskIsLongRunning: boolean;
   readonly hasFilesystemHandlesGranted: boolean;
+  readonly taskRequiresToolInstall: boolean;
+  readonly taskRequiresCommandExecution: boolean;
+  readonly taskRequiresLocalToolDiscovery: boolean;
+  readonly taskRequiresOsDetection: boolean;
 }
 
 export interface BridgeRecommendation {
@@ -18,9 +22,53 @@ export interface BridgeRecommendation {
 }
 
 export function computeBridgeRecommendation(input: BridgeRecommendationInput): BridgeRecommendation {
+  // Rule: Tool installation requires bridge with system_tools capability
+  if (input.taskRequiresToolInstall && !input.bridgeConnected) {
+    return {
+      level: 'required',
+      reason: 'Tool installation requires the OS Loop Bridge with system_tools capability.',
+    };
+  }
+  if (input.taskRequiresToolInstall && input.bridgeConnected && !input.bridgeCapabilities.includes('system_tools')) {
+    return {
+      level: 'required',
+      reason: 'Tool installation requires the system_tools bridge capability, which is not currently available.',
+    };
+  }
+
+  // Rule: Command execution requires bridge with system_tools capability
+  if (input.taskRequiresCommandExecution && !input.bridgeConnected) {
+    return {
+      level: 'required',
+      reason: 'Command execution requires the OS Loop Bridge with system_tools capability.',
+    };
+  }
+  if (input.taskRequiresCommandExecution && input.bridgeConnected && !input.bridgeCapabilities.includes('system_tools')) {
+    return {
+      level: 'required',
+      reason: 'Command execution requires the system_tools bridge capability, which is not currently available.',
+    };
+  }
+
+  // Rule: Local tool discovery requires bridge
+  if (input.taskRequiresLocalToolDiscovery && !input.bridgeConnected) {
+    return {
+      level: 'required',
+      reason: 'Discovering locally installed tools requires the OS Loop Bridge.',
+    };
+  }
+
+  // Rule: OS detection prefers bridge but has browser fallback
+  if (input.taskRequiresOsDetection && !input.bridgeConnected) {
+    return {
+      level: 'recommended',
+      reason: 'OS detection works via browser fallback, but the bridge provides richer system information including architecture, shell, and package managers.',
+    };
+  }
+
   const hasIncompatibleMcp = input.mcpServersWithIncompatibility.length > 0;
 
-  // Rule 1: Incompatible MCP servers require bridge when not connected
+  // Rule: Incompatible MCP servers require bridge when not connected
   if (hasIncompatibleMcp && !input.bridgeConnected) {
     const serverList = input.mcpServersWithIncompatibility.join(', ');
     return {

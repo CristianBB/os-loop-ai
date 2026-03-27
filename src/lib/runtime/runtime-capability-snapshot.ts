@@ -28,6 +28,9 @@ export interface RuntimeCapabilitySnapshot {
   bridge: CapabilityEntry;
   systemInfo: CapabilityEntry;
   systemTools: CapabilityEntry;
+  toolInstallationPossible: boolean;
+  commandExecutionPossible: boolean;
+  osInfoSource: 'bridge' | 'browser_fallback';
   bridgeVersion: string | null;
   bridgeCapabilities: readonly string[];
   discoveryPort: number | null;
@@ -287,6 +290,9 @@ export function buildRuntimeCapabilitySnapshot(
     bridge: bridgeEntry,
     systemInfo: systemInfoEntry,
     systemTools: systemToolsEntry,
+    toolInstallationPossible: hasSystemToolsCap,
+    commandExecutionPossible: hasSystemToolsCap,
+    osInfoSource: hasSystemInfoCap ? 'bridge' as const : 'browser_fallback' as const,
     bridgeVersion: input.bridgeVersion ?? null,
     bridgeCapabilities: input.bridgeCapabilities ? [...input.bridgeCapabilities] : [],
     discoveryPort: input.bridgePort ?? null,
@@ -345,6 +351,12 @@ export function formatCapabilitySnapshotForPrompt(
       sections.push(`- Bridge Capabilities: ${snapshot.bridgeCapabilities.join(', ')}`);
     }
   }
+
+  if (snapshot.bridgeConnected) {
+    sections.push(`- Tool Installation: ${snapshot.toolInstallationPossible ? 'available (requires authorization)' : 'unavailable'}`);
+    sections.push(`- Command Execution: ${snapshot.commandExecutionPossible ? 'available (requires authorization)' : 'unavailable'}`);
+  }
+  sections.push(`- OS Info Source: ${snapshot.osInfoSource}`);
 
   sections.push(`- Onboarding: ${snapshot.onboardingStage}`);
   sections.push(`- Language: ${snapshot.locale}`);
