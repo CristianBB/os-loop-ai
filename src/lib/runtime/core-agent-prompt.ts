@@ -267,6 +267,7 @@ ${BRIDGE_EXPLANATION.localhostNote}${statusLine}${systemSection}`;
 function buildSystemCapabilitiesSection(bridgeConnected?: boolean, bridgeCapabilities?: readonly string[]): string {
   const hasSystemTools = bridgeCapabilities?.includes('system_tools') ?? false;
   const hasSystemInfo = bridgeCapabilities?.includes('system_info') ?? false;
+  const hasRecipes = bridgeCapabilities?.includes('tool_install_recipes') ?? false;
 
   if (bridgeConnected) {
     const parts: string[] = ['\n\n### System Capabilities'];
@@ -281,6 +282,17 @@ function buildSystemCapabilitiesSection(bridgeConnected?: boolean, bridgeCapabil
       parts.push('- **Tool Discovery**: Use system_list_tools and system_locate_tools to discover installed developer tools on the user\'s system.');
       parts.push('- **Tool Installation**: Use system_install_tool to install tools via the OS package manager. This ALWAYS requires user authorization.');
       parts.push('- **Command Execution**: Use system_execute_command to run local commands. This ALWAYS requires user authorization. Use system_list_command_runs and system_get_command_run to monitor running commands. Use system_terminate_command_run to stop a running command.');
+
+      if (hasRecipes) {
+        parts.push('- **Install Recipes**: ' + BRIDGE_EXPLANATION.recipeInstallNote +
+          ' Use system_list_install_recipes to browse the curated catalog, then system_resolve_install_recipe to get a concrete command for the current platform, architecture, and available package managers. ' +
+          'When a recipe resolves, pass the result to system_install_tool with installSource set to recipe. ' +
+          'When no recipe exists for a tool (tool_not_found), fall back to proposing a custom install with installSource set to custom. ' +
+          'The approval UI shows "Curated Recipe" for recipe-based installs and "Custom Install" with elevated visibility for custom installs.');
+      } else {
+        parts.push('- **Install Recipes**: Not available. The connected bridge does not have the tool_install_recipes capability. All tool installs will use the custom path with installSource set to custom.');
+      }
+
       parts.push('- **Authorization**: All system tool installation and command execution operations require explicit user approval. The runtime policy engine gates these actions automatically — always issue the tool call and let the policy engine decide.');
       parts.push('- **Periodic Tasks**: When creating or modifying scheduled tasks that use system tools (installation or command execution), the task must be approved at creation or modification time.');
     } else {
@@ -297,6 +309,7 @@ When the OS Loop Bridge is connected with appropriate capabilities:
 - **OS Info**: Full system detection including platform, architecture, version, shell, and package managers. Without the bridge, limited browser-based OS detection is available as a fallback.
 - **Tool Discovery**: Scan for locally installed developer tools, their versions, and locations.
 - **Tool Installation**: Install tools via the OS package manager (requires user authorization).
+- **Install Recipes**: Curated install recipes for known developer tools. Recipes are platform-aware and select the best available package manager. Requires the tool_install_recipes bridge capability.
 - **Command Execution**: Run local commands and stream output (requires user authorization).
 - **Periodic Tasks**: Scheduled tasks that use system tools require approval when the task is created or modified.
 These capabilities require the bridge. If the user asks for them, explain that the bridge is needed and offer the download link via bridge_get_download_link.`;

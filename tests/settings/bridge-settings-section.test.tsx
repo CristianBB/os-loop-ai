@@ -295,6 +295,18 @@ describe('BridgeSettingsSection', () => {
     });
   });
 
+  describe('recipe catalog section', () => {
+    it('renders the Install Recipe Catalog heading', () => {
+      renderSection();
+      expect(screen.getByText('Install Recipe Catalog')).toBeInTheDocument();
+    });
+
+    it('shows bridge-required message when bridge is not available', () => {
+      renderSection();
+      expect(screen.getByTestId('recipe-bridge-required')).toBeInTheDocument();
+    });
+  });
+
   describe('bridge information', () => {
     it('renders bridge explanation content', () => {
       renderSection();

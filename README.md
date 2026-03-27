@@ -93,7 +93,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
 | [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
-| [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info and system_tools capabilities, approval flow, OS detection fallback. |
+| [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info, system_tools, and install recipe capabilities, approval flow, recipe resolution, OS detection fallback. |
 | [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
 
 ---

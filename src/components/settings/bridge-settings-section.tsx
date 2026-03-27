@@ -13,6 +13,7 @@ import {
 } from '@/lib/bridge/bridge-status-display';
 import { cn } from '@/lib/ui/cn';
 import { SystemToolsPanel } from '@/components/bridge/system-tools-panel';
+import { RecipeCatalogPanel } from '@/components/bridge/recipe-catalog-panel';
 import { CommandRunsPanel } from '@/components/bridge/command-runs-panel';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
@@ -180,7 +181,13 @@ export function BridgeSettingsSection() {
         <SystemToolsPanel />
       </section>
 
-      {/* Section 2c: Command Runs */}
+      {/* Section 2c: Install Recipe Catalog */}
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold text-foreground">Install Recipe Catalog</h3>
+        <RecipeCatalogPanel />
+      </section>
+
+      {/* Section 2d: Command Runs */}
       <section className="space-y-4">
         <h3 className="text-sm font-semibold text-foreground">Command Runs</h3>
         <CommandRunsPanel />

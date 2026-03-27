@@ -62,7 +62,7 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
             </div>
             <div>
               <span className="text-xs text-muted-foreground">Install Method</span>
-              <p className="text-sm font-mono">{summary.installMethod}</p>
+              <p className="text-sm bg-muted p-2 rounded font-mono">{summary.installMethod}</p>
             </div>
             {summary.packageManager && (
               <div>
@@ -70,12 +70,16 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
                 <p className="text-sm">{summary.packageManager}</p>
               </div>
             )}
-            {summary.installSource && (
-              <div>
-                <span className="text-xs text-muted-foreground">Install Source</span>
-                <p className="text-sm">
-                  {summary.installSource === 'recipe' ? 'Curated Recipe' : 'Custom Install'}
-                </p>
+            {summary.installSource === 'recipe' && (
+              <div data-testid="install-source-recipe-indicator" className="flex items-start gap-2 rounded-md bg-green-50 p-2">
+                <span className="text-xs px-1.5 py-0.5 rounded-full bg-green-100 text-green-800 whitespace-nowrap">Verified Recipe</span>
+                <p className="text-xs text-green-700">This command comes from a curated install recipe maintained by OS Loop Bridge.</p>
+              </div>
+            )}
+            {summary.installSource === 'custom' && (
+              <div data-testid="install-source-custom-warning" className="flex items-start gap-2 rounded-md bg-amber-50 p-2">
+                <span className="text-xs px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">Agent-Proposed Command</span>
+                <p className="text-xs text-amber-700">This install command was proposed by the AI agent, not from a curated recipe. Review carefully before approving.</p>
               </div>
             )}
           </div>

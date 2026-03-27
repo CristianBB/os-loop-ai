@@ -34,6 +34,21 @@ export const BRIDGE_EXPLANATION = {
     'System tool installation and command execution are privileged operations. ' +
     'The agent must always request user approval before performing these actions. ' +
     'The runtime policy engine enforces this gate automatically.',
+
+  recipeInstallNote:
+    'OS Loop AI maintains a curated catalog of install recipes for known developer tools. ' +
+    'When the bridge is connected with the tool_install_recipes capability, the agent resolves a recipe first ' +
+    'using system_list_install_recipes and system_resolve_install_recipe. ' +
+    'Recipes are platform-aware, architecture-aware, and select the best available package manager automatically. ' +
+    'The resolved command is passed to system_install_tool with installSource set to recipe. ' +
+    'Recipe-based installs still require explicit user authorization.',
+
+  customInstallNote:
+    'For tools not in the curated recipe catalog, the agent may propose a custom install command ' +
+    'based on its knowledge of the user\'s operating system and available package managers. ' +
+    'Custom installs use installSource set to custom. ' +
+    'The approval UI shows an elevated warning for agent-proposed commands since they are not from a curated recipe. ' +
+    'Both recipe and custom installs require explicit user authorization.',
 } as const;
 
 export type BridgeExplanationKey = keyof typeof BRIDGE_EXPLANATION;
