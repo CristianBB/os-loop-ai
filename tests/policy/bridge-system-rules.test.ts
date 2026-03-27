@@ -79,6 +79,42 @@ describe('systemInstallToolRule', () => {
     expect(result).not.toBeNull();
     expect(result!.outcome).toBe('deny');
   });
+
+  it('uses standard reason code for recipe-based install', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { installSource: 'recipe' },
+    });
+    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+    expect(result!.reasonCode).toBe('system_install_requires_approval');
+  });
+
+  it('uses elevated reason code for custom install', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { installSource: 'custom' },
+    });
+    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+    expect(result!.reasonCode).toBe('system_custom_install_requires_approval');
+  });
+
+  it('uses standard reason code when installSource is absent (backward compat)', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { toolId: 'ripgrep' },
+    });
+    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+    expect(result!.reasonCode).toBe('system_install_requires_approval');
+  });
 });
 
 describe('systemExecuteCommandRule', () => {

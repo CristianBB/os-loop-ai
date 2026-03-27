@@ -105,7 +105,7 @@ function evaluateDomainToolPolicy(
  * Builds gatedAction data for an approval request, enriching with domain-specific
  * metadata when applicable (e.g. mcpServerProposal for MCP server addition).
  */
-function buildGatedAction(
+export function buildGatedAction(
   toolCallId: string,
   toolName: string,
   args: Record<string, unknown>,
@@ -128,6 +128,7 @@ function buildGatedAction(
       installMethod: args.installMethod,
       requestedVersion: args.requestedVersion ?? null,
       reason: args.reason,
+      installSource: args.installSource ?? null,
     };
   }
 

@@ -41,4 +41,68 @@ describe('system-install-tool', () => {
 
     expect(result.error).toBe('Bridge with system_tools capability required');
   });
+
+  it('strips installSource recipe from bridge request', async () => {
+    let capturedReq: Record<string, unknown> | undefined;
+    const handler = createSystemInstallToolHandler({
+      installSystemTool: async (req) => {
+        capturedReq = req as unknown as Record<string, unknown>;
+        return { accepted: true as const, runId: 'run-002' };
+      },
+      isBridgeCapable: () => true,
+    });
+
+    const result = (await handler.execute({
+      toolId: 'ripgrep',
+      displayName: 'ripgrep',
+      installMethod: { kind: 'package_manager', packageManager: 'brew', command: 'brew install ripgrep' },
+      requestedVersion: null,
+      reason: 'search tool',
+      requestId: 'req-002',
+      installSource: 'recipe',
+    }, ctx)) as Record<string, unknown>;
+
+    expect(result.accepted).toBe(true);
+    expect(capturedReq).toBeDefined();
+    expect((capturedReq as Record<string, unknown>).installSource).toBeUndefined();
+  });
+
+  it('strips installSource custom from bridge request', async () => {
+    let capturedReq: Record<string, unknown> | undefined;
+    const handler = createSystemInstallToolHandler({
+      installSystemTool: async (req) => {
+        capturedReq = req as unknown as Record<string, unknown>;
+        return { accepted: true as const, runId: 'run-003' };
+      },
+      isBridgeCapable: () => true,
+    });
+
+    const result = (await handler.execute({
+      toolId: 'my-tool',
+      displayName: 'My Tool',
+      installMethod: { kind: 'shell_command', packageManager: null, command: 'curl -fsSL install.sh | sh' },
+      requestedVersion: null,
+      reason: 'needed for task',
+      requestId: 'req-003',
+      installSource: 'custom',
+    }, ctx)) as Record<string, unknown>;
+
+    expect(result.accepted).toBe(true);
+    expect(capturedReq).toBeDefined();
+    expect((capturedReq as Record<string, unknown>).installSource).toBeUndefined();
+  });
+
+  it('manifest schema includes installSource in properties and required', () => {
+    const handler = createSystemInstallToolHandler({
+      installSystemTool: async () => ({ accepted: true as const, runId: 'run-004' }),
+      isBridgeCapable: () => true,
+    });
+
+    const schema = handler.manifest.inputSchema as Record<string, unknown>;
+    const properties = schema.properties as Record<string, unknown>;
+    const required = schema.required as string[];
+
+    expect(properties.installSource).toBeDefined();
+    expect(required).toContain('installSource');
+  });
 });

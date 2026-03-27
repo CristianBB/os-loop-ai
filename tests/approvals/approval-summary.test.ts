@@ -22,6 +22,7 @@ describe('parseApprovalSummary', () => {
       toolName: 'ripgrep',
       installMethod: 'brew install ripgrep',
       packageManager: 'brew',
+      installSource: null,
     });
   });
 
@@ -85,6 +86,53 @@ describe('parseApprovalSummary', () => {
     });
   });
 
+  it('parses installSource recipe from gatedAction', () => {
+    const result = parseApprovalSummary('system.install_tool', {
+      displayName: 'ripgrep',
+      installMethod: { kind: 'package_manager', packageManager: 'brew', command: 'brew install ripgrep' },
+      installSource: 'recipe',
+    });
+
+    expect(result).toEqual({
+      kind: 'system_install',
+      toolName: 'ripgrep',
+      installMethod: 'brew install ripgrep',
+      packageManager: 'brew',
+      installSource: 'recipe',
+    });
+  });
+
+  it('parses installSource custom from gatedAction', () => {
+    const result = parseApprovalSummary('system.install_tool', {
+      displayName: 'My Tool',
+      installMethod: { kind: 'shell_command', command: 'curl install.sh | sh' },
+      installSource: 'custom',
+    });
+
+    expect(result).toEqual({
+      kind: 'system_install',
+      toolName: 'My Tool',
+      installMethod: 'curl install.sh | sh',
+      packageManager: null,
+      installSource: 'custom',
+    });
+  });
+
+  it('sets installSource to null when absent from gatedAction', () => {
+    const result = parseApprovalSummary('system.install_tool', {
+      displayName: 'ripgrep',
+      installMethod: { kind: 'package_manager', packageManager: 'brew', command: 'brew install ripgrep' },
+    });
+
+    expect(result).toEqual({
+      kind: 'system_install',
+      toolName: 'ripgrep',
+      installMethod: 'brew install ripgrep',
+      packageManager: 'brew',
+      installSource: null,
+    });
+  });
+
   it('handles null packageManager for install', () => {
     const result = parseApprovalSummary('system.install_tool', {
       type: 'system.install_tool',
@@ -102,6 +150,7 @@ describe('parseApprovalSummary', () => {
       toolName: 'My Tool',
       installMethod: 'curl -fsSL install.sh | sh',
       packageManager: null,
+      installSource: null,
     });
   });
 });
@@ -129,6 +178,30 @@ describe('formatApprovalTitle', () => {
       'system.execute_command',
     );
     expect(title).toBe('Execute: whoami');
+  });
+
+  it('appends (recipe) for recipe install source', () => {
+    const title = formatApprovalTitle(
+      { kind: 'system_install', toolName: 'ripgrep', installMethod: 'brew install ripgrep', packageManager: 'brew', installSource: 'recipe' },
+      'system.install_tool',
+    );
+    expect(title).toBe('Install ripgrep (recipe)');
+  });
+
+  it('appends (custom) for custom install source', () => {
+    const title = formatApprovalTitle(
+      { kind: 'system_install', toolName: 'ripgrep', installMethod: 'brew install ripgrep', packageManager: 'brew', installSource: 'custom' },
+      'system.install_tool',
+    );
+    expect(title).toBe('Install ripgrep (custom)');
+  });
+
+  it('no suffix for null install source', () => {
+    const title = formatApprovalTitle(
+      { kind: 'system_install', toolName: 'ripgrep', installMethod: 'brew install ripgrep', packageManager: 'brew', installSource: null },
+      'system.install_tool',
+    );
+    expect(title).toBe('Install ripgrep');
   });
 
   it('returns fallback for generic kind', () => {

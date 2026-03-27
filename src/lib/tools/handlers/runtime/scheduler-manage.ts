@@ -111,6 +111,15 @@ export const SCHEDULER_MANAGE_MANIFEST: ToolManifest = {
             },
             required: ['installTools', 'executeCommands'],
           },
+          allowedInstallSources: {
+            type: 'object',
+            description: 'Controls whether recipe-based and/or custom installs are permitted for this task',
+            properties: {
+              recipe: { type: 'boolean' },
+              custom: { type: 'boolean' },
+            },
+            required: ['recipe', 'custom'],
+          },
         },
         required: ['usesSystemTools', 'allowedSystemOperations'],
       },

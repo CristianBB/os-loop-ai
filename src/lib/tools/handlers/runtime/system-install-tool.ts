@@ -30,8 +30,13 @@ export const SYSTEM_INSTALL_TOOL_MANIFEST: ToolManifest = {
       requestedVersion: { type: 'string', nullable: true },
       reason: { type: 'string', description: 'Why this tool needs to be installed' },
       requestId: { type: 'string', description: 'Unique request correlation ID' },
+      installSource: {
+        type: 'string',
+        enum: ['recipe', 'custom'],
+        description: 'Whether this install originates from a curated recipe or a custom proposal',
+      },
     },
-    required: ['toolId', 'displayName', 'installMethod', 'reason', 'requestId'],
+    required: ['toolId', 'displayName', 'installMethod', 'reason', 'requestId', 'installSource'],
     additionalProperties: false,
   },
   outputSchema: {
@@ -54,7 +59,8 @@ export function createSystemInstallToolHandler(deps: SystemInstallToolDeps): Too
       if (!deps.isBridgeCapable()) {
         return { error: 'Bridge with system_tools capability required' };
       }
-      const req = args as unknown as BridgeSystemInstallRequest;
+      const { installSource: _installSource, ...bridgeFields } = args as Record<string, unknown>;
+      const req = bridgeFields as unknown as BridgeSystemInstallRequest;
       const response = await deps.installSystemTool(req);
       return { accepted: response.accepted, runId: response.runId };
     },

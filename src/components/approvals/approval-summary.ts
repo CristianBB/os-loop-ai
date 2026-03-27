@@ -10,6 +10,7 @@ export interface SystemInstallSummary {
   readonly toolName: string;
   readonly installMethod: string;
   readonly packageManager: string | null;
+  readonly installSource: 'recipe' | 'custom' | null;
 }
 
 export interface SystemExecuteSummary {
@@ -54,6 +55,10 @@ export function parseApprovalSummary(
       toolName: displayName,
       installMethod: method.command as string,
       packageManager: typeof method.packageManager === 'string' ? method.packageManager : null,
+      installSource:
+        gatedAction.installSource === 'recipe' || gatedAction.installSource === 'custom'
+          ? (gatedAction.installSource as 'recipe' | 'custom')
+          : null,
     };
   }
 
@@ -83,8 +88,10 @@ export function formatApprovalTitle(
   fallbackAction: string,
 ): string {
   switch (summary.kind) {
-    case 'system_install':
-      return `Install ${summary.toolName}`;
+    case 'system_install': {
+      const suffix = summary.installSource ? ` (${summary.installSource})` : '';
+      return `Install ${summary.toolName}${suffix}`;
+    }
     case 'system_execute': {
       const argStr = summary.args.length > 0 ? ` ${summary.args.join(' ')}` : '';
       return `Execute: ${summary.command}${argStr}`;

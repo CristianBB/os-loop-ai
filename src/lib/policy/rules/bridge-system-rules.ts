@@ -35,6 +35,16 @@ export const systemInstallToolRule: UnifiedPolicyRule = {
       };
     }
 
+    const installSource = context.toolArgs?.installSource;
+    if (installSource === 'custom') {
+      return {
+        outcome: 'require_user_approval',
+        reasonCode: 'system_custom_install_requires_approval',
+        message: 'Custom tool installation (no curated recipe available) requires user approval',
+        matchedRule: this.id,
+      };
+    }
+
     return {
       outcome: 'require_user_approval',
       reasonCode: 'system_install_requires_approval',

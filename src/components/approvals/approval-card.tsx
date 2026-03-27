@@ -38,7 +38,17 @@ export function ApprovalCard({ request, onApprove, onDeny, onCancel, onSelect }:
         </span>
       </div>
       {summary.kind === 'system_install' && (
-        <p className="text-xs text-muted-foreground font-mono">{summary.installMethod}</p>
+        <>
+          <div className="flex items-center gap-2">
+            <p className="text-xs text-muted-foreground font-mono">{summary.installMethod}</p>
+            {summary.installSource === 'recipe' && (
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-green-100 text-green-800">Curated Recipe</span>
+            )}
+            {summary.installSource === 'custom' && (
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Custom Install</span>
+            )}
+          </div>
+        </>
       )}
       {summary.kind === 'system_execute' && summary.args.length > 0 && (
         <p className="text-xs text-muted-foreground font-mono">

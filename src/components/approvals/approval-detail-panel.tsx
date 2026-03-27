@@ -70,6 +70,14 @@ export function ApprovalDetailPanel({ request, onApprove, onDeny, onCancel, onCl
                 <p className="text-sm">{summary.packageManager}</p>
               </div>
             )}
+            {summary.installSource && (
+              <div>
+                <span className="text-xs text-muted-foreground">Install Source</span>
+                <p className="text-sm">
+                  {summary.installSource === 'recipe' ? 'Curated Recipe' : 'Custom Install'}
+                </p>
+              </div>
+            )}
           </div>
         )}
 

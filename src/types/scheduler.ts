@@ -19,6 +19,10 @@ export interface SystemToolScope {
     readonly installTools: boolean;
     readonly executeCommands: boolean;
   };
+  readonly allowedInstallSources?: {
+    readonly recipe: boolean;
+    readonly custom: boolean;
+  };
 }
 
 export interface ScheduledTask extends Timestamped {
