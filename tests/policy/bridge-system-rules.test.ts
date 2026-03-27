@@ -135,6 +135,66 @@ describe('systemExecuteCommandRule', () => {
     expect(result!.outcome).toBe('deny');
     expect(result!.reasonCode).toBe('bridge_not_active');
   });
+
+  it('allows whitelisted command without approval', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { command: 'ls', args: ['-la'] },
+      whitelistedCommands: new Set(['ls', 'git']),
+    });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('allow');
+    expect(result!.reasonCode).toBe('command_whitelisted');
+  });
+
+  it('requires approval for non-whitelisted command even when whitelist exists', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { command: 'rm', args: ['-rf', '/'] },
+      whitelistedCommands: new Set(['ls', 'git']),
+    });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+  });
+
+  it('whitelist matching is case-insensitive', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { command: 'LS' },
+      whitelistedCommands: new Set(['ls']),
+    });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('allow');
+  });
+
+  it('requires approval when whitelist is empty', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { command: 'ls' },
+      whitelistedCommands: new Set(),
+    });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+  });
+
+  it('requires approval when whitelistedCommands is undefined', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({
+      bridgeActive: true,
+      toolArgs: { command: 'ls' },
+    });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+  });
 });
 
 describe('systemTerminateCommandRule', () => {

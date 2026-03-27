@@ -6,14 +6,9 @@
 
 export const BRIDGE_PROTOCOL_VERSION = 'osloop.bridge.v1' as const;
 
-// --- Discovery ---
+// --- Default port ---
 
-export const BRIDGE_DISCOVERY_PORTS = [
-  46321, 46322, 46323, 46324, 46325,
-  46326, 46327, 46328, 46329, 46330,
-] as const;
-
-export type BridgeDiscoveryPort = (typeof BRIDGE_DISCOVERY_PORTS)[number];
+export const BRIDGE_DEFAULT_PORT = 47832 as const;
 
 // --- API paths ---
 
@@ -122,6 +117,16 @@ export function deriveBridgeStatus(input: BridgeStatusInput): BridgeStatus {
   // Handshaking or idle with valid discovery — bridge is reachable
   return 'available';
 }
+
+// --- Bridge activation state ---
+
+export type BridgeActivationState =
+  | 'not_configured'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'manually_disconnected';
 
 // --- Allowed origins ---
 

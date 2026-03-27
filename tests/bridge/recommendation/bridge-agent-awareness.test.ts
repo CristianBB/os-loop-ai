@@ -64,7 +64,7 @@ describe('Bridge Agent Awareness Integration', () => {
       bridgeConnected: true,
       bridgeVersion: '2.0.0',
       bridgeCapabilities: ['mcp_proxy', 'awake', 'filesystem'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
 
@@ -72,12 +72,12 @@ describe('Bridge Agent Awareness Integration', () => {
     expect(snapshot.bridgeConnected).toBe(true);
     expect(snapshot.bridgeVersion).toBe('2.0.0');
     expect(snapshot.bridgeCapabilities).toEqual(['mcp_proxy', 'awake', 'filesystem']);
-    expect(snapshot.discoveryPort).toBe(46321);
+    expect(snapshot.discoveryPort).toBe(47832);
 
     const prompt = formatCapabilitySnapshotForPrompt(snapshot);
     expect(prompt).toContain('Bridge: [active]');
     expect(prompt).toContain('2.0.0');
-    expect(prompt).toContain('Bridge Port: 46321');
+    expect(prompt).toContain('Bridge Port: 47832');
   });
 
   it('recommendation returns required for incompatible MCP server with no bridge', () => {
@@ -211,7 +211,7 @@ describe('Bridge Agent Awareness Integration', () => {
       bridgeStatus: 'available',
       bridgeConnected: true,
       bridgeCapabilities: ['system_info'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
     const textBridge = formatCapabilitySnapshotForPrompt(snapshotBridge);

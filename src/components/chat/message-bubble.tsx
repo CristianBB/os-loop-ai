@@ -3,6 +3,7 @@
 import type { ConversationMessage } from '@/types';
 import { cn } from '@/lib/ui/cn';
 import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const markdownComponents: Components = {
   a: ({ children, ...props }) => (
@@ -45,7 +46,7 @@ export function MessageBubble({
             case 'text':
               return isUser
                 ? <p key={i}>{block.text}</p>
-                : <div key={i} className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown components={markdownComponents}>{block.text}</Markdown></div>;
+                : <div key={i} className="prose prose-sm max-w-none break-words overflow-x-auto prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit prose-table:text-inherit prose-th:text-inherit prose-td:text-inherit prose-thead:border-border prose-tr:border-border"><Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{block.text}</Markdown></div>;
             case 'tool_activity_reference':
               return (
                 <span
@@ -142,7 +143,7 @@ export function StreamingBubble({
   return (
     <div data-role="assistant" className={cn('flex w-full justify-start', className)}>
       <div className="max-w-[80%] rounded-2xl bg-muted px-4 py-2.5 text-sm text-foreground">
-        <div className="prose prose-sm max-w-none break-words prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit"><Markdown components={markdownComponents}>{text}</Markdown></div>
+        <div className="prose prose-sm max-w-none break-words overflow-x-auto prose-p:text-inherit prose-headings:text-inherit prose-strong:text-inherit prose-code:text-inherit prose-li:text-inherit prose-a:text-primary prose-blockquote:text-inherit prose-table:text-inherit prose-th:text-inherit prose-td:text-inherit prose-thead:border-border prose-tr:border-border"><Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{text}</Markdown></div>
         <span className="inline-block h-4 w-1 animate-pulse bg-foreground/50" />
       </div>
     </div>

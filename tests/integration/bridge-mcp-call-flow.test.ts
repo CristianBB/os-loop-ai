@@ -11,7 +11,7 @@ import type {
 } from '@/lib/bridge/contracts';
 
 const TEST_TOKEN = 'session-token-xyz';
-const BASE_URL = 'http://127.0.0.1:46321/api/v1';
+const BASE_URL = 'http://127.0.0.1:47832/api/v1';
 
 describe('Bridge MCP Call Flow Integration', () => {
   let originalFetch: typeof globalThis.fetch;
@@ -73,7 +73,7 @@ describe('Bridge MCP Call Flow Integration', () => {
 
     expect(capturedRequests).toHaveLength(1);
     const captured = capturedRequests[0];
-    expect(captured.url).toBe(`${BASE_URL}/api/v1/mcp/call`);
+    expect(captured.url).toBe(`${BASE_URL}/mcp/call`);
     expect(captured.method).toBe('POST');
     expect(captured.headers[BRIDGE_AUTH_HEADER]).toBe(TEST_TOKEN);
     expect(captured.body).toEqual(req);
@@ -86,7 +86,7 @@ describe('Bridge MCP Call Flow Integration', () => {
 
     const result = await client.listMcpServers();
 
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers`);
     expect(capturedRequests[0].method).toBe('GET');
     expect(capturedRequests[0].headers[BRIDGE_AUTH_HEADER]).toBe(TEST_TOKEN);
     expect(result).toEqual(listResponse);
@@ -103,7 +103,7 @@ describe('Bridge MCP Call Flow Integration', () => {
 
     await client.createMcpServer(req);
 
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers`);
     expect(capturedRequests[0].method).toBe('POST');
     expect(capturedRequests[0].body).toEqual(req);
   });
@@ -115,7 +115,7 @@ describe('Bridge MCP Call Flow Integration', () => {
     const req: BridgeMcpServerUpdateRequest = { displayName: 'Updated' };
     await client.updateMcpServer('s3', req);
 
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers/s3`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers/s3`);
     expect(capturedRequests[0].method).toBe('PATCH');
   });
 
@@ -124,20 +124,20 @@ describe('Bridge MCP Call Flow Integration', () => {
 
     await client.deleteMcpServer('s4');
 
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers/s4`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers/s4`);
     expect(capturedRequests[0].method).toBe('DELETE');
   });
 
   it('connects and disconnects MCP server', async () => {
     mockFetchSuccess(null, 204);
     await client.connectMcpServer('s5');
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers/s5/connect`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers/s5/connect`);
     expect(capturedRequests[0].method).toBe('POST');
 
     capturedRequests = [];
     mockFetchSuccess(null, 204);
     await client.disconnectMcpServer('s5');
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers/s5/disconnect`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers/s5/disconnect`);
     expect(capturedRequests[0].method).toBe('POST');
   });
 
@@ -146,7 +146,7 @@ describe('Bridge MCP Call Flow Integration', () => {
     mockFetchSuccess(caps);
 
     const result = await client.getMcpServerCapabilities('s6');
-    expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/mcp/servers/s6/capabilities`);
+    expect(capturedRequests[0].url).toBe(`${BASE_URL}/mcp/servers/s6/capabilities`);
     expect(capturedRequests[0].method).toBe('GET');
     expect(result).toEqual(caps);
   });

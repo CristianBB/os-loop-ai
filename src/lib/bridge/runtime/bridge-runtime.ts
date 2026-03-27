@@ -9,7 +9,7 @@ import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UUIDv7, IsoDateString } from '@/types';
 import type { BridgeHttpClient } from '../client/bridge-http-client';
 import type { BridgeClientInfo } from '../contracts';
-import { discoverBridge, type BridgeDiscoveryOptions } from '../discovery/bridge-discovery';
+import { checkBridgeHealth, type BridgeHealthCheckOptions } from '../discovery/bridge-discovery';
 import {
   createBridgeSessionManager,
   type BridgeSessionManager,
@@ -29,7 +29,7 @@ import {
 // --- Interface ---
 
 export interface BridgeRuntime {
-  initialize(options?: BridgeDiscoveryOptions): Promise<void>;
+  initialize(options?: BridgeHealthCheckOptions): Promise<void>;
   shutdown(): Promise<void>;
   isAvailable(): boolean;
   getClient(): BridgeHttpClient | null;
@@ -43,6 +43,7 @@ export interface BridgeRuntimeDeps {
   readonly tsGen: () => IsoDateString;
   readonly getClientInfo: () => BridgeClientInfo;
   readonly generateNonce: () => string;
+  readonly port: number;
 }
 
 // --- Factory ---
@@ -54,8 +55,8 @@ export function createBridgeRuntime(deps: BridgeRuntimeDeps): BridgeRuntime {
   let eventRelay: BridgeEventRelay | null = null;
   let available = false;
 
-  async function initialize(options?: BridgeDiscoveryOptions): Promise<void> {
-    const result = await discoverBridge(options);
+  async function initialize(options?: BridgeHealthCheckOptions): Promise<void> {
+    const result = await checkBridgeHealth(deps.port, options);
     if (!result || !result.protocolMatch) {
       available = false;
       return;

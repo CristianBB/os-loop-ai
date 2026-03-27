@@ -15,6 +15,7 @@ export interface FilesystemRouterDeps {
   readonly bridgeClient: BridgeHttpClient | null;
   readonly getBridgeAvailable: () => boolean;
   readonly getPreference: () => BridgeCapabilityPreference;
+  readonly isBrowserApiAvailable: () => boolean;
   readonly eventBus: RuntimeEventBus;
   readonly idGen: () => UUIDv7;
   readonly tsGen: () => IsoDateString;
@@ -29,7 +30,8 @@ export function createFilesystemRouter(deps: FilesystemRouterDeps): FileSystemCa
     const available = deps.getBridgeAvailable() && deps.bridgeClient !== null;
     if (pref === 'prefer_browser') return false;
     if (pref === 'prefer_bridge') return available;
-    // auto: browser first
+    // auto: prefer native browser API, fall back to bridge when API unavailable
+    if (!deps.isBrowserApiAvailable()) return available;
     return false;
   }
 

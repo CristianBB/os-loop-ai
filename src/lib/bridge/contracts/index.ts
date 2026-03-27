@@ -6,7 +6,7 @@
 
 export {
   BRIDGE_PROTOCOL_VERSION,
-  BRIDGE_DISCOVERY_PORTS,
+  BRIDGE_DEFAULT_PORT,
   BRIDGE_API_BASE,
   BRIDGE_WS_PATH,
   BRIDGE_AUTH_HEADER,
@@ -17,12 +17,12 @@ export {
   deriveBridgeStatus,
 } from './protocol';
 export type {
-  BridgeDiscoveryPort,
   BridgePlatform,
   BridgeCapabilityName,
   BridgeCustomProtocolAction,
   BridgeStatus,
   BridgeStatusInput,
+  BridgeActivationState,
 } from './protocol';
 
 export type { BridgeOsInfo, BridgeHealthResponse } from './health';

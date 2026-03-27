@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { discoverBridge } from '@/lib/bridge/discovery/bridge-discovery';
+import { checkBridgeHealth } from '@/lib/bridge/discovery/bridge-discovery';
 import { createBridgeSessionManager } from '@/lib/bridge/session/bridge-session-manager';
 import { createBridgeRuntime } from '@/lib/bridge/runtime/bridge-runtime';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -35,8 +35,8 @@ describe('Bridge Discovery to Session Integration', () => {
     vi.restoreAllMocks();
   });
 
-  it('discovers bridge on first port and establishes active session', async () => {
-    const healthResponse = makeBridgeHealthResponse({ discoveryPort: 46321 });
+  it('checks bridge health and establishes active session', async () => {
+    const healthResponse = makeBridgeHealthResponse();
     const handshakeResponse = makeBridgeHandshakeResponse();
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -56,10 +56,10 @@ describe('Bridge Discovery to Session Integration', () => {
       throw new TypeError('Failed to fetch');
     }) as typeof globalThis.fetch;
 
-    // Step 1: Discovery
-    const result = await discoverBridge({ timeoutMs: 2000 });
+    // Step 1: Health check
+    const result = await checkBridgeHealth(47832, { timeoutMs: 2000 });
     expect(result).not.toBeNull();
-    expect(result!.port).toBe(46321);
+    expect(result!.port).toBe(47832);
     expect(result!.protocolMatch).toBe(true);
     expect(result!.health.protocolVersion).toBe(BRIDGE_PROTOCOL_VERSION);
 
@@ -79,37 +79,6 @@ describe('Bridge Discovery to Session Integration', () => {
     session.dispose();
   });
 
-  it('discovers bridge on second port when first port fails', async () => {
-    const healthResponse = makeBridgeHealthResponse({ discoveryPort: 46322 });
-
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes(':46321')) {
-        throw new TypeError('Failed to fetch');
-      }
-      if (url.includes(':46322') && url.includes('/api/v1/health')) {
-        return new Response(JSON.stringify(healthResponse), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      throw new TypeError('Failed to fetch');
-    }) as typeof globalThis.fetch;
-
-    const result = await discoverBridge({ timeoutMs: 2000 });
-    expect(result).not.toBeNull();
-    expect(result!.port).toBe(46322);
-  });
-
-  it('returns null when all ports fail', async () => {
-    globalThis.fetch = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
-    }) as typeof globalThis.fetch;
-
-    const result = await discoverBridge({ timeoutMs: 1000 });
-    expect(result).toBeNull();
-  });
-
   it('reports protocol mismatch without failing', async () => {
     const healthResponse = makeBridgeHealthResponse({
       protocolVersion: 'osloop.bridge.v0',
@@ -126,7 +95,7 @@ describe('Bridge Discovery to Session Integration', () => {
       throw new TypeError('Failed to fetch');
     }) as typeof globalThis.fetch;
 
-    const result = await discoverBridge({ timeoutMs: 2000 });
+    const result = await checkBridgeHealth(47832, { timeoutMs: 2000 });
     expect(result).not.toBeNull();
     expect(result!.protocolMatch).toBe(false);
   });
@@ -161,7 +130,7 @@ describe('Bridge Discovery to Session Integration', () => {
     expect(runtime.getClient()).toBeNull();
   });
 
-  it('throws BridgeError on handshake failure after successful discovery', async () => {
+  it('throws BridgeError on handshake failure after successful health check', async () => {
     const healthResponse = makeBridgeHealthResponse();
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -181,7 +150,7 @@ describe('Bridge Discovery to Session Integration', () => {
       throw new TypeError('Failed to fetch');
     }) as typeof globalThis.fetch;
 
-    const result = await discoverBridge({ timeoutMs: 2000 });
+    const result = await checkBridgeHealth(47832, { timeoutMs: 2000 });
     expect(result).not.toBeNull();
 
     const session = createBridgeSessionManager({
@@ -195,7 +164,7 @@ describe('Bridge Discovery to Session Integration', () => {
     session.dispose();
   });
 
-  it('respects abort signal during discovery', async () => {
+  it('respects abort signal during health check', async () => {
     globalThis.fetch = vi.fn(async () => {
       // Simulate slow response
       await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -208,7 +177,7 @@ describe('Bridge Discovery to Session Integration', () => {
     const controller = new AbortController();
     controller.abort();
 
-    const result = await discoverBridge({ signal: controller.signal });
+    const result = await checkBridgeHealth(47832, { signal: controller.signal });
     expect(result).toBeNull();
   });
 });

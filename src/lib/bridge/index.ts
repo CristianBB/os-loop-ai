@@ -9,9 +9,20 @@
 // Contracts (types, constants, helpers)
 export * from './contracts';
 
+// Config
+export {
+  createBridgeConfig,
+  getDefaultBridgeConfig,
+  buildBridgeOrigin,
+  buildBridgeHealthUrl,
+  buildBridgeHandshakeUrl,
+  buildBridgeRefreshUrl,
+} from './config/bridge-config';
+export type { BridgeConfig } from './config/bridge-config';
+
 // Discovery
-export { discoverBridge } from './discovery/bridge-discovery';
-export type { BridgeDiscoveryResult, BridgeDiscoveryOptions } from './discovery/bridge-discovery';
+export { checkBridgeHealth } from './discovery/bridge-discovery';
+export type { BridgeHealthCheckResult, BridgeHealthCheckOptions } from './discovery/bridge-discovery';
 
 // Session
 export { createBridgeSessionManager } from './session/bridge-session-manager';
@@ -50,6 +61,10 @@ export {
   ensureBridgeServer,
 } from './protocol/bridge-protocol-launch';
 export type { ProtocolLaunchDeps } from './protocol/bridge-protocol-launch';
+
+// Reconnect
+export { createReconnectLoop } from './reconnect/bridge-reconnect-loop';
+export type { ReconnectLoopDeps } from './reconnect/bridge-reconnect-loop';
 
 // Runtime
 export { createBridgeRuntime } from './runtime/bridge-runtime';

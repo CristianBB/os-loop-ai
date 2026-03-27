@@ -1,4 +1,4 @@
-import type { BridgeStatus } from './contracts';
+import type { BridgeStatus, BridgeActivationState } from './contracts';
 
 const LABELS: Record<BridgeStatus, string> = {
   unknown: 'Unknown',
@@ -22,7 +22,7 @@ const COLORS: Record<BridgeStatus, string> = {
 
 const DESCRIPTIONS: Record<BridgeStatus, string> = {
   unknown: 'Bridge detection has not run yet.',
-  not_installed: 'No bridge found on discovery ports 46321\u201346330.',
+  not_installed: 'No bridge found on port 47832.',
   not_running: 'Bridge is installed but not responding.',
   available: 'Bridge is connected and active.',
   outdated: 'Bridge protocol version mismatch. Please update.',
@@ -40,4 +40,45 @@ export function bridgeStatusColor(status: BridgeStatus): string {
 
 export function bridgeStatusDescription(status: BridgeStatus): string {
   return DESCRIPTIONS[status];
+}
+
+// --- Activation state display ---
+
+const ACTIVATION_LABELS: Record<BridgeActivationState, string> = {
+  not_configured: 'Not Configured',
+  connecting: 'Connecting...',
+  connected: 'Connected',
+  reconnecting: 'Reconnecting...',
+  disconnected: 'Disconnected',
+  manually_disconnected: 'Disconnected (Manual)',
+};
+
+const ACTIVATION_COLORS: Record<BridgeActivationState, string> = {
+  not_configured: 'bg-gray-400',
+  connecting: 'bg-yellow-500',
+  connected: 'bg-green-500',
+  reconnecting: 'bg-yellow-500',
+  disconnected: 'bg-red-500',
+  manually_disconnected: 'bg-gray-400',
+};
+
+const ACTIVATION_DESCRIPTIONS: Record<BridgeActivationState, string> = {
+  not_configured: 'Bridge has not been configured yet.',
+  connecting: 'Establishing connection to the bridge...',
+  connected: 'Bridge is connected and active.',
+  reconnecting: 'Attempting to reconnect to the bridge...',
+  disconnected: 'Bridge connection was lost. Reconnecting automatically.',
+  manually_disconnected: 'Bridge was disconnected manually. Use Connect to re-enable.',
+};
+
+export function activationStateLabel(state: BridgeActivationState): string {
+  return ACTIVATION_LABELS[state];
+}
+
+export function activationStateColor(state: BridgeActivationState): string {
+  return ACTIVATION_COLORS[state];
+}
+
+export function activationStateDescription(state: BridgeActivationState): string {
+  return ACTIVATION_DESCRIPTIONS[state];
 }

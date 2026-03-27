@@ -118,6 +118,18 @@ export function validateSyncPreferences(prefs: SyncPreferences): ValidationResul
   return { valid: errors.length === 0, errors };
 }
 
+export function validateBridgePort(port: number): ValidationResult {
+  const errors: string[] = [];
+
+  if (!Number.isInteger(port)) {
+    errors.push('bridgePort must be an integer');
+  } else if (port < 1024 || port > 65535) {
+    errors.push('bridgePort must be between 1024 and 65535');
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
 export function validateSettings(settings: Partial<AgentSettings>): ValidationResult {
   const errors: string[] = [];
 
@@ -138,6 +150,11 @@ export function validateSettings(settings: Partial<AgentSettings>): ValidationRe
 
   if (settings.syncPreferences !== undefined) {
     const r = validateSyncPreferences(settings.syncPreferences);
+    errors.push(...r.errors);
+  }
+
+  if (settings.bridgePort !== undefined) {
+    const r = validateBridgePort(settings.bridgePort);
     errors.push(...r.errors);
   }
 

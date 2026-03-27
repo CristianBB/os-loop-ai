@@ -3,6 +3,7 @@ import {
   createMcpRequestAddServerHandler,
   MCP_REQUEST_ADD_SERVER_MANIFEST,
 } from '@/lib/tools/handlers/runtime/mcp-request-add-server';
+import { DuplicateMcpServerUrlError } from '@/lib/mcp/registry/mcp-registry';
 import type { UUIDv7, IsoDateString, McpServerConfig, McpServerCapabilities } from '@/types';
 
 const context = {
@@ -316,5 +317,48 @@ describe('mcp_request_add_server tool', () => {
         type: 'mcp.server_addition_requested',
       }),
     );
+  });
+
+  it('does not register a duplicate server URL when the agent proposes an existing endpoint', async () => {
+    const deps = createDeps();
+    const registry = createMcpRegistryMock();
+    const existingServer = {
+      id: registry.serverId,
+      name: 'Existing GitHub',
+      url: 'https://mcp.github.com',
+      transportType: 'streamable-http',
+      enabled: true,
+      headers: {},
+      credentialBindingIds: [],
+      reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
+      createdAt: '2025-03-01T00:00:00.000Z',
+      updatedAt: '2025-03-01T00:00:00.000Z',
+    } as McpServerConfig;
+    registry.registerServer.mockRejectedValueOnce(
+      new DuplicateMcpServerUrlError(existingServer.url, existingServer),
+    );
+    const connectionManager = createMcpConnectionManagerMock();
+
+    const handler = createMcpRequestAddServerHandler({
+      ...deps,
+      mcpRegistry: registry,
+      mcpConnectionManager: connectionManager,
+    });
+
+    const result = (await handler.execute(
+      {
+        name: 'GitHub Duplicate',
+        url: 'https://mcp.github.com/',
+        transportType: 'streamable-http',
+        reason: 'Need GitHub integration',
+      },
+      context,
+    )) as { requested: boolean; message: string; serverId?: string };
+
+    expect(result.requested).toBe(false);
+    expect(result.serverId).toBe(existingServer.id);
+    expect(result.message).toContain('already configured');
+    expect(connectionManager.connect).not.toHaveBeenCalled();
+    expect(deps.eventBus.emit).not.toHaveBeenCalled();
   });
 });

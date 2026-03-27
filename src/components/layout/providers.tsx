@@ -52,6 +52,7 @@ import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { createSettingsStore } from '@/stores/settings-store';
+import { loadSettings, updateSettings } from '@/lib/settings/settings-service';
 import { SettingsStoreContext } from '@/stores/settings-store-context';
 import { createApprovalStore } from '@/stores/approval-store';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
@@ -101,6 +102,21 @@ import { FilesystemStoreContext } from '@/stores/filesystem-store-context';
 import { createWakeLockStore } from '@/stores/wake-lock-store';
 import { WakeLockStoreContext } from '@/stores/wake-lock-store-context';
 import { createLocalMcpServer, createBroadcastChannelTransport, createCapabilityFirewall } from '@/lib/mcp-server';
+import type { BridgeClientInfo, BridgePlatform } from '@/lib/bridge/contracts';
+import { getDefaultBridgeConfig } from '@/lib/bridge/config/bridge-config';
+import {
+  checkBridgeHealth,
+  createBridgeSessionManager,
+  createBridgeHttpClient,
+  createBridgeEventSource,
+  createBridgeEventRelay,
+  ensureBridgeServer,
+} from '@/lib/bridge';
+import { createBridgeStore } from '@/stores/bridge-store';
+import { BridgeStoreContext } from '@/stores/bridge-store-context';
+import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
+import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
+import { DexieCommandWhitelistRepository } from '@/lib/db/repositories/command-whitelist.repository';
 import type { McpClient } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UUIDv7, IsoDateString } from '@/types';
 
@@ -113,6 +129,33 @@ function generateTimestamp(): IsoDateString {
 }
 
 const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
+
+function detectBridgePlatform(): BridgePlatform | null {
+  if (typeof navigator === 'undefined') return null;
+
+  const platformFingerprint = [
+    navigator.userAgentData?.platform,
+    navigator.platform,
+    navigator.userAgent,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (platformFingerprint.includes('mac')) return 'macos';
+  if (platformFingerprint.includes('win')) return 'windows';
+  if (platformFingerprint.includes('linux') || platformFingerprint.includes('x11')) return 'linux';
+  return null;
+}
+
+function getBridgeClientInfo(): BridgeClientInfo {
+  return {
+    app: 'osloop-web',
+    appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? 'dev',
+    origin: window.location.origin,
+    userAgent: navigator.userAgent,
+  };
+}
 
 function createSdkMcpClient(name: string): McpClient {
   // Lazy-load the MCP SDK Client to support tree-shaking
@@ -237,6 +280,80 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
+    // Settings + bridge store must be created before runtimeRunner so the
+    // runtime can read live bridge state via deps.bridgeStore.
+    const settings = createSettingsStore({
+      agentDocumentRepo,
+      secretRepo,
+      bindingRepo,
+      db,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const settingsServiceDeps = {
+      agentDocumentRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    };
+
+    const bridgeStore = createBridgeStore({
+      checkBridgeHealth: (port) => checkBridgeHealth(port),
+      getConfiguredPort: () => settings.getState().settings?.bridgePort ?? getDefaultBridgeConfig().configuredPort,
+      createSessionManager: (port, callbacks) =>
+        createBridgeSessionManager({
+          port,
+          generateNonce: () => crypto.randomUUID(),
+          getClientInfo: getBridgeClientInfo,
+          onStateChange: callbacks?.onStateChange,
+        }),
+      createHttpClient: (baseUrl, getToken) =>
+        createBridgeHttpClient({ baseUrl, getToken }),
+      createEventSource: (wsUrl, callbacks) =>
+        createBridgeEventSource({
+          wsUrl,
+          onDisconnect: callbacks?.onDisconnect,
+          reconnect: { enabled: true, maxRetries: 5, baseDelayMs: 1000 },
+        }),
+      createEventRelay: (eventSource) =>
+        createBridgeEventRelay({
+          eventSource,
+          runtimeEventBus: bus,
+          idGen: generateId,
+          tsGen: generateTimestamp,
+        }),
+      detectPlatform: detectBridgePlatform,
+      loadManagementState: async () => {
+        const current = settings.getState().settings ?? await loadSettings(settingsServiceDeps);
+        return {
+          configuredPort: current.bridgePort,
+          bridgeConfiguredByUser: current.bridgeConfiguredByUser,
+          autoReconnectEnabled: current.bridgeAutoReconnect,
+        };
+      },
+      persistManagementState: async (state) => {
+        const updated = await updateSettings(settingsServiceDeps, {
+          bridgePort: state.configuredPort,
+          bridgeConfiguredByUser: state.bridgeConfiguredByUser,
+          bridgeAutoReconnect: state.autoReconnectEnabled,
+        });
+        await settings.getState().loadSettings();
+        return {
+          configuredPort: updated.bridgePort,
+          bridgeConfiguredByUser: updated.bridgeConfiguredByUser,
+          autoReconnectEnabled: updated.bridgeAutoReconnect,
+        };
+      },
+      ensureServer: () => ensureBridgeServer(crypto.randomUUID()),
+    });
+
+    const commandWhitelistRepo = new DexieCommandWhitelistRepository(db.commandWhitelistEntries);
+    const commandWhitelistStore = createCommandWhitelistStore({
+      commandWhitelistRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
     const runtimeRunner = createChatRuntimeRunner({
       agentId: DEFAULT_AGENT_ID,
       eventBus: bus,
@@ -271,6 +388,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       filesystemHandleRepo,
       exposureConfigRepo,
       scheduledTaskRepo,
+      bridgeStore,
+      getWhitelistedCommands: () => commandWhitelistStore.getState().getWhitelistedCommandSet(),
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -329,15 +448,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       transactionRunner,
     });
 
-    const settings = createSettingsStore({
-      agentDocumentRepo,
-      secretRepo,
-      bindingRepo,
-      db,
-      idGen: generateId,
-      tsGen: generateTimestamp,
-    });
-
     const approval = createApprovalStore({
       approvalRequestRepo,
       approvalDecisionRepo,
@@ -345,6 +455,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo: runCheckpointRepo,
       runRuntimeManager,
       eventBus: bus,
+      addCommandToWhitelist: (command, source) => commandWhitelistStore.getState().addCommand(command, source),
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -463,6 +574,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       localMcpServerStore,
       filesystemStore,
       wakeLockStore,
+      bridgeStore,
+      commandWhitelistStore,
       eventBus: bus,
       runRuntimeManager,
       checkpointGc,
@@ -479,7 +592,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     chatStore, skillStore, settingsStore, approvalStore,
     schedulerStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore,
-    mcpStore, localMcpServerStore, filesystemStore, wakeLockStore,
+    mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, bridgeStore, commandWhitelistStore,
     eventBus,
     runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
     approvalRequestRepo, approvalDecisionRepo, wakeLockManager,
@@ -558,6 +671,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
         skillStore.getState().loadRepositorySources();
         skillStore.getState().loadFamilies('default');
         settingsStore.getState().loadSettings();
+        bridgeStore.getState().initialize();
+        commandWhitelistStore.getState().loadEntries();
         approvalStore.getState().loadPendingApprovals();
         schedulerStore.getState().loadTasks();
         schedulerStore.getState().startReconciler();
@@ -587,7 +702,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       unsub();
       schedulerStore.getState().stopReconciler();
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, commandWhitelistStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -600,20 +715,24 @@ export function Providers({ children }: { children: React.ReactNode }) {
                   <MemoryStoreContext.Provider value={memoryStore}>
                     <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
                       <VaultStoreContext.Provider value={vaultStore}>
-                        <McpStoreContext.Provider value={mcpStore}>
-                          <LocalMcpServerStoreContext.Provider value={localMcpServerStore}>
-                            <FilesystemStoreContext.Provider value={filesystemStore}>
-                              <WakeLockStoreContext.Provider value={wakeLockStore}>
-                                <EventBusContext.Provider value={eventBus}>
-                                  <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
-                                    <RuntimeEventConnector />
-                                    {children}
-                                  </RunRuntimeManagerContext.Provider>
-                                </EventBusContext.Provider>
-                              </WakeLockStoreContext.Provider>
-                            </FilesystemStoreContext.Provider>
-                          </LocalMcpServerStoreContext.Provider>
-                        </McpStoreContext.Provider>
+                        <BridgeStoreContext.Provider value={bridgeStore}>
+                          <CommandWhitelistStoreContext.Provider value={commandWhitelistStore}>
+                          <McpStoreContext.Provider value={mcpStore}>
+                            <LocalMcpServerStoreContext.Provider value={localMcpServerStore}>
+                              <FilesystemStoreContext.Provider value={filesystemStore}>
+                                <WakeLockStoreContext.Provider value={wakeLockStore}>
+                                  <EventBusContext.Provider value={eventBus}>
+                                    <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
+                                      <RuntimeEventConnector />
+                                      {children}
+                                    </RunRuntimeManagerContext.Provider>
+                                  </EventBusContext.Provider>
+                                </WakeLockStoreContext.Provider>
+                              </FilesystemStoreContext.Provider>
+                            </LocalMcpServerStoreContext.Provider>
+                          </McpStoreContext.Provider>
+                          </CommandWhitelistStoreContext.Provider>
+                        </BridgeStoreContext.Provider>
                       </VaultStoreContext.Provider>
                     </AgentDocumentStoreContext.Provider>
                   </MemoryStoreContext.Provider>

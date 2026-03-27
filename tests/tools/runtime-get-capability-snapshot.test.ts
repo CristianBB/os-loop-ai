@@ -259,4 +259,51 @@ describe('runtime_get_capability_snapshot', () => {
     const handler = createRuntimeGetCapabilitySnapshotHandler(makeDeps());
     expect(handler.manifest.name).toBe('runtime_get_capability_snapshot');
   });
+
+  it('reports bridge connected when bridge getters return active state', async () => {
+    const handler = createRuntimeGetCapabilitySnapshotHandler(makeDeps({
+      getBridgeStatus: () => 'available',
+      getBridgeHealth: () => ({
+        bridgeVersion: '1.2.0',
+        protocolVersion: '1.0.0',
+        capabilities: ['system_info', 'system_tools'] as import('@/lib/bridge/contracts').BridgeCapabilityName[],
+        os: { platform: 'darwin', arch: 'arm64', release: '24.0.0' },
+        uptime: 1200,
+        memory: { total: 16_000_000_000, free: 8_000_000_000 },
+      }),
+      getBridgeCapabilities: () => ['system_info', 'system_tools'] as import('@/lib/bridge/contracts').BridgeCapabilityName[],
+      getBridgeConnected: () => true,
+      getBridgePort: () => 45777,
+      getBridgeConfiguredByUser: () => true,
+      getBridgeAutoReconnectEnabled: () => true,
+      getBridgeActivationState: () => 'connected',
+    }));
+
+    const result = await handler.execute({}, context) as Record<string, unknown>;
+    const bridge = result.bridge as Record<string, unknown>;
+
+    expect(bridge.connected).toBe(true);
+    expect(bridge.status).toBe('available');
+    expect(bridge.activationState).toBe('connected');
+    expect(bridge.version).toBe('1.2.0');
+    expect(bridge.platform).toBe('darwin');
+    expect(bridge.port).toBe(45777);
+    expect((bridge.capabilities as string[])).toContain('system_info');
+    expect((bridge.capabilities as string[])).toContain('system_tools');
+    expect(bridge.bridgeConfiguredByUser).toBe(true);
+    expect(bridge.autoReconnectEnabled).toBe(true);
+    expect(bridge.willAutoReconnect).toBe(false); // already connected
+  });
+
+  it('reports bridge disconnected when no bridge getters are provided', async () => {
+    const handler = createRuntimeGetCapabilitySnapshotHandler(makeDeps());
+    const result = await handler.execute({}, context) as Record<string, unknown>;
+    const bridge = result.bridge as Record<string, unknown>;
+
+    expect(bridge.connected).toBe(false);
+    expect(bridge.status).toBe('unknown');
+    expect(bridge.activationState).toBe('not_configured');
+    expect(bridge.version).toBeNull();
+    expect(bridge.capabilities).toEqual([]);
+  });
 });

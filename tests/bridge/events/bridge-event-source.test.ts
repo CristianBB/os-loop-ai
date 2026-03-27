@@ -27,16 +27,16 @@ describe('BridgeEventSource', () => {
 
   it('connects with correct URL', () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     source.connect();
-    expect(mockWsInstance.url).toBe('ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc');
+    expect(mockWsInstance.url).toBe('ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc');
   });
 
   it('reports connected after open', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     source.connect();
@@ -47,7 +47,7 @@ describe('BridgeEventSource', () => {
 
   it('dispatches typed events to registered handlers', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     const handler = vi.fn();
@@ -70,7 +70,7 @@ describe('BridgeEventSource', () => {
 
   it('dispatches to onAny handler', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     const handler = vi.fn();
@@ -91,7 +91,7 @@ describe('BridgeEventSource', () => {
 
   it('unsubscribe removes handler', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     const handler = vi.fn();
@@ -122,7 +122,7 @@ describe('BridgeEventSource', () => {
     });
 
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
       reconnect: { enabled: true, maxRetries: 3, baseDelayMs: 100 },
     });
 
@@ -151,7 +151,7 @@ describe('BridgeEventSource', () => {
     });
 
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
       reconnect: { enabled: true, maxRetries: 2, baseDelayMs: 50 },
     });
 
@@ -175,7 +175,7 @@ describe('BridgeEventSource', () => {
 
   it('disconnect cleans up and prevents reconnect', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
       reconnect: { enabled: true, maxRetries: 5, baseDelayMs: 50 },
     });
 
@@ -195,7 +195,7 @@ describe('BridgeEventSource', () => {
   it('calls onDisconnect callback on close', async () => {
     const onDisconnect = vi.fn();
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
       onDisconnect,
     });
 
@@ -208,7 +208,7 @@ describe('BridgeEventSource', () => {
 
   it('ignores malformed messages', async () => {
     const source = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
     });
 
     const handler = vi.fn();

@@ -240,6 +240,43 @@ describe('settings-store', () => {
     });
   });
 
+  describe('updateBridgePort', () => {
+    it('persists a valid port', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updateBridgePort(9000);
+
+      const { settings, validationErrors } = store.getState();
+      expect(settings!.bridgePort).toBe(9000);
+      expect(validationErrors).toEqual([]);
+    });
+
+    it('rejects an invalid port', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updateBridgePort(80);
+
+      const { validationErrors } = store.getState();
+      expect(validationErrors.length).toBeGreaterThan(0);
+    });
+
+    it('reuses the persisted bridge port after reloading settings', async () => {
+      await store.getState().loadSettings();
+      await store.getState().updateBridgePort(49001);
+
+      const reloadedStore = createSettingsStore({
+        agentDocumentRepo,
+        secretRepo,
+        bindingRepo,
+        db: null,
+        idGen: makeIdGen(),
+        tsGen: makeTsGen(),
+      });
+
+      await reloadedStore.getState().loadSettings();
+
+      expect(reloadedStore.getState().settings!.bridgePort).toBe(49001);
+    });
+  });
+
   describe('provider API key status', () => {
     it('saveProviderApiKey updates providerKeyStatus', async () => {
       await store.getState().loadSettings();

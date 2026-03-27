@@ -5,8 +5,10 @@ import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
 import type { BridgeStoreState } from '@/stores/bridge-store';
 import type { SettingsStoreState } from '@/stores/settings-store';
+import type { CommandWhitelistStoreState } from '@/stores/command-whitelist-store';
 import { BridgeStoreContext } from '@/stores/bridge-store-context';
 import { SettingsStoreContext } from '@/stores/settings-store-context';
+import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
 import { BridgeSettingsSection } from '@/components/settings/bridge-settings-section';
 import type { BridgeHealthResponse, BridgeCapabilityName } from '@/lib/bridge/contracts';
 import { BRIDGE_EXPLANATION } from '@/lib/bridge/bridge-explanation';
@@ -17,7 +19,7 @@ const HEALTH_RESPONSE: BridgeHealthResponse = {
   bridgeVersion: '1.2.0',
   status: 'available',
   instanceId: 'inst-001',
-  discoveryPort: 46321,
+  discoveryPort: 47832,
   capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
   os: { platform: 'macos', arch: 'arm64' },
 };
@@ -29,16 +31,25 @@ const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
 function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<BridgeStoreState> {
   return createStore<BridgeStoreState>()(() => ({
     bridgeStatus: 'unknown',
+    activationState: 'not_configured',
     loading: false,
     bridgeHealth: null,
     port: null,
+    configuredPort: 47832,
+    bridgeConfiguredByUser: false,
+    autoReconnectEnabled: false,
     sessionState: 'idle',
     capabilities: [],
     error: null,
     downloadUrl: 'https://downloads.osloop.ai/bridge/latest/osloop-bridge-macos-universal.dmg',
+    initialize: vi.fn(),
     scan: vi.fn(),
     connect: vi.fn(),
     disconnect: vi.fn(),
+    activate: vi.fn(),
+    manualDisconnect: vi.fn(),
+    startReconnectLoop: vi.fn(),
+    stopReconnectLoop: vi.fn(),
     launchBridge: vi.fn(),
     focusBridge: vi.fn(),
     openBridgeSettings: vi.fn(),
@@ -70,12 +81,28 @@ function makeSettingsStore(
     updateMarketplacePreferences: vi.fn(),
     updateWakeLockPreference: vi.fn(),
     updateBridgeCapabilityPreferences: vi.fn(),
+    updateBridgePort: vi.fn(),
+    updateBridgeConfiguredByUser: vi.fn(),
+    updateBridgeAutoReconnect: vi.fn(),
     saveProviderApiKey: vi.fn(),
     removeProviderApiKey: vi.fn(),
     checkProviderApiKeys: vi.fn(),
     exportWorkspace: vi.fn(),
     importWorkspace: vi.fn(),
     ...settingsOverrides,
+  }));
+}
+
+function makeCommandWhitelistStore(): StoreApi<CommandWhitelistStoreState> {
+  return createStore<CommandWhitelistStoreState>()(() => ({
+    entries: [],
+    loading: false,
+    error: null,
+    loadEntries: vi.fn(),
+    addCommand: vi.fn(),
+    removeCommand: vi.fn(),
+    isCommandWhitelisted: vi.fn().mockReturnValue(false),
+    getWhitelistedCommandSet: vi.fn().mockReturnValue(new Set()),
   }));
 }
 
@@ -87,11 +114,14 @@ interface RenderOptions {
 function renderSection(options: RenderOptions = {}) {
   const bridgeStore = makeBridgeStore(options.bridgeOverrides);
   const settingsStore = makeSettingsStore(options.settingsOverrides);
+  const commandWhitelistStore = makeCommandWhitelistStore();
 
   const result = render(
     <BridgeStoreContext.Provider value={bridgeStore}>
       <SettingsStoreContext.Provider value={settingsStore}>
-        <BridgeSettingsSection />
+        <CommandWhitelistStoreContext.Provider value={commandWhitelistStore}>
+          <BridgeSettingsSection />
+        </CommandWhitelistStoreContext.Provider>
       </SettingsStoreContext.Provider>
     </BridgeStoreContext.Provider>,
   );
@@ -104,7 +134,11 @@ describe('BridgeSettingsSection', () => {
     it('renders unknown status for default state', () => {
       renderSection();
       expect(screen.getByTestId('bridge-status-label')).toHaveTextContent('Unknown');
-      expect(screen.getByTestId('bridge-port')).toHaveTextContent('Not detected');
+      expect(screen.getByTestId('bridge-runtime-state-label')).toHaveTextContent('Not Configured');
+      expect(screen.getByTestId('bridge-management-state')).toHaveTextContent('Not configured');
+      expect(screen.getByTestId('bridge-auto-reconnect')).toHaveTextContent('Disabled');
+      expect(screen.getByTestId('bridge-port')).toHaveTextContent('Not connected');
+      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('47832');
       expect(screen.getByTestId('bridge-version')).toHaveTextContent('N/A');
     });
 
@@ -112,16 +146,46 @@ describe('BridgeSettingsSection', () => {
       renderSection({
         bridgeOverrides: {
           bridgeStatus: 'available',
-          port: 46321,
+          activationState: 'connected',
+          port: 47832,
+          configuredPort: 47832,
+          bridgeConfiguredByUser: true,
+          autoReconnectEnabled: true,
           bridgeHealth: HEALTH_RESPONSE,
           sessionState: 'active',
           capabilities: ALL_CAPABILITIES,
         },
       });
       expect(screen.getByTestId('bridge-status-label')).toHaveTextContent('Connected');
-      expect(screen.getByTestId('bridge-port')).toHaveTextContent('46321');
+      expect(screen.getByTestId('bridge-runtime-state-label')).toHaveTextContent('Connected');
+      expect(screen.getByTestId('bridge-port')).toHaveTextContent('47832');
       expect(screen.getByTestId('bridge-version')).toHaveTextContent('1.2.0');
       expect(screen.getByTestId('bridge-session-state')).toHaveTextContent('active');
+    });
+
+    it('renders the runtime port separately from the configured port', () => {
+      renderSection({
+        bridgeOverrides: {
+          bridgeStatus: 'available',
+          activationState: 'connected',
+          port: 47832,
+          configuredPort: 47832,
+          bridgeConfiguredByUser: true,
+          autoReconnectEnabled: true,
+          bridgeHealth: HEALTH_RESPONSE,
+          sessionState: 'active',
+        },
+        settingsOverrides: {
+          settings: makeAgentSettings({
+            bridgePort: 49001,
+            bridgeConfiguredByUser: true,
+            bridgeAutoReconnect: true,
+          }),
+        },
+      });
+
+      expect(screen.getByTestId('bridge-port')).toHaveTextContent('47832');
+      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('49001');
     });
 
     it('shows not_installed status', () => {
@@ -256,6 +320,31 @@ describe('BridgeSettingsSection', () => {
       expect(bridgeStore.getState().scan).toHaveBeenCalled();
     });
 
+    it('connect bridge button calls activate', async () => {
+      const user = userEvent.setup();
+      const { bridgeStore } = renderSection();
+      await user.click(screen.getByRole('button', { name: /^connect bridge$/i }));
+      expect(bridgeStore.getState().activate).toHaveBeenCalled();
+    });
+
+    it('disconnect bridge button calls manualDisconnect', async () => {
+      const user = userEvent.setup();
+      const { bridgeStore } = renderSection({
+        bridgeOverrides: {
+          activationState: 'connected',
+          bridgeConfiguredByUser: true,
+          autoReconnectEnabled: true,
+        },
+      });
+      await user.click(screen.getByRole('button', { name: /disconnect bridge/i }));
+      expect(bridgeStore.getState().manualDisconnect).toHaveBeenCalled();
+    });
+
+    it('disconnect bridge is disabled when bridge was never configured', () => {
+      renderSection();
+      expect(screen.getByRole('button', { name: /disconnect bridge/i })).toBeDisabled();
+    });
+
     it('retry detection shows loading state', () => {
       renderSection({ bridgeOverrides: { loading: true } });
       expect(screen.getByRole('button', { name: /scanning/i })).toBeInTheDocument();
@@ -264,7 +353,7 @@ describe('BridgeSettingsSection', () => {
     it('retry handshake button calls connect', async () => {
       const user = userEvent.setup();
       const { bridgeStore } = renderSection({
-        bridgeOverrides: { port: 46321 },
+        bridgeOverrides: { port: 47832 },
       });
       await user.click(screen.getByRole('button', { name: /retry handshake/i }));
       expect(bridgeStore.getState().connect).toHaveBeenCalled();
@@ -277,21 +366,38 @@ describe('BridgeSettingsSection', () => {
   });
 
   describe('discovery configuration', () => {
-    it('displays the default port range', () => {
+    it('displays the default configured port', () => {
       renderSection();
-      expect(screen.getByText(/46321/)).toBeInTheDocument();
-      expect(screen.getByText(/46330/)).toBeInTheDocument();
+      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('47832');
     });
 
-    it('manual port input visible only in development', () => {
-      const origEnv = process.env.NODE_ENV;
-      try {
-        process.env.NODE_ENV = 'development';
-        renderSection();
-        expect(screen.getByTestId('bridge-manual-port-input')).toBeInTheDocument();
-      } finally {
-        process.env.NODE_ENV = origEnv;
-      }
+    it('port input is rendered', () => {
+      renderSection();
+      expect(screen.getByTestId('bridge-port-input')).toBeInTheDocument();
+    });
+
+    it('persists a valid configured port edit', async () => {
+      const user = userEvent.setup();
+      const { settingsStore } = renderSection();
+
+      await user.clear(screen.getByTestId('bridge-port-input'));
+      await user.type(screen.getByTestId('bridge-port-input'), '49001');
+      await user.click(screen.getByRole('button', { name: /save bridge port/i }));
+
+      expect(settingsStore.getState().updateBridgePort).toHaveBeenCalledWith(49001);
+      expect(screen.queryByText('Bridge port must be between 1024 and 65535.')).not.toBeInTheDocument();
+    });
+
+    it('shows validation when the configured port is outside the allowed range', async () => {
+      const user = userEvent.setup();
+      const { settingsStore } = renderSection();
+
+      await user.clear(screen.getByTestId('bridge-port-input'));
+      await user.type(screen.getByTestId('bridge-port-input'), '80');
+      await user.click(screen.getByRole('button', { name: /save bridge port/i }));
+
+      expect(settingsStore.getState().updateBridgePort).not.toHaveBeenCalled();
+      expect(screen.getByText('Bridge port must be between 1024 and 65535.')).toBeInTheDocument();
     });
   });
 

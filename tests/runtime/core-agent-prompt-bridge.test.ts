@@ -65,4 +65,17 @@ describe('buildCoreAgentPrompt — bridge recipe awareness', () => {
     expect(prompt).not.toContain('Install Recipes');
     expect(prompt).not.toContain('Tool Installation');
   });
+
+  it('explains the fixed configured port and reconnect model', () => {
+    const prompt = buildCoreAgentPrompt({
+      ...BASE_PARAMS,
+      bridgeConnected: false,
+    });
+
+    expect(prompt).toMatch(/configured port/i);
+    expect(prompt).toMatch(/47832/);
+    expect(prompt).toMatch(/no port scanning/i);
+    expect(prompt).toMatch(/auto reconnect/i);
+    expect(prompt).toMatch(/manual disconnect/i);
+  });
 });

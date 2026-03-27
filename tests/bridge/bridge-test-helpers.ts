@@ -32,7 +32,7 @@ export function makeBridgeHealthResponse(
     bridgeVersion: '1.0.0',
     status: 'available',
     instanceId: 'bridge-instance-001',
-    discoveryPort: 46321,
+    discoveryPort: 47832,
     capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
@@ -49,8 +49,8 @@ export function makeBridgeSessionInfo(
   return {
     token: 'test-session-token-abc123',
     expiresAt,
-    wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=test-session-token-abc123',
-    httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
+    wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=test-session-token-abc123',
+    httpBaseUrl: 'http://127.0.0.1:47832/api/v1',
     ...overrides,
   };
 }
@@ -64,7 +64,7 @@ export function makeBridgeHandshakeResponse(
     protocolVersion: 'osloop.bridge.v1',
     bridgeVersion: '1.0.0',
     instanceId: 'bridge-instance-001',
-    discoveryPort: 46321,
+    discoveryPort: 47832,
     session: makeBridgeSessionInfo(),
     capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },

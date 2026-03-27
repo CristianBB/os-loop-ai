@@ -67,6 +67,16 @@ export const systemExecuteCommandRule: UnifiedPolicyRule = {
       };
     }
 
+    const command = context.toolArgs?.command;
+    if (typeof command === 'string' && context.whitelistedCommands?.has(command.trim().toLowerCase())) {
+      return {
+        outcome: 'allow',
+        reasonCode: 'command_whitelisted',
+        message: '',
+        matchedRule: this.id,
+      };
+    }
+
     return {
       outcome: 'require_user_approval',
       reasonCode: 'system_execute_requires_approval',

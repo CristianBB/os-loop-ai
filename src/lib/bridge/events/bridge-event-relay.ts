@@ -177,7 +177,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           timestamp: deps.tsGen(),
           type: 'system.tool.inventory.updated',
           payload: {
-            tools: data.tools.map((t) => ({ ...t })),
+            runId: data.runId,
           },
         });
       }),

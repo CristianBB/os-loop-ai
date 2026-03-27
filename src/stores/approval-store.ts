@@ -21,6 +21,7 @@ export interface ApprovalStoreDeps {
   checkpointRepo: RunCheckpointRepository;
   runRuntimeManager: RunRuntimeManager;
   eventBus: RuntimeEventBus;
+  addCommandToWhitelist?: (command: string, source: 'approval_card' | 'settings') => Promise<void>;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -35,6 +36,7 @@ export interface ApprovalStoreState {
   loadPendingApprovals(): Promise<void>;
   loadResolvedApprovals(): Promise<void>;
   approveRequest(requestId: UUIDv7): Promise<void>;
+  approveAndWhitelistRequest(requestId: UUIDv7, command: string): Promise<void>;
   denyRequest(requestId: UUIDv7): Promise<void>;
   cancelRequest(requestId: UUIDv7): Promise<void>;
   selectApproval(id: UUIDv7 | null): void;
@@ -99,6 +101,13 @@ export function createApprovalStore(deps: ApprovalStoreDeps) {
         set({ error: `Approval approved but resume failed: ${resumeResult.error}` });
       }
       set({ pendingApprovals: get().pendingApprovals.filter(r => r.id !== requestId) });
+    },
+
+    async approveAndWhitelistRequest(requestId: UUIDv7, command: string) {
+      if (deps.addCommandToWhitelist) {
+        await deps.addCommandToWhitelist(command, 'approval_card');
+      }
+      await get().approveRequest(requestId);
     },
 
     async denyRequest(requestId: UUIDv7) {

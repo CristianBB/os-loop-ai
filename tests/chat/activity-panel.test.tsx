@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { createChatStore, type ChatStoreDeps } from '@/stores/chat-store';
@@ -84,5 +84,38 @@ describe('ActivityPanel', () => {
 
     expect(screen.getByText('Thinking')).toBeInTheDocument();
     expect(screen.getAllByText('search')).toHaveLength(2); // tool.started + tool.completed both show 'search'
+  });
+
+  it('auto-scrolls to bottom when new events are added', () => {
+    const scrollIntoViewMock = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
+
+    store.setState({
+      runStatus: 'running',
+      activeEvents: [
+        makeRuntimeEvent('thinking.started', {}),
+      ],
+    });
+
+    const { rerender } = renderWithStore(<ActivityPanel />, store);
+
+    // Add more events
+    store.setState({
+      activeEvents: [
+        makeRuntimeEvent('thinking.started', {}),
+        makeRuntimeEvent('tool.started', { toolId: 't1', toolName: 'search', args: {} }),
+      ],
+    });
+
+    const approvalStore = createStubApprovalStore();
+    rerender(
+      <ApprovalStoreContext.Provider value={approvalStore}>
+        <ChatStoreContext.Provider value={store}>
+          <ActivityPanel />
+        </ChatStoreContext.Provider>
+      </ApprovalStoreContext.Provider>,
+    );
+
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth' });
   });
 });

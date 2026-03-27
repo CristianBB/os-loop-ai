@@ -93,30 +93,51 @@ export async function resumeRun(
   }
 
   if (request.status === 'denied') {
-    const updated: AgentRun = {
-      ...run,
-      status: 'completed',
-      completedAt: now,
-    };
+    // Resume with denial feedback so the agent can respond to the user
+    const checkpoint = await checkpointRepo.getLatestByRunId(run.id);
+    if (!checkpoint) {
+      // Fallback: no checkpoint available — complete the run silently
+      const updated: AgentRun = { ...run, status: 'completed', completedAt: now };
+      await runRepo.put(updated);
+      await approvalRequestRepo.put({ ...request, status: 'consumed' });
+      emitApprovalConsumed(deps, run.id, approvalRequestId, 'denied', true);
+      eventBus.emit({
+        eventId: idGen(), runId: run.id, timestamp: now,
+        type: 'run.completed',
+        payload: { summary: 'Tool execution denied by user', toolCallsExecuted: run.toolCallsExecuted, duration: 0 },
+      });
+      return { success: true };
+    }
+
+    // Mark original run as interrupted — a successor will resume with the denial result
+    const updated: AgentRun = { ...run, status: 'interrupted', error: 'Superseded by denial-resumed run', completedAt: now };
     await runRepo.put(updated);
 
-    await approvalRequestRepo.put({ ...request, status: 'consumed' });
+    const deniedIds = new Set(checkpoint.pendingToolCalls.map((tc) => tc.id));
 
-    emitApprovalConsumed(deps, run.id, approvalRequestId, 'denied', true);
-
-    eventBus.emit({
-      eventId: idGen(),
-      runId: run.id,
-      timestamp: now,
-      type: 'run.completed',
-      payload: {
-        summary: 'Tool execution denied by user',
-        toolCallsExecuted: run.toolCallsExecuted,
-        duration: 0,
-      },
-    });
-
-    return { success: true };
+    try {
+      await runRuntimeManager.resumeRun(
+        run.sessionId, run.id, checkpoint.id, 'approval_response',
+        undefined, deniedIds,
+      );
+      await approvalRequestRepo.put({ ...request, status: 'consumed' });
+      emitApprovalConsumed(deps, run.id, approvalRequestId, 'denied', true);
+      eventBus.emit({
+        eventId: idGen(), runId: run.id, timestamp: now,
+        type: 'run.resumed', payload: { runId: run.id, approvalRequestId },
+      });
+      return { success: true };
+    } catch (err) {
+      const failedRun: AgentRun = {
+        ...run, status: 'failed',
+        error: `Denial resume failed: ${err instanceof Error ? err.message : String(err)}`,
+        completedAt: now,
+      };
+      await runRepo.put(failedRun);
+      await approvalRequestRepo.put({ ...request, status: 'resume_failed' });
+      emitApprovalConsumed(deps, run.id, approvalRequestId, 'denied', false, err instanceof Error ? err.message : String(err));
+      return { success: false, error: `Denial resume failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
   }
 
   if (request.status === 'approved') {

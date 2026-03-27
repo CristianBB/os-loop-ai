@@ -20,10 +20,56 @@ export interface McpRegistry {
   removeServer(id: UUIDv7): Promise<void>;
 }
 
+export class DuplicateMcpServerUrlError extends Error {
+  readonly url: string;
+  readonly existingServerId: UUIDv7;
+  readonly existingServerName: string;
+
+  constructor(url: string, existingServer: McpServerConfig) {
+    super(`MCP server URL already configured: ${url}`);
+    this.name = 'DuplicateMcpServerUrlError';
+    this.url = url;
+    this.existingServerId = existingServer.id;
+    this.existingServerName = existingServer.name;
+  }
+}
+
+function normalizeMcpServerUrl(url: string): string {
+  const parsed = new URL(url.trim());
+
+  if (
+    (parsed.protocol === 'http:' && parsed.port === '80')
+    || (parsed.protocol === 'https:' && parsed.port === '443')
+  ) {
+    parsed.port = '';
+  }
+
+  if (parsed.pathname !== '/') {
+    parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+  }
+
+  parsed.hash = '';
+  return parsed.toString();
+}
+
 export function createMcpRegistry(deps: McpRegistryDeps): McpRegistry {
   const { serverConfigRepo, capabilityCacheRepo, idGen, tsGen } = deps;
 
+  async function assertUniqueUrl(url: string, excludeId?: UUIDv7): Promise<void> {
+    const normalizedUrl = normalizeMcpServerUrl(url);
+    const servers = await serverConfigRepo.getAll();
+    const duplicate = servers.find((server) => {
+      if (excludeId && server.id === excludeId) return false;
+      return normalizeMcpServerUrl(server.url) === normalizedUrl;
+    });
+
+    if (duplicate) {
+      throw new DuplicateMcpServerUrlError(url, duplicate);
+    }
+  }
+
   async function registerServer(input: McpServerConfigInput): Promise<McpServerConfig> {
+    await assertUniqueUrl(input.url);
     const now = tsGen();
     const config: McpServerConfig = {
       ...input,
@@ -55,6 +101,10 @@ export function createMcpRegistry(deps: McpRegistryDeps): McpRegistry {
     const existing = await serverConfigRepo.get(id);
     if (!existing) {
       throw new Error(`MCP server not found: ${id}`);
+    }
+
+    if (updates.url !== undefined) {
+      await assertUniqueUrl(updates.url, id);
     }
 
     const updated: McpServerConfig = {

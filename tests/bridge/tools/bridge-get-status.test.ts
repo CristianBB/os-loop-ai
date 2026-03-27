@@ -16,12 +16,23 @@ describe('bridge-get-status', () => {
       getBridgeStatus: () => 'available',
       getBridgeHealth: () => health,
       getCapabilities: () => ['mcp_proxy', 'filesystem', 'awake', 'scheduler'],
+      getActivationState: () => 'connected',
+      getConfiguredPort: () => 49001,
+      getRuntimePort: () => 47832,
+      getBridgeConfiguredByUser: () => true,
+      getAutoReconnectEnabled: () => true,
     });
 
     const result = await handler.execute({}, ctx);
 
     expect(result).toEqual({
       status: 'available',
+      activationState: 'connected',
+      configuredPort: 49001,
+      runtimePort: 47832,
+      bridgeConfiguredByUser: true,
+      autoReconnectEnabled: true,
+      willAutoReconnect: false,
       platform: 'macos',
       version: '1.0.0',
       capabilities: ['mcp_proxy', 'filesystem', 'awake', 'scheduler'],
@@ -33,12 +44,23 @@ describe('bridge-get-status', () => {
       getBridgeStatus: () => 'not_installed',
       getBridgeHealth: () => null,
       getCapabilities: () => [],
+      getActivationState: () => 'reconnecting',
+      getConfiguredPort: () => 49001,
+      getRuntimePort: () => null,
+      getBridgeConfiguredByUser: () => true,
+      getAutoReconnectEnabled: () => true,
     });
 
     const result = await handler.execute({}, ctx);
 
     expect(result).toEqual({
       status: 'not_installed',
+      activationState: 'reconnecting',
+      configuredPort: 49001,
+      runtimePort: null,
+      bridgeConfiguredByUser: true,
+      autoReconnectEnabled: true,
+      willAutoReconnect: true,
       platform: null,
       version: null,
       capabilities: [],

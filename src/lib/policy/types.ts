@@ -60,6 +60,7 @@ export interface PolicyEvaluationContext {
   readonly toolArgs?: Record<string, unknown>;
   readonly bridgeActive?: boolean;
   readonly taskUsesSystemTools?: boolean;
+  readonly whitelistedCommands?: ReadonlySet<string>;
 }
 
 export interface UnifiedPolicyRule {

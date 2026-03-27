@@ -22,8 +22,9 @@ export const BRIDGE_EXPLANATION = {
     'After launching, the web app will detect the bridge automatically.',
 
   localhostNote:
-    'During development on localhost, the bridge connects over HTTP to 127.0.0.1 on ports 46321-46330. ' +
-    'In production, the same local discovery mechanism is used. This is expected behavior, not a security concern.',
+    'The bridge connects over HTTP to 127.0.0.1 on a single configured port. The default is 47832, and both the bridge app and the web app can change it. ' +
+    'The web runtime persists that configured port and uses it directly for health checks, handshake, and reconnect attempts — there is no port scanning. ' +
+    'This applies to both development and production. This is expected behavior, not a security concern.',
 
   systemToolCapabilities:
     'When the bridge is connected with the system_tools capability, OS Loop AI can discover installed developer tools, ' +

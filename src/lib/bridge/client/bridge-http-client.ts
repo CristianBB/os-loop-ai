@@ -3,6 +3,7 @@
  */
 
 import {
+  BRIDGE_API_BASE,
   BRIDGE_AUTH_HEADER,
   BRIDGE_ROUTES,
   BridgeError,
@@ -108,6 +109,21 @@ export interface BridgeHttpClientDeps {
 // --- Factory ---
 
 export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpClient {
+  function resolveRequestUrl(path: string): string {
+    const normalizedBaseUrl = deps.baseUrl.endsWith('/')
+      ? deps.baseUrl.slice(0, -1)
+      : deps.baseUrl;
+
+    if (
+      normalizedBaseUrl.endsWith(BRIDGE_API_BASE)
+      && path.startsWith(BRIDGE_API_BASE)
+    ) {
+      return `${normalizedBaseUrl}${path.slice(BRIDGE_API_BASE.length)}`;
+    }
+
+    return `${normalizedBaseUrl}${path}`;
+  }
+
   async function request<T>(
     route: RouteDefinition,
     options?: {
@@ -117,7 +133,7 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
     },
   ): Promise<T> {
     const path = resolveRoutePath(route, options?.params);
-    const url = `${deps.baseUrl}${path}`;
+    const url = resolveRequestUrl(path);
     const authenticated = options?.authenticated ?? true;
 
     const headers: Record<string, string> = {

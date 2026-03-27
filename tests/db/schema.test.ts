@@ -7,8 +7,8 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has eight versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+  it('has nine versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   });
 
   it('version 8 adds mcpServerExposureConfigs table', () => {

@@ -5,7 +5,12 @@ import type { WakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-man
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 import type { EnvironmentStateStore } from '@/lib/runtime/environment-state';
-import type { BridgeStatus, BridgeHealthResponse, BridgeCapabilityName } from '@/lib/bridge/contracts';
+import type {
+  BridgeStatus,
+  BridgeHealthResponse,
+  BridgeCapabilityName,
+  BridgeActivationState,
+} from '@/lib/bridge/contracts';
 
 export interface RuntimeGetCapabilitySnapshotDeps {
   environmentState: EnvironmentStateStore;
@@ -19,6 +24,9 @@ export interface RuntimeGetCapabilitySnapshotDeps {
   getBridgeCapabilities?: () => readonly BridgeCapabilityName[];
   getBridgeConnected?: () => boolean;
   getBridgePort?: () => number | null;
+  getBridgeConfiguredByUser?: () => boolean;
+  getBridgeAutoReconnectEnabled?: () => boolean;
+  getBridgeActivationState?: () => BridgeActivationState;
 }
 
 export const RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST: ToolManifest = {
@@ -148,13 +156,25 @@ export function createRuntimeGetCapabilitySnapshotHandler(
       }
 
       // --- Bridge ---
+      const bridgeActivationState = deps.getBridgeActivationState?.() ?? 'not_configured';
+      const bridgeConfiguredByUser = deps.getBridgeConfiguredByUser?.() ?? false;
+      const autoReconnectEnabled = deps.getBridgeAutoReconnectEnabled?.() ?? false;
+      const bridgeConnected = deps.getBridgeConnected?.() ?? false;
       const bridge = {
         status: deps.getBridgeStatus?.() ?? 'unknown',
-        connected: deps.getBridgeConnected?.() ?? false,
+        connected: bridgeConnected,
+        activationState: bridgeActivationState,
         version: deps.getBridgeHealth?.()?.bridgeVersion ?? null,
         platform: deps.getBridgeHealth?.()?.os?.platform ?? null,
         capabilities: [...(deps.getBridgeCapabilities?.() ?? [])],
         port: deps.getBridgePort?.() ?? null,
+        bridgeConfiguredByUser,
+        autoReconnectEnabled,
+        willAutoReconnect:
+          bridgeConfiguredByUser
+          && autoReconnectEnabled
+          && !bridgeConnected
+          && bridgeActivationState !== 'manually_disconnected',
       };
 
       // --- Build response ---

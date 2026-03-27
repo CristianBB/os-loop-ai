@@ -559,7 +559,7 @@ export interface EnvironmentStateRefreshedPayload {
 // --- System event payloads ---
 
 export interface SystemToolInventoryUpdatedPayload {
-  tools: Array<{ id: string; displayName: string; status: string; version: string | null; path: string | null; source: string }>;
+  runId: string;
 }
 
 export interface SystemToolInstallStartedPayload {
@@ -571,7 +571,7 @@ export interface SystemToolInstallStartedPayload {
 export interface SystemToolInstallProgressPayload {
   runId: string;
   toolId: string;
-  progress: number;
+  progress: number | null;
   message: string;
 }
 

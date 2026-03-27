@@ -1049,7 +1049,7 @@ The **Bridge** tab in Settings displays:
 - **Discovered System Tools**: Panel showing tools discovered by the bridge (name, status, version, path, source). Shows "Bridge required" when bridge is not connected.
 - **Command Runs**: Panel showing command/install execution history with kind badges, status badges (running/completed/failed/terminated), and timestamps. Shows "Bridge required" when bridge is not connected.
 - **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
-- **Discovery**: Displays the default port range 46321-46330. In development mode, a manual single-port override input is available for local debugging.
+- **Bridge Port Configuration**: Displays and persists a single configured localhost bridge port. The default port is `47832`, and the port can be changed in both the bridge UI and the web Settings UI.
 - **Actions**: Download Bridge (OS-specific URL), Open Bridge, Focus Bridge, Open Bridge Settings, Retry Detection, Retry Handshake.
 - **About**: Bridge explanation copy and OS-specific download link.
 - **System Capabilities**: Explanation of bridge-only system tool capabilities (discovery, installation, command execution) and authorization requirements.
@@ -2324,6 +2324,8 @@ Settings UI → McpRegistry → McpConnectionManager → MCP SDK Client
 | `McpAuditService` | `src/lib/mcp/audit/mcp-audit-service.ts` | Arg sanitization + result summarization |
 | `McpListToolsHandler` | `src/lib/tools/handlers/runtime/mcp-list-tools.ts` | Agent discovery tool (`mcp_list_tools`) |
 
+`McpRegistry` rejects duplicate MCP servers by normalized URL, so the same endpoint cannot be added twice through Settings or agent-driven server registration. Normalization trims whitespace, ignores URL fragments, and treats equivalent variants such as host casing or a trailing slash as the same endpoint.
+
 ### Tool Naming Convention
 
 MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.g., `mcp_github_list_prs`. Names are sanitized to match `^[a-z][a-z0-9_]*$`.
@@ -2450,7 +2452,7 @@ The OS Loop Bridge is an optional native desktop application that extends the br
 ```
 Web App (browser)
        │
-       ├── Bridge Discovery (probes ports 46321-46330)
+       ├── Bridge Discovery (checks configured port 47832 by default)
        │         │
        │         ▼
        ├── Session Manager (handshake + token refresh)
@@ -2468,7 +2470,7 @@ Web App (browser)
 ### Protocol
 
 - **Version**: `osloop.bridge.v1`
-- **Discovery**: Ordered probe of ports 46321–46330 at `http://127.0.0.1:{port}/api/v1/health`
+- **Discovery**: Single health probe at `http://127.0.0.1:{configuredPort}/api/v1/health` using the persisted configured port (`47832` by default). There is no port scanning.
 - **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
 - **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
 - **WebSocket**: 22 event types for MCP, awake, filesystem, system tools, system commands, and session lifecycle
@@ -2479,29 +2481,66 @@ Web App (browser)
 | Module | Path | Description |
 |---|---|---|
 | Contracts | `src/lib/bridge/contracts/` | Canonical TypeScript types matching the exact bridge protocol |
-| Discovery | `src/lib/bridge/discovery/` | Parallel port scanning to find running bridge (returns `protocolMatch` flag) |
+| Config | `src/lib/bridge/config/` | Persisted bridge port validation plus exact health/handshake/refresh URL builders |
+| Discovery | `src/lib/bridge/discovery/` | Single-port health probe for the configured bridge port (returns `protocolMatch` flag) |
 | Session | `src/lib/bridge/session/` | Handshake, token management, auto-refresh at 80% TTL |
 | HTTP Client | `src/lib/bridge/client/` | Typed methods for all bridge API routes |
 | Event Source | `src/lib/bridge/events/` | WebSocket event handling + relay to RuntimeEventBus |
 | Protocol Launch | `src/lib/bridge/protocol/` | Custom protocol launch (`osloop://open`, `focus`, `settings`, `ensure-server`) |
 | Runtime | `src/lib/bridge/runtime/` | Orchestrator + MCP adapter for bridge-proxied servers |
-| Store | `src/stores/bridge-store.ts` | Zustand store with semantic `BridgeStatus` model and protocol launch actions |
+| Store | `src/stores/bridge-store.ts` | Zustand store with persisted bridge management state, runtime activation status, reconnect loop, and protocol launch actions |
+
+The root app provider (`src/components/layout/providers.tsx`) creates a single `bridgeStore` and publishes it through `BridgeStoreContext`, so Settings bridge panels and other bridge-aware UI consume the same discovery/session/capability state.
+
+The bridge HTTP client accepts either a bare bridge origin (`http://127.0.0.1:47832`) or the handshake-returned `session.httpBaseUrl` (`http://127.0.0.1:47832/api/v1`) and normalizes route joining so `/api/v1` is never duplicated.
 
 ### Bridge Status Model
 
-The store exposes a `bridgeStatus: BridgeStatus` field with these semantic values:
+The bridge runtime now tracks two complementary layers of state:
+
+1. `bridgeStatus: BridgeStatus` for transport/protocol health.
+2. `activationState: BridgeActivationState` for user-facing bridge management lifecycle.
+
+`bridgeStatus` retains the semantic protocol states below:
 
 | Status | Meaning |
 |---|---|
 | `unknown` | Initial state, no discovery attempted |
-| `not_installed` | Discovery completed, no bridge found |
-| `not_running` | Bridge installed but not responding (maps to `not_installed` currently) |
+| `not_installed` | Discovery completed, no bridge found on the configured port |
+| `not_running` | Reserved for installed-but-unavailable bridge semantics |
 | `available` | Bridge healthy, session active |
 | `outdated` | Bridge found but protocol version mismatches |
 | `handshake_failed` | Bridge found but handshake returned error |
 | `session_expired` | Session token expired |
 
-A `loading: boolean` flag indicates when scan/connect is in progress. The pure `deriveBridgeStatus()` function maps discovery result + session state + error code to the correct status.
+`activationState` exposes the management/runtime semantics used by the Settings UI and reconnect logic:
+
+| Activation State | Meaning |
+|---|---|
+| `not_configured` | User has never explicitly connected/configured the bridge from the web UI |
+| `connecting` | Explicit user-driven connect/activate flow is in progress |
+| `connected` | Bridge session is active and managed |
+| `reconnecting` | Managed bridge is being woken with `osloop://ensure-server` and retried on the persisted port |
+| `disconnected` | Bridge was previously configured and auto-reconnect remains enabled, but the session is currently detached |
+| `manually_disconnected` | Web app detached from the bridge and stopped auto-reconnect without shutting down the local bridge process |
+
+### Bridge Management State & Reconnect
+
+The bridge store persists a bridge management record with:
+
+- `configuredPort`
+- `bridgeConfiguredByUser`
+- `autoReconnectEnabled`
+
+Behavior:
+
+- Explicit **Connect Bridge** actions persist the configured port, set `bridgeConfiguredByUser = true`, and enable `autoReconnectEnabled = true`.
+- If the bridge was never configured by the user, the web app does **not** start the reconnect loop.
+- If the bridge was configured and auto reconnect is enabled, runtime disconnects trigger a periodic reconnect loop.
+- The reconnect loop uses `osloop://ensure-server`, waits briefly for the native bridge to wake, then retries bridge health + handshake on the persisted configured port.
+- **Disconnect Bridge** is a web-side detach only: it marks the runtime disconnected, preserves the configured port, and disables further reconnect attempts without killing the local bridge app. Manual disconnect stops auto reconnect immediately.
+
+A `loading: boolean` flag indicates when scan/connect is in progress. The pure `deriveBridgeStatus()` function still maps discovery result + session state + error code to the protocol status layer.
 
 ### API Routes
 
@@ -2907,7 +2946,7 @@ Phase 23 complete: marketplace UI refactor for repository-based architecture —
 Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth authorization_code flow with PKCE (RFC 7636), cryptographic state validation, token exchange, /oauth/callback page, origin-validated postMessage, popup-close detection, 5-minute timeout, browser flow initiator wired into ChatRuntimeRunner and SkillStore — 20 new OAuth tests across 2 test files, 2085 total tests across 216 test files.
 Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
 Phase 26 complete: provider-agnostic OAuth resolution in skill generation — new oauth-provider-resolution-service with well-known provider registry (15 providers: Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch), automatic enrichment of incomplete OAuth manifests from registry, smart retry logic (OAuth gaps → user clarification, non-OAuth errors → LLM retry), extended tool response contract (success | needs_user_input | error), generateSkillWithContext for retry with user-provided OAuth data, strengthened validation (permission scope and OAuth scopes array must be non-empty), updated generation prompt with OAuth rules — 29 new resolution service tests + 13 new generation service tests, 2169 total tests across 219 test files.
-Phase 27 complete: OS Loop Bridge integration contract — canonical bridge protocol types, discovery (port 46321-46330 scanning), session management (handshake + auto-refresh), typed HTTP client for all bridge API routes, WebSocket event source with reconnect, event relay to RuntimeEventBus, Zustand bridge store, runtime orchestrator with MCP adapter, contract documentation — 107 new tests across 7 test files.
+Phase 27 complete: OS Loop Bridge integration contract — canonical bridge protocol types, single-port discovery (configured port, default `47832`), session management (handshake + auto-refresh), typed HTTP client for all bridge API routes, WebSocket event source with reconnect, event relay to RuntimeEventBus, Zustand bridge store, runtime orchestrator with MCP adapter, contract documentation — 107 new tests across 7 test files.
 Phase 28 complete: Bridge status model, protocol launch & store integration — semantic BridgeStatus type (unknown/not_installed/not_running/available/outdated/handshake_failed/session_expired) with pure deriveBridgeStatus mapping function, custom protocol launch functions (osloop://open, focus, settings, ensure-server) with DI for testability, discovery protocolMatch flag for outdated detection, bridge store upgraded to BridgeStatus + loading flag + protocol launch actions — 30 new tests across 10 test files, 3621 total tests across 350 test files.
 Recipe-first install logic complete: install decision module (`resolveInstallDecision` with recipe-first/custom-fallback/error decision tree), `installSource` field threaded through system_install_tool handler → policy rules (custom = elevated sensitivity) → approval metadata → approval UI (Curated Recipe / Custom Install badges) → periodic task scope (`allowedInstallSources`), README updated — 17 new tests across 4 test files, 4003 total tests across 397 test files.
 Architecture documentation is locked.

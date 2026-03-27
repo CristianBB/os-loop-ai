@@ -1,6 +1,7 @@
 import type { AgentSettings, UUIDv7, IsoDateString } from '@/types';
 import { DEFAULT_BRIDGE_CAPABILITY_PREFERENCES } from '@/types';
 import type { AgentDocumentRepository } from '@/lib/db/repositories/interfaces';
+import { getDefaultBridgeConfig } from '@/lib/bridge/config/bridge-config';
 import { validateSettings } from './settings-validation-service';
 
 export interface SettingsServiceDeps {
@@ -46,6 +47,9 @@ export function getDefaultSettings(idGen: () => UUIDv7, tsGen: () => IsoDateStri
     },
     wakeLockPreference: 'ask_every_time',
     bridgeCapabilityPreferences: { ...DEFAULT_BRIDGE_CAPABILITY_PREFERENCES },
+    bridgePort: getDefaultBridgeConfig().configuredPort,
+    bridgeConfiguredByUser: false,
+    bridgeAutoReconnect: false,
     version: 1,
     createdAt: now,
     updatedAt: now,

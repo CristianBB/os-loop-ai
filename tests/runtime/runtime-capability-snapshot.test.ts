@@ -221,14 +221,14 @@ describe('buildRuntimeCapabilitySnapshot', () => {
       bridgeConnected: true,
       bridgeVersion: '1.2.0',
       bridgeCapabilities: ['mcp_proxy', 'filesystem', 'awake'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
     expect(snapshot.bridge.state).toBe('active');
     expect(snapshot.bridge.detail).toContain('1.2.0');
     expect(snapshot.bridgeVersion).toBe('1.2.0');
     expect(snapshot.bridgeCapabilities).toHaveLength(3);
-    expect(snapshot.discoveryPort).toBe(46321);
+    expect(snapshot.discoveryPort).toBe(47832);
     expect(snapshot.sessionValid).toBe(true);
     expect(snapshot.bridgeConnected).toBe(true);
   });
@@ -497,14 +497,14 @@ describe('formatCapabilitySnapshotForPrompt', () => {
       bridgeConnected: true,
       bridgeVersion: '1.2.0',
       bridgeCapabilities: ['mcp_proxy', 'filesystem'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).toContain('Bridge:');
     expect(text).toContain('[active]');
     expect(text).toContain('1.2.0');
-    expect(text).toContain('Bridge Port: 46321');
+    expect(text).toContain('Bridge Port: 47832');
     expect(text).toContain('mcp_proxy');
   });
 
@@ -523,7 +523,7 @@ describe('formatCapabilitySnapshotForPrompt', () => {
       bridgeConnected: true,
       bridgeVersion: '2.0.0',
       bridgeCapabilities: ['system_info', 'system_tools'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
     const text = formatCapabilitySnapshotForPrompt(snapshot);
@@ -543,7 +543,7 @@ describe('formatCapabilitySnapshotForPrompt', () => {
       bridgeStatus: 'available',
       bridgeConnected: true,
       bridgeCapabilities: ['system_info'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     }));
     const text = formatCapabilitySnapshotForPrompt(snapshot);

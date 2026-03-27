@@ -17,6 +17,8 @@ import { LocalMcpServerStoreContext } from '@/stores/local-mcp-server-store-cont
 import { FilesystemStoreContext } from '@/stores/filesystem-store-context';
 import { WakeLockStoreContext } from '@/stores/wake-lock-store-context';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
+import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
+import type { CommandWhitelistStoreState } from '@/stores/command-whitelist-store';
 import { SettingsView } from '@/components/settings/settings-view';
 import { createSettingsStore } from '@/stores/settings-store';
 import type { SecretRecord, CredentialBinding, UUIDv7 } from '@/types';
@@ -150,6 +152,19 @@ function makeSchedulerStore(): StoreApi<SchedulerStoreState> {
   }));
 }
 
+function makeCommandWhitelistStore(): StoreApi<CommandWhitelistStoreState> {
+  return createStore<CommandWhitelistStoreState>()(() => ({
+    entries: [],
+    loading: false,
+    error: null,
+    loadEntries: vi.fn(),
+    addCommand: vi.fn(),
+    removeCommand: vi.fn(),
+    isCommandWhitelisted: vi.fn().mockReturnValue(false),
+    getWhitelistedCommandSet: vi.fn().mockReturnValue(new Set()),
+  }));
+}
+
 describe('SettingsView — Bridge tab', () => {
   let settingsStore: StoreApi<SettingsStoreState>;
 
@@ -174,7 +189,9 @@ describe('SettingsView — Bridge tab', () => {
               <FilesystemStoreContext.Provider value={makeFilesystemStore()}>
                 <WakeLockStoreContext.Provider value={makeWakeLockStore()}>
                   <SchedulerStoreContext.Provider value={makeSchedulerStore()}>
-                    <SettingsView />
+                    <CommandWhitelistStoreContext.Provider value={makeCommandWhitelistStore()}>
+                      <SettingsView />
+                    </CommandWhitelistStoreContext.Provider>
                   </SchedulerStoreContext.Provider>
                 </WakeLockStoreContext.Provider>
               </FilesystemStoreContext.Provider>

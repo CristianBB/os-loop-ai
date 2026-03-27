@@ -13,7 +13,7 @@ import type {
 } from '@/lib/bridge/contracts';
 
 const TEST_TOKEN = 'cap-token-123';
-const BASE_URL = 'http://127.0.0.1:46321/api/v1';
+const BASE_URL = 'http://127.0.0.1:47832/api/v1';
 
 describe('Bridge Awake and Filesystem Integration', () => {
   let originalFetch: typeof globalThis.fetch;
@@ -68,7 +68,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
       };
       const result = await client.acquireAwake(req);
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/awake/acquire`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/awake/acquire`);
       expect(capturedRequests[0].method).toBe('POST');
       expect(capturedRequests[0].headers[BRIDGE_AUTH_HEADER]).toBe(TEST_TOKEN);
       expect(capturedRequests[0].body).toEqual(req);
@@ -82,7 +82,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
       const req: BridgeAwakeReleaseRequest = { lockId: 'lock-1' };
       const result = await client.releaseAwake(req);
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/awake/release`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/awake/release`);
       expect(capturedRequests[0].method).toBe('POST');
       expect(result).toEqual(resp);
     });
@@ -93,7 +93,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
 
       const result = await client.getAwakeStatus();
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/awake/status`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/awake/status`);
       expect(capturedRequests[0].method).toBe('GET');
       expect(result).toEqual(resp);
     });
@@ -108,7 +108,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
 
       const result = await client.listFilesystemTargets();
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/filesystem/targets`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/filesystem/targets`);
       expect(capturedRequests[0].method).toBe('GET');
       expect(result).toEqual(resp);
     });
@@ -123,7 +123,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
       };
       const result = await client.selectFilesystem(req);
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/filesystem/select`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/filesystem/select`);
       expect(capturedRequests[0].method).toBe('POST');
       expect(capturedRequests[0].body).toEqual(req);
       expect(result).toEqual(resp);
@@ -139,7 +139,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
       };
       const result = await client.readFilesystem(req);
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/filesystem/read`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/filesystem/read`);
       expect(capturedRequests[0].method).toBe('POST');
       expect(result).toEqual(resp);
     });
@@ -156,7 +156,7 @@ describe('Bridge Awake and Filesystem Integration', () => {
       };
       const result = await client.writeFilesystem(req);
 
-      expect(capturedRequests[0].url).toBe(`${BASE_URL}/api/v1/filesystem/write`);
+      expect(capturedRequests[0].url).toBe(`${BASE_URL}/filesystem/write`);
       expect(capturedRequests[0].method).toBe('POST');
       expect(result).toEqual(resp);
     });

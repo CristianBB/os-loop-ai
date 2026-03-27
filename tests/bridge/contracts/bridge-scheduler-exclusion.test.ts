@@ -100,7 +100,7 @@ describe('Bridge scheduler exclusion (post-removal verification)', () => {
       bridgeConnected: true,
       bridgeVersion: '2.0.0',
       bridgeCapabilities: ['mcp_proxy', 'awake', 'filesystem', 'health', 'version'],
-      bridgePort: 46321,
+      bridgePort: 47832,
       bridgeSessionValid: true,
     });
 

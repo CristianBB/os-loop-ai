@@ -8,24 +8,13 @@ The OS Loop Bridge is an optional native desktop companion that provides OS-leve
 
 ## 1. Discovery
 
-The web app discovers the bridge by probing this ordered port list on localhost:
+The web app discovers the bridge by checking a **single configured localhost port**.
 
-| Port |
-|------|
-| 46321 |
-| 46322 |
-| 46323 |
-| 46324 |
-| 46325 |
-| 46326 |
-| 46327 |
-| 46328 |
-| 46329 |
-| 46330 |
-
-Discovery URL format: `http://127.0.0.1:{port}/api/v1/health`
-
-All 10 ports are probed in parallel. The first valid health response wins.
+- Default configured port: `47832`
+- Discovery URL format: `http://127.0.0.1:{configuredPort}/api/v1/health`
+- The configured port is persisted by the web app and reused for future handshake and reconnect attempts.
+- The bridge port is configurable in both the native bridge UI and the web Settings UI.
+- There is **no port scanning**, fallback range, or parallel probing behavior.
 
 ---
 
@@ -45,7 +34,24 @@ The custom protocol is only for opening/focusing/ensuring the app is active. It 
 
 ---
 
-## 3. HTTP Routes
+## 3. Web Runtime Management State
+
+The browser runtime persists bridge management state separately from the live transport session:
+
+- `configuredPort`
+- `bridgeConfiguredByUser`
+- `autoReconnectEnabled`
+
+Behavior:
+
+- The web app only starts automatic reconnect behavior after the user explicitly configures/connects the bridge.
+- If `bridgeConfiguredByUser = true` and `autoReconnectEnabled = true`, the runtime may call `osloop://ensure-server` and retry health + handshake on the configured port.
+- Manual disconnect is a browser-side detach: it clears the live session and stops auto reconnect immediately.
+- After manual disconnect, the runtime stays idle until the user reconnects or reconfigures the bridge again.
+
+---
+
+## 4. HTTP Routes
 
 All routes rooted at `/api/v1`.
 
@@ -96,7 +102,7 @@ All routes rooted at `/api/v1`.
 
 ---
 
-## 4. Health Response
+## 5. Health Response
 
 ```json
 {
@@ -104,7 +110,7 @@ All routes rooted at `/api/v1`.
   "bridgeVersion": "string",
   "status": "available",
   "instanceId": "string",
-  "discoveryPort": 46321,
+  "discoveryPort": 47832,
   "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
   "os": {
     "platform": "macos | windows | linux",
@@ -115,7 +121,7 @@ All routes rooted at `/api/v1`.
 
 ---
 
-## 5. Handshake
+## 6. Handshake
 
 ### Request (POST `/api/v1/session/handshake`)
 
@@ -138,12 +144,12 @@ All routes rooted at `/api/v1`.
   "protocolVersion": "osloop.bridge.v1",
   "bridgeVersion": "string",
   "instanceId": "string",
-  "discoveryPort": 46321,
+  "discoveryPort": 47832,
   "session": {
     "token": "string",
     "expiresAt": "ISO-8601 string",
-    "wsUrl": "ws://127.0.0.1:46321/ws/v1/events?sessionToken=...",
-    "httpBaseUrl": "http://127.0.0.1:46321/api/v1"
+    "wsUrl": "ws://127.0.0.1:47832/ws/v1/events?sessionToken=...",
+    "httpBaseUrl": "http://127.0.0.1:47832/api/v1"
   },
   "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
   "os": {
@@ -155,15 +161,15 @@ All routes rooted at `/api/v1`.
 
 ---
 
-## 6. Session Refresh
+## 7. Session Refresh
 
 POST `/api/v1/session/refresh` — same request/response shapes as handshake.
 
 ---
 
-## 7. WebSocket Events
+## 8. WebSocket Events
 
-URL: `ws://127.0.0.1:{port}/ws/v1/events?sessionToken=<token>`
+URL: `ws://127.0.0.1:{configuredPort}/ws/v1/events?sessionToken=<token>`
 
 The web app opens the socket. The bridge never initiates arbitrary callbacks.
 
@@ -177,25 +183,36 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 }
 ```
 
-### Event Types (11 total)
+### Event Types (22 total)
 
-| Event | Description |
-|-------|-------------|
-| `bridge.ready` | Bridge WebSocket connection established |
-| `bridge.session.expiring` | Session token nearing expiry |
-| `bridge.session.expired` | Session token expired |
-| `mcp.server.connected` | MCP server connected |
-| `mcp.server.disconnected` | MCP server disconnected |
-| `mcp.server.error` | MCP server error |
-| `mcp.call.progress` | MCP tool call progress |
-| `awake.acquired` | Sleep prevention lock acquired |
-| `awake.released` | Sleep prevention lock released |
-| `filesystem.selection.completed` | File/directory selection completed |
-| `filesystem.target.invalidated` | Filesystem target invalidated |
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `bridge.ready` | `{instanceId, protocolVersion}` | Bridge WebSocket connection established |
+| `bridge.session.expiring` | `{expiresAt, secondsRemaining}` | Session token nearing expiry |
+| `bridge.session.expired` | `{}` | Session token expired |
+| `mcp.server.connected` | `{serverId, displayName, toolCount}` | MCP server connected |
+| `mcp.server.disconnected` | `{serverId, displayName, reason}` | MCP server disconnected |
+| `mcp.server.error` | `{serverId, displayName, error}` | MCP server error |
+| `mcp.call.progress` | `{serverId, toolName, progress, message}` | MCP tool call progress |
+| `awake.acquired` | `{lockId, mode, reason}` | Sleep prevention lock acquired |
+| `awake.released` | `{lockId}` | Sleep prevention lock released |
+| `filesystem.selection.completed` | `{targets: [{id, kind, name}]}` | File/directory selection completed |
+| `filesystem.target.invalidated` | `{targetId, reason}` | Filesystem target invalidated |
+| `system.tool.inventory.updated` | `{runId}` | Tool inventory changed (client should re-fetch) |
+| `system.tool.install.started` | `{runId, toolId, displayName}` | Tool install started |
+| `system.tool.install.progress` | `{runId, toolId, progress, message}` | Tool install progress (`progress` may be `null`) |
+| `system.tool.install.completed` | `{runId, toolId, displayName, version}` | Tool install completed (`version` may be `null`) |
+| `system.tool.install.failed` | `{runId, toolId, error}` | Tool install failed |
+| `system.command.started` | `{runId, command, args}` | Command execution started |
+| `system.command.stdout` | `{runId, chunk}` | Command stdout line |
+| `system.command.stderr` | `{runId, chunk}` | Command stderr line |
+| `system.command.completed` | `{runId, exitCode}` | Command completed successfully |
+| `system.command.failed` | `{runId, error, exitCode}` | Command failed |
+| `system.command.terminated` | `{runId}` | Command terminated |
 
 ---
 
-## 8. Allowed Origins
+## 9. Allowed Origins
 
 **Development**: Any `http://localhost:<port>` or `http://127.0.0.1:<port>`
 
@@ -203,7 +220,7 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 
 ---
 
-## 9. Download Links
+## 10. Download Links
 
 | Platform | URL |
 |----------|-----|
@@ -213,7 +230,7 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 
 ---
 
-## 10. TypeScript Contract Implementation
+## 11. TypeScript Contract Implementation
 
 All canonical types are in `src/lib/bridge/contracts/`:
 
@@ -226,14 +243,15 @@ All canonical types are in `src/lib/bridge/contracts/`:
 | `mcp.ts` | MCP server CRUD and tool call types |
 | `awake.ts` | Awake status/acquire/release types |
 | `filesystem.ts` | Filesystem target/select/read/write types |
-| `events.ts` | WebSocket event type union and payload map |
+| `system.ts` | System info, tools, commands, and recipe types |
+| `events.ts` | WebSocket event type union and payload map (22 events) |
 | `routes.ts` | All HTTP route path constants |
 | `errors.ts` | `BridgeError` class and error codes |
 | `index.ts` | Barrel export |
 
 ---
 
-## 11. Error Codes
+## 12. Error Codes
 
 The web app uses typed error codes to classify bridge failures. All bridge errors are instances of `BridgeError` with a `code` field.
 
@@ -243,12 +261,12 @@ The web app uses typed error codes to classify bridge failures. All bridge error
 | `HANDSHAKE_FAILED` | Handshake request returned a non-200 status or threw a network error |
 | `SESSION_EXPIRED` | Session token expired — bridge returned 401, or refresh failed |
 | `UNAUTHORIZED` | Authenticated request rejected — token missing or invalid |
-| `BRIDGE_NOT_FOUND` | Discovery completed but no bridge responded on any port |
+| `BRIDGE_NOT_FOUND` | Discovery completed and no bridge responded on the configured port |
 | `CAPABILITY_UNAVAILABLE` | Requested capability is not in the bridge's `capabilities` array |
 
 ---
 
-## 12. Session Lifecycle
+## 13. Session Lifecycle
 
 ### Session States
 

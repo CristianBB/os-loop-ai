@@ -37,7 +37,7 @@ describe('Bridge Event Relay Flow Integration', () => {
     bus.subscribeAll((e) => events.push(e));
 
     eventSource = createBridgeEventSource({
-      wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=test-token',
+      wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=test-token',
     });
   });
 

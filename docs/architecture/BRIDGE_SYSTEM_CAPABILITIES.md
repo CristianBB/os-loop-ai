@@ -4,6 +4,16 @@
 
 The OS Loop Bridge exposes two system-level capabilities: `system_info` and `system_tools`. These capabilities are **bridge-only** — they require the bridge desktop companion to be running and connected. Without the bridge, the web app falls back to browser-based detection for OS info and shows "Bridge required" messaging for tool discovery, installation, and command execution.
 
+## Port and Reconnect Model
+
+The bridge uses a fixed configured localhost port rather than port scanning.
+
+- Default port: `47832`
+- The port is configurable in both the native bridge UI and the web Settings UI.
+- The web app persists the configured port and reuses it for future health checks, handshake, and reconnect attempts.
+- Automatic reconnect only runs when the user previously configured the bridge and auto reconnect is enabled.
+- Manual disconnect clears the live browser-side session and stops auto reconnect until the user reconnects again.
+
 ## Capabilities
 
 ### system_info

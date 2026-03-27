@@ -7,6 +7,10 @@ import {
   BRIDGE_AUTH_HEADER,
   BridgeError,
 } from '../contracts';
+import {
+  buildBridgeHandshakeUrl,
+  buildBridgeRefreshUrl,
+} from '../config/bridge-config';
 import type {
   BridgeClientInfo,
   BridgeHandshakeRequest,
@@ -64,9 +68,6 @@ export function createBridgeSessionManager(
     deps.onStateChange?.(newState);
   }
 
-  function baseUrl(): string {
-    return `http://127.0.0.1:${deps.port}`;
-  }
 
   function scheduleRefresh(expiresAt: string): void {
     clearRefreshTimer();
@@ -105,7 +106,7 @@ export function createBridgeSessionManager(
 
     try {
       const response = await fetch(
-        `${baseUrl()}${BRIDGE_ROUTES.SESSION_HANDSHAKE.path}`,
+        buildBridgeHandshakeUrl(deps.port),
         {
           method: BRIDGE_ROUTES.SESSION_HANDSHAKE.method,
           headers: { 'Content-Type': 'application/json' },
@@ -156,7 +157,7 @@ export function createBridgeSessionManager(
       }
 
       const response = await fetch(
-        `${baseUrl()}${BRIDGE_ROUTES.SESSION_REFRESH.path}`,
+        buildBridgeRefreshUrl(deps.port),
         {
           method: BRIDGE_ROUTES.SESSION_REFRESH.method,
           headers,

@@ -35,6 +35,7 @@ export type {
   SkillReadRepository,
   McpServerConfigRepository,
   McpCapabilityCacheRepository,
+  CommandWhitelistRepository,
 } from './interfaces';
 
 // Base
@@ -85,3 +86,4 @@ export { DexieSkillNormalizationAuditRepository } from './skill-normalization-au
 export { CompositeSkillReadRepository } from './skill-read.repository';
 export { DexieMcpServerConfigRepository } from './mcp-server-config.repository';
 export { DexieMcpCapabilityCacheRepository } from './mcp-capability-cache.repository';
+export { DexieCommandWhitelistRepository } from './command-whitelist.repository';

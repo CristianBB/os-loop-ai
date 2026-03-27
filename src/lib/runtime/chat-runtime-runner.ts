@@ -92,6 +92,9 @@ import type { CompactionConfig, Summarizer } from '@/lib/conversations/compactio
 import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
 import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
 import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
+import { createFilesystemRouter } from '@/lib/capabilities/filesystem/filesystem-router';
+import { createInputElementProvider } from '@/lib/capabilities/filesystem/input-element-provider';
+import { isFileSystemAccessSupported } from '@/lib/capabilities/filesystem/filesystem-api-detection';
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
 import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
@@ -134,6 +137,7 @@ export interface ChatRuntimeResumeInput {
   abortSignal?: AbortSignal;
   trigger?: import('@/types').RunTrigger;
   bypassApprovalToolCallIds?: Set<string>;
+  deniedToolCallIds?: Set<string>;
 }
 
 export interface ChatRuntimeRunner {
@@ -177,6 +181,7 @@ export interface ChatRuntimeRunnerDeps {
   scheduledTaskRepo?: ScheduledTaskRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
   bridgeStore?: import('@/stores/bridge-store').BridgeStore;
+  getWhitelistedCommands?: () => ReadonlySet<string>;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -684,22 +689,47 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {
-        const fsPermissionManager = createPermissionManager({
+        const fsRunId = deps.idGen();
+        const browserApiAvailable = isFileSystemAccessSupported();
+
+        const browserProvider = browserApiAvailable
+          ? createFileSystemCapabilityProvider({
+              handleRepo: deps.filesystemHandleRepo,
+              permissionManager: createPermissionManager({
+                eventBus: deps.eventBus,
+                idGen: deps.idGen,
+                tsGen: deps.tsGen,
+                runId: fsRunId,
+              }),
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+              runId: fsRunId,
+              showOpenFilePicker: () => window.showOpenFilePicker(),
+              showDirectoryPicker: () => window.showDirectoryPicker(),
+            })
+          : createInputElementProvider({
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+              runId: fsRunId,
+            });
+
+        const fsProvider = createFilesystemRouter({
+          browserProvider,
+          bridgeClient: deps.bridgeStore?.getState().getHttpClient?.() ?? null,
+          getBridgeAvailable: deps.bridgeStore
+            ? () => deps.bridgeStore!.getState().sessionState === 'active'
+            : () => false,
+          getPreference: () =>
+            agentState.settings?.bridgeCapabilityPreferences?.filesystem ?? 'auto',
+          isBrowserApiAvailable: () => browserApiAvailable,
           eventBus: deps.eventBus,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
-          runId: deps.idGen(),
+          runId: fsRunId,
         });
-        const fsProvider = createFileSystemCapabilityProvider({
-          handleRepo: deps.filesystemHandleRepo,
-          permissionManager: fsPermissionManager,
-          eventBus: deps.eventBus,
-          idGen: deps.idGen,
-          tsGen: deps.tsGen,
-          runId: deps.idGen(),
-          showOpenFilePicker: () => window.showOpenFilePicker(),
-          showDirectoryPicker: () => window.showDirectoryPicker(),
-        });
+
         const fsSkillId = deps.agentId;
         toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
         toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
@@ -730,7 +760,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
           getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
           getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
-          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().port : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().configuredPort : undefined,
+          getBridgeConfiguredByUser: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeConfiguredByUser : undefined,
+          getBridgeAutoReconnectEnabled: deps.bridgeStore ? () => deps.bridgeStore!.getState().autoReconnectEnabled : undefined,
+          getBridgeActivationState: deps.bridgeStore ? () => deps.bridgeStore!.getState().activationState : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
@@ -746,6 +779,11 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getBridgeStatus: () => bs.getState().bridgeStatus,
           getBridgeHealth: () => bs.getState().bridgeHealth,
           getCapabilities: () => bs.getState().capabilities,
+          getActivationState: () => bs.getState().activationState,
+          getConfiguredPort: () => bs.getState().configuredPort,
+          getRuntimePort: () => bs.getState().port,
+          getBridgeConfiguredByUser: () => bs.getState().bridgeConfiguredByUser,
+          getAutoReconnectEnabled: () => bs.getState().autoReconnectEnabled,
         }));
         toolRegistry.register(createBridgeGetCapabilitiesHandler({
           getCapabilities: () => bs.getState().capabilities,
@@ -853,6 +891,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
         bridgePort: deps.bridgeStore?.getState().port,
+        bridgeConfiguredPort: deps.bridgeStore?.getState().configuredPort,
+        bridgeActivationState: deps.bridgeStore?.getState().activationState,
+        bridgeConfiguredByUser: deps.bridgeStore?.getState().bridgeConfiguredByUser,
+        bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
         bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
         bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
       });
@@ -880,6 +922,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
+          getWhitelistedCommands: deps.getWhitelistedCommands,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1159,15 +1202,35 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {
-        const fsPermissionManager = createPermissionManager({
-          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+        const fsRunId = deps.idGen();
+        const browserApiAvailable = isFileSystemAccessSupported();
+
+        const browserProvider = browserApiAvailable
+          ? createFileSystemCapabilityProvider({
+              handleRepo: deps.filesystemHandleRepo,
+              permissionManager: createPermissionManager({
+                eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+              }),
+              eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+              showOpenFilePicker: () => window.showOpenFilePicker(),
+              showDirectoryPicker: () => window.showDirectoryPicker(),
+            })
+          : createInputElementProvider({
+              eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+            });
+
+        const fsProvider = createFilesystemRouter({
+          browserProvider,
+          bridgeClient: deps.bridgeStore?.getState().getHttpClient?.() ?? null,
+          getBridgeAvailable: deps.bridgeStore
+            ? () => deps.bridgeStore!.getState().sessionState === 'active'
+            : () => false,
+          getPreference: () =>
+            agentState.settings?.bridgeCapabilityPreferences?.filesystem ?? 'auto',
+          isBrowserApiAvailable: () => browserApiAvailable,
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
         });
-        const fsProvider = createFileSystemCapabilityProvider({
-          handleRepo: deps.filesystemHandleRepo, permissionManager: fsPermissionManager,
-          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
-          showOpenFilePicker: () => window.showOpenFilePicker(),
-          showDirectoryPicker: () => window.showDirectoryPicker(),
-        });
+
         const fsSkillId = deps.agentId;
         toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
         toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
@@ -1198,7 +1261,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
           getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
           getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
-          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().port : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().configuredPort : undefined,
+          getBridgeConfiguredByUser: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeConfiguredByUser : undefined,
+          getBridgeAutoReconnectEnabled: deps.bridgeStore ? () => deps.bridgeStore!.getState().autoReconnectEnabled : undefined,
+          getBridgeActivationState: deps.bridgeStore ? () => deps.bridgeStore!.getState().activationState : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
@@ -1214,6 +1280,11 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getBridgeStatus: () => bs.getState().bridgeStatus,
           getBridgeHealth: () => bs.getState().bridgeHealth,
           getCapabilities: () => bs.getState().capabilities,
+          getActivationState: () => bs.getState().activationState,
+          getConfiguredPort: () => bs.getState().configuredPort,
+          getRuntimePort: () => bs.getState().port,
+          getBridgeConfiguredByUser: () => bs.getState().bridgeConfiguredByUser,
+          getAutoReconnectEnabled: () => bs.getState().autoReconnectEnabled,
         }));
         toolRegistry.register(createBridgeGetCapabilitiesHandler({
           getCapabilities: () => bs.getState().capabilities,
@@ -1315,6 +1386,10 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
         bridgePort: deps.bridgeStore?.getState().port,
+        bridgeConfiguredPort: deps.bridgeStore?.getState().configuredPort,
+        bridgeActivationState: deps.bridgeStore?.getState().activationState,
+        bridgeConfiguredByUser: deps.bridgeStore?.getState().bridgeConfiguredByUser,
+        bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
         bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
         bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
       });
@@ -1342,6 +1417,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
+          getWhitelistedCommands: deps.getWhitelistedCommands,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1350,6 +1426,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         input.interruptedRunId,
         input.trigger ?? 'recovery',
         input.bypassApprovalToolCallIds ?? new Set(),
+        input.deniedToolCallIds ?? new Set(),
       );
     },
   };

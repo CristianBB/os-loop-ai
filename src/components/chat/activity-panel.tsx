@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { cn } from '@/lib/ui/cn';
 import { useChatStore } from '@/stores/chat-store-context';
 import { useApprovalStoreApi } from '@/stores/approval-store-context';
@@ -22,6 +22,19 @@ export function ActivityPanel({ className }: { className?: string }) {
     (requestId: string) => approvalStore.getState().denyRequest(requestId as UUIDv7),
     [approvalStore],
   );
+
+  const handleApproveAndWhitelist = useCallback(
+    (requestId: string, command: string) => approvalStore.getState().approveAndWhitelistRequest(requestId as UUIDv7, command),
+    [approvalStore],
+  );
+
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof endRef.current?.scrollIntoView === 'function') {
+      endRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeEvents.length]);
 
   return (
     <div className={cn('flex min-h-0 h-full flex-col', className)}>
@@ -45,6 +58,7 @@ export function ActivityPanel({ className }: { className?: string }) {
               key={event.eventId}
               event={event}
               onApprove={handleApprove}
+              onApproveAndWhitelist={handleApproveAndWhitelist}
               onDeny={handleDeny}
             />
           ))}
@@ -54,6 +68,7 @@ export function ActivityPanel({ className }: { className?: string }) {
             Run completed
           </div>
         )}
+        <div ref={endRef} />
       </div>
     </div>
   );

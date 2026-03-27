@@ -93,7 +93,7 @@ export interface BridgeFilesystemTargetInvalidatedPayload {
 // --- System tool event payloads ---
 
 export interface BridgeSystemToolInventoryUpdatedPayload {
-  readonly tools: readonly { id: string; displayName: string; status: string; version: string | null; path: string | null; source: string }[];
+  readonly runId: string;
 }
 
 export interface BridgeSystemToolInstallStartedPayload {
@@ -105,7 +105,7 @@ export interface BridgeSystemToolInstallStartedPayload {
 export interface BridgeSystemToolInstallProgressPayload {
   readonly runId: string;
   readonly toolId: string;
-  readonly progress: number;
+  readonly progress: number | null;
   readonly message: string;
 }
 

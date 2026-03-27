@@ -39,7 +39,7 @@ export type RunChangeCallback = (
 
 export interface RunRuntimeManager {
   startRun(sessionId: UUIDv7, userMessage: string): Promise<UUIDv7>;
-  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7>;
+  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>, deniedToolCallIds?: Set<string>): Promise<UUIDv7>;
   retryRun(sessionId: UUIDv7, failedRunId: UUIDv7, lastUserMessage: string): Promise<UUIDv7>;
   getActiveRun(sessionId: UUIDv7): ActiveRunHandle | null;
   getActiveRunById(runId: UUIDv7): ActiveRunHandle | null;
@@ -243,7 +243,7 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
       return handle.runId;
     },
 
-    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7> {
+    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>, deniedToolCallIds?: Set<string>): Promise<UUIDv7> {
       // If there's already an active run for this session, cancel it first
       const existing = bySession.get(sessionId);
       if (existing && !TERMINAL_STATUSES.has(existing.status)) {
@@ -280,6 +280,7 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
         abortSignal: abortController.signal,
         trigger,
         bypassApprovalToolCallIds,
+        deniedToolCallIds,
       }).catch((error) => {
         const errorMsg = error instanceof Error ? error.message : String(error);
         if (handle.runId === ('' as UUIDv7)) {

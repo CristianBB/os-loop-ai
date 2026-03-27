@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useBridgeStore } from '@/stores/bridge-store-context';
 import { useSettingsStore } from '@/stores/settings-store-context';
 import type { BridgeCapabilityName } from '@/lib/bridge/contracts';
@@ -10,11 +10,15 @@ import {
   bridgeStatusLabel,
   bridgeStatusColor,
   bridgeStatusDescription,
+  activationStateLabel,
+  activationStateColor,
+  activationStateDescription,
 } from '@/lib/bridge/bridge-status-display';
 import { cn } from '@/lib/ui/cn';
 import { SystemToolsPanel } from '@/components/bridge/system-tools-panel';
 import { RecipeCatalogPanel } from '@/components/bridge/recipe-catalog-panel';
 import { CommandRunsPanel } from '@/components/bridge/command-runs-panel';
+import { CommandWhitelistSection } from './command-whitelist-section';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
   'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
@@ -59,14 +63,20 @@ const PREFERENCE_OPTIONS: { value: BridgeCapabilityPreference; label: string }[]
 export function BridgeSettingsSection() {
   const bridgeStatus = useBridgeStore((s) => s.bridgeStatus);
   const loading = useBridgeStore((s) => s.loading);
+  const activationState = useBridgeStore((s) => s.activationState);
   const bridgeHealth = useBridgeStore((s) => s.bridgeHealth);
   const port = useBridgeStore((s) => s.port);
+  const configuredPort = useBridgeStore((s) => s.configuredPort);
+  const bridgeConfiguredByUser = useBridgeStore((s) => s.bridgeConfiguredByUser);
+  const autoReconnectEnabled = useBridgeStore((s) => s.autoReconnectEnabled);
   const sessionState = useBridgeStore((s) => s.sessionState);
   const capabilities = useBridgeStore((s) => s.capabilities);
   const error = useBridgeStore((s) => s.error);
   const downloadUrl = useBridgeStore((s) => s.downloadUrl);
   const scan = useBridgeStore((s) => s.scan);
   const connect = useBridgeStore((s) => s.connect);
+  const activate = useBridgeStore((s) => s.activate);
+  const manualDisconnect = useBridgeStore((s) => s.manualDisconnect);
   const launchBridge = useBridgeStore((s) => s.launchBridge);
   const focusBridge = useBridgeStore((s) => s.focusBridge);
   const openBridgeSettings = useBridgeStore((s) => s.openBridgeSettings);
@@ -75,17 +85,38 @@ export function BridgeSettingsSection() {
   const updateBridgeCapabilityPreferences = useSettingsStore(
     (s) => s.updateBridgeCapabilityPreferences,
   );
-
-  const [manualPort, setManualPort] = useState<string>('');
+  const updateBridgePort = useSettingsStore((s) => s.updateBridgePort);
 
   const prefs = settings?.bridgeCapabilityPreferences;
+  const resolvedConfiguredPort = settings?.bridgePort ?? configuredPort;
+  const [bridgePortDraft, setBridgePortDraft] = useState(String(resolvedConfiguredPort));
+  const [bridgePortValidationError, setBridgePortValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBridgePortDraft(String(resolvedConfiguredPort));
+    setBridgePortValidationError(null);
+  }, [resolvedConfiguredPort]);
+
+  const saveBridgePort = async () => {
+    const parsed = Number(bridgePortDraft);
+    if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+      setBridgePortValidationError('Bridge port must be between 1024 and 65535.');
+      return;
+    }
+
+    setBridgePortValidationError(null);
+    await updateBridgePort(parsed);
+  };
 
   return (
     <div className="space-y-8">
       {/* Section 1: Status */}
       <section className="space-y-4">
         <h3 className="text-sm font-semibold text-foreground">Bridge Status</h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground" data-testid="bridge-activation-description">
+          {activationStateDescription(activationState)}
+        </p>
+        <p className="text-xs text-muted-foreground" data-testid="bridge-status-description">
           {bridgeStatusDescription(bridgeStatus)}
         </p>
 
@@ -107,10 +138,10 @@ export function BridgeSettingsSection() {
 
           <div>
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-              Discovery Port
+              Runtime Port
             </span>
             <p data-testid="bridge-port" className="mt-1 text-sm text-foreground">
-              {port ?? 'Not detected'}
+              {port ?? 'Not connected'}
             </p>
           </div>
 
@@ -129,6 +160,50 @@ export function BridgeSettingsSection() {
             </span>
             <p data-testid="bridge-session-state" className="mt-1 text-sm text-foreground">
               {sessionState}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Runtime State
+            </span>
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                data-testid="bridge-runtime-state-indicator"
+                className={cn('h-2 w-2 rounded-full', activationStateColor(activationState))}
+              />
+              <span data-testid="bridge-runtime-state-label" className="text-sm font-medium text-foreground">
+                {activationStateLabel(activationState)}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Management
+            </span>
+            <p data-testid="bridge-management-state" className="mt-1 text-sm text-foreground">
+              {bridgeConfiguredByUser ? 'Configured' : 'Not configured'}
+            </p>
+          </div>
+
+          <div>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Auto Reconnect
+            </span>
+            <p data-testid="bridge-auto-reconnect" className="mt-1 text-sm text-foreground">
+              {autoReconnectEnabled ? 'Enabled' : 'Disabled'}
+            </p>
+          </div>
+
+          <div>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Configured Port
+            </span>
+            <p data-testid="bridge-configured-port" className="mt-1 text-sm text-foreground">
+              {resolvedConfiguredPort}
             </p>
           </div>
         </div>
@@ -232,39 +307,56 @@ export function BridgeSettingsSection() {
         </section>
       )}
 
-      {/* Section 4: Discovery Configuration */}
+      {/* Section 4: Bridge Port Configuration */}
       <section className="space-y-4">
-        <h3 className="text-sm font-semibold text-foreground">Discovery Configuration</h3>
+        <h3 className="text-sm font-semibold text-foreground">Bridge Port Configuration</h3>
         <p className="text-xs text-muted-foreground">
-          The bridge is discovered by probing localhost on ports 46321&ndash;46330.
+          The bridge connects to localhost on a single configured port (default 47832).
         </p>
 
-        {process.env.NODE_ENV === 'development' && (
-          <div className="space-y-2">
-            <label
-              htmlFor="bridge-manual-port"
-              className="block text-xs font-semibold text-muted-foreground"
-            >
-              Manual Port Override (dev only)
-            </label>
+        <div className="space-y-2">
+          <label
+            htmlFor="bridge-port-input"
+            className="block text-xs font-semibold text-muted-foreground"
+          >
+            Bridge Port
+          </label>
+          <div className="flex flex-wrap items-center gap-3">
             <input
-              id="bridge-manual-port"
-              data-testid="bridge-manual-port-input"
+              id="bridge-port-input"
+              data-testid="bridge-port-input"
               type="number"
-              min={1}
+              min={1024}
               max={65535}
-              placeholder="e.g. 46321"
+              placeholder="47832"
               className="w-48 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
-              value={manualPort}
-              onChange={(e) => setManualPort(e.target.value)}
+              value={bridgePortDraft}
+              onChange={(e) => {
+                setBridgePortDraft(e.target.value);
+                if (bridgePortValidationError) {
+                  setBridgePortValidationError(null);
+                }
+              }}
             />
-            {manualPort && (
-              <p className="text-xs text-yellow-600">
-                Manual port override active (dev only)
-              </p>
-            )}
+            <button
+              type="button"
+              className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
+              onClick={() => {
+                void saveBridgePort();
+              }}
+            >
+              Save Bridge Port
+            </button>
           </div>
-        )}
+          <p className="text-xs text-muted-foreground">
+            The saved port is used for future bridge detection, handshake, and reconnect attempts.
+          </p>
+          {bridgePortValidationError && (
+            <p data-testid="bridge-port-validation" className="text-sm text-red-700">
+              {bridgePortValidationError}
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Section 5: Actions */}
@@ -308,6 +400,24 @@ export function BridgeSettingsSection() {
 
           <button
             type="button"
+            disabled={loading}
+            className="rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => activate()}
+          >
+            {bridgeConfiguredByUser ? 'Reconnect Bridge' : 'Connect Bridge'}
+          </button>
+
+          <button
+            type="button"
+            disabled={!bridgeConfiguredByUser || activationState === 'manually_disconnected'}
+            className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => manualDisconnect()}
+          >
+            Disconnect Bridge
+          </button>
+
+          <button
+            type="button"
             className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
             onClick={() => scan()}
           >
@@ -339,7 +449,10 @@ export function BridgeSettingsSection() {
         )}
       </section>
 
-      {/* Section 7: System Capabilities */}
+      {/* Section 7: Command Whitelist */}
+      <CommandWhitelistSection />
+
+      {/* Section 8: System Capabilities */}
       <section className="space-y-4">
         <h3 className="text-sm font-semibold text-foreground">System Capabilities</h3>
         <p className="text-sm text-muted-foreground">{BRIDGE_EXPLANATION.systemToolCapabilities}</p>

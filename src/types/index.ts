@@ -431,6 +431,12 @@ export type {
   ApprovalDecisionRecord,
 } from './approvals';
 
+// Command Whitelist
+export type {
+  CommandWhitelistSource,
+  CommandWhitelistEntry,
+} from './command-whitelist';
+
 // Change Log
 export type { AgentChangeLog } from './change-log';
 

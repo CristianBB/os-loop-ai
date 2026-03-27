@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { discoverBridge } from '@/lib/bridge/discovery/bridge-discovery';
+import { checkBridgeHealth } from '@/lib/bridge/discovery/bridge-discovery';
 import { createBridgeRuntime } from '@/lib/bridge/runtime/bridge-runtime';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UUIDv7, IsoDateString } from '@/types';
 import type { BridgeClientInfo } from '@/lib/bridge/contracts';
+import { BRIDGE_DEFAULT_PORT } from '@/lib/bridge/contracts';
 
 let counter = 0;
 const idGen = () => `fb-${++counter}` as UUIDv7;
@@ -45,6 +46,7 @@ describe('Bridge Browser Fallback Integration', () => {
       tsGen,
       getClientInfo: () => clientInfo,
       generateNonce: () => 'nonce',
+      port: BRIDGE_DEFAULT_PORT,
     });
 
     await runtime.initialize({ timeoutMs: 500 });
@@ -58,7 +60,7 @@ describe('Bridge Browser Fallback Integration', () => {
   it('discovery returns null when no bridge is running', async () => {
     makeNoBridgeFetch();
 
-    const result = await discoverBridge({ timeoutMs: 500 });
+    const result = await checkBridgeHealth(BRIDGE_DEFAULT_PORT, { timeoutMs: 500 });
     expect(result).toBeNull();
   });
 
@@ -70,6 +72,7 @@ describe('Bridge Browser Fallback Integration', () => {
       tsGen,
       getClientInfo: () => clientInfo,
       generateNonce: () => 'nonce',
+      port: BRIDGE_DEFAULT_PORT,
     });
 
     // Shutdown without initialize should not throw
@@ -105,6 +108,7 @@ describe('Bridge Browser Fallback Integration', () => {
       tsGen,
       getClientInfo: () => clientInfo,
       generateNonce: () => 'nonce',
+      port: BRIDGE_DEFAULT_PORT,
     });
 
     // Handshake failure should propagate as error — runtime stays unavailable
@@ -120,8 +124,8 @@ describe('Bridge Browser Fallback Integration', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       attemptCount++;
-      if (attemptCount <= 10) {
-        // First attempt: all ports fail
+      if (attemptCount === 1) {
+        // First attempt: configured port fails
         throw new TypeError('Failed to fetch');
       }
       // Second attempt: bridge available
@@ -147,6 +151,7 @@ describe('Bridge Browser Fallback Integration', () => {
       tsGen,
       getClientInfo: () => clientInfo,
       generateNonce: () => 'nonce',
+      port: BRIDGE_DEFAULT_PORT,
     });
 
     // First attempt fails

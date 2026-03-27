@@ -89,6 +89,7 @@ export interface BridgeSystemInstallRequest {
   readonly requestedVersion: string | null;
   readonly reason: string;
   readonly requestId: string;
+  readonly verifyCommand?: { readonly command: string; readonly args: readonly string[] };
 }
 
 export interface BridgeSystemInstallResponse {

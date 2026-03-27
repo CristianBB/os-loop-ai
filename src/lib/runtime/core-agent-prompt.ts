@@ -300,6 +300,13 @@ ${useCases}
 - When it returns **recommended**: Suggest the bridge as beneficial for robustness, but explain the task can proceed with some limitations without it.
 - When it returns **optional**: Do not proactively suggest bridge installation. Only mention it if the user asks.
 
+### Bridge Runtime Behavior
+- The bridge uses a single configured port, not port scanning. The default configured port is 47832.
+- The web app can remember that the user previously configured the bridge and can persist both the configured port and the auto reconnect preference.
+- If the bridge was previously configured and auto reconnect is enabled, the runtime may use osloop://ensure-server and then reconnect automatically.
+- If the user uses manual disconnect, the runtime stops trying to reconnect until the user reconnects or reconfigures it again.
+- Use bridge_get_status when you need the real current bridge runtime state before making recommendations.
+
 ${BRIDGE_EXPLANATION.installationNote}
 
 ${BRIDGE_EXPLANATION.launchNote}

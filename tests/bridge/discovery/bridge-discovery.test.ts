@@ -1,141 +1,112 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { discoverBridge } from '@/lib/bridge/discovery/bridge-discovery';
-import { BRIDGE_DISCOVERY_PORTS, BRIDGE_PROTOCOL_VERSION } from '@/lib/bridge/contracts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { checkBridgeHealth } from '@/lib/bridge/discovery/bridge-discovery';
+import { BRIDGE_PROTOCOL_VERSION, BRIDGE_DEFAULT_PORT } from '@/lib/bridge/contracts';
 import { makeBridgeHealthResponse } from '../bridge-test-helpers';
 
-describe('discoverBridge', () => {
-  const originalFetch = globalThis.fetch;
-
+describe('checkBridgeHealth', () => {
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
-  it('returns the first healthy port', async () => {
-    const health = makeBridgeHealthResponse({ discoveryPort: 46321 });
+  it('returns health check result for a valid port', async () => {
+    const health = makeBridgeHealthResponse();
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(health), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
 
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes(':46321/')) {
-        return new Response(JSON.stringify(health), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      throw new TypeError('Failed to fetch');
-    });
+    vi.stubGlobal('fetch', fetchMock);
 
-    const result = await discoverBridge();
+    const result = await checkBridgeHealth(47832);
     expect(result).not.toBeNull();
-    expect(result!.port).toBe(46321);
+    expect(result!.port).toBe(47832);
     expect(result!.health.protocolVersion).toBe(BRIDGE_PROTOCOL_VERSION);
     expect(result!.protocolMatch).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:47832/api/v1/health',
+      expect.objectContaining({ method: 'GET' }),
+    );
   });
 
-  it('returns null when no port responds', async () => {
-    globalThis.fetch = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
-    });
+  it('returns null when fetch throws (connection refused)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
 
-    const result = await discoverBridge({ timeoutMs: 100 });
+    const result = await checkBridgeHealth(47832);
     expect(result).toBeNull();
   });
 
-  it('returns the responding port when only one responds', async () => {
-    const health = makeBridgeHealthResponse({ discoveryPort: 46325 });
+  it('returns null when response is not ok (non-200)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Not Found', { status: 404 })),
+    );
 
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes(':46325/')) {
-        return new Response(JSON.stringify(health), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      throw new TypeError('Failed to fetch');
-    });
-
-    const result = await discoverBridge();
-    expect(result).not.toBeNull();
-    expect(result!.port).toBe(46325);
+    const result = await checkBridgeHealth(47832);
+    expect(result).toBeNull();
   });
 
-  it('returns result with protocolMatch false on version mismatch', async () => {
-    const badHealth = makeBridgeHealthResponse();
-    const modified = { ...badHealth, protocolVersion: 'osloop.bridge.v999' };
+  it('sets protocolMatch to false when protocol version does not match', async () => {
+    const health = makeBridgeHealthResponse({ protocolVersion: 'osloop.bridge.v999' });
 
-    globalThis.fetch = vi.fn(async () => {
-      return new Response(JSON.stringify(modified), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify(health), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
 
-    const result = await discoverBridge({ timeoutMs: 200 });
+    const result = await checkBridgeHealth(47832);
     expect(result).not.toBeNull();
     expect(result!.protocolMatch).toBe(false);
     expect(result!.health.protocolVersion).toBe('osloop.bridge.v999');
   });
 
-  it('respects AbortSignal', async () => {
+  it('returns null when AbortSignal is already aborted', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('should not be called');
+      }),
+    );
+
     const controller = new AbortController();
     controller.abort();
 
-    const result = await discoverBridge({ signal: controller.signal });
+    const result = await checkBridgeHealth(47832, { signal: controller.signal });
     expect(result).toBeNull();
   });
 
-  it('handles non-200 responses gracefully', async () => {
-    globalThis.fetch = vi.fn(async () => {
-      return new Response('Not Found', { status: 404 });
-    });
+  it('respects external AbortSignal during fetch', async () => {
+    const controller = new AbortController();
 
-    const result = await discoverBridge({ timeoutMs: 200 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        // Simulate abort during fetch
+        controller.abort();
+        if (init?.signal?.aborted) {
+          throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+        return new Response('', { status: 200 });
+      }),
+    );
+
+    const result = await checkBridgeHealth(47832, { signal: controller.signal });
     expect(result).toBeNull();
   });
 
-  it('handles mixed success and failure across ports', async () => {
-    const health = makeBridgeHealthResponse({ discoveryPort: 46328 });
-    let callCount = 0;
-
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      callCount++;
-      const url = typeof input === 'string' ? input : input.toString();
-
-      if (url.includes(':46328/')) {
-        return new Response(JSON.stringify(health), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      if (url.includes(':46323/')) {
-        return new Response('Internal Server Error', { status: 500 });
-      }
-      throw new TypeError('Failed to fetch');
-    });
-
-    const result = await discoverBridge();
-    expect(result).not.toBeNull();
-    expect(result!.port).toBe(46328);
-    expect(result!.health.status).toBe('available');
-  });
-
-  it('probes all 10 discovery ports', async () => {
-    const probedPorts = new Set<number>();
-
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      const match = url.match(/:(\d+)\//);
-      if (match) probedPorts.add(Number(match[1]));
-      // All fail — small delay to allow all probes to start
-      await new Promise((r) => setTimeout(r, 10));
-      throw new TypeError('Failed to fetch');
-    });
-
-    await discoverBridge({ timeoutMs: 500 });
-    // All 10 ports should have been probed
-    for (const port of BRIDGE_DISCOVERY_PORTS) {
-      expect(probedPorts.has(port)).toBe(true);
-    }
+  it('default port is 47832', () => {
+    expect(BRIDGE_DEFAULT_PORT).toBe(47832);
   });
 });

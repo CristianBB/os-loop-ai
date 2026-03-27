@@ -101,6 +101,9 @@ export interface AgentSettings extends Timestamped, Versioned {
   };
   wakeLockPreference: WakeLockPreference;
   bridgeCapabilityPreferences: BridgeCapabilityPreferences;
+  bridgePort: number;
+  bridgeConfiguredByUser: boolean;
+  bridgeAutoReconnect: boolean;
 }
 
 export interface BootDefinition extends Timestamped, Versioned {

@@ -5,7 +5,7 @@ import { makeBridgeHealthResponse } from '../bridge-test-helpers';
 
 describe('BridgeHttpClient', () => {
   const originalFetch = globalThis.fetch;
-  const baseUrl = 'http://127.0.0.1:46321';
+  const baseUrl = 'http://127.0.0.1:47832';
   const token = 'test-token-xyz';
 
   function makeClient(getToken: () => string | null = () => token) {
@@ -44,7 +44,7 @@ describe('BridgeHttpClient', () => {
     expect(result.protocolVersion).toBe('osloop.bridge.v1');
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/health');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/health');
     expect(init.method).toBe('GET');
     expect(init.headers[BRIDGE_AUTH_HEADER]).toBeUndefined();
   });
@@ -58,7 +58,7 @@ describe('BridgeHttpClient', () => {
     await client.getInfo();
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/bridge/info');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/bridge/info');
     expect(init.headers[BRIDGE_AUTH_HEADER]).toBe(token);
   });
 
@@ -70,7 +70,7 @@ describe('BridgeHttpClient', () => {
 
     expect(result.capabilities).toContain('mcp_proxy');
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/capabilities');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/capabilities');
   });
 
   // --- MCP routes ---
@@ -82,7 +82,7 @@ describe('BridgeHttpClient', () => {
     expect(result.servers).toEqual([]);
 
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/servers');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/servers');
   });
 
   it('createMcpServer sends POST with body', async () => {
@@ -93,7 +93,7 @@ describe('BridgeHttpClient', () => {
     await client.createMcpServer(server);
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/servers');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/servers');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toMatchObject({ id: 'srv-1' });
   });
@@ -105,7 +105,7 @@ describe('BridgeHttpClient', () => {
     await client.updateMcpServer('srv-1', { displayName: 'Updated' });
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/servers/srv-1');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/servers/srv-1');
     expect(init.method).toBe('PATCH');
   });
 
@@ -116,7 +116,7 @@ describe('BridgeHttpClient', () => {
     await client.deleteMcpServer('srv-1');
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/servers/srv-1');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/servers/srv-1');
     expect(init.method).toBe('DELETE');
   });
 
@@ -127,7 +127,7 @@ describe('BridgeHttpClient', () => {
     await client.connectMcpServer('srv-1');
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/servers/srv-1/connect');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/servers/srv-1/connect');
     expect(init.method).toBe('POST');
   });
 
@@ -143,7 +143,7 @@ describe('BridgeHttpClient', () => {
 
     expect(result).toEqual({ ok: true, result: { answer: 42 } });
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/mcp/call');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/mcp/call');
     expect(JSON.parse(init.body)).toMatchObject({ serverId: 'srv-1', toolName: 'calculate' });
   });
 
@@ -156,7 +156,7 @@ describe('BridgeHttpClient', () => {
     expect(result.active).toBe(false);
 
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/awake/status');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/awake/status');
   });
 
   it('acquireAwake sends POST with body', async () => {
@@ -172,7 +172,7 @@ describe('BridgeHttpClient', () => {
     expect(result.active).toBe(true);
     expect(result.lockId).toBe('lock-1');
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/awake/acquire');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/awake/acquire');
   });
 
   it('releaseAwake sends POST', async () => {
@@ -192,7 +192,7 @@ describe('BridgeHttpClient', () => {
     expect(result.targets).toEqual([]);
 
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/filesystem/targets');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/filesystem/targets');
   });
 
   it('readFilesystem sends POST with body', async () => {
@@ -203,7 +203,7 @@ describe('BridgeHttpClient', () => {
     expect(result.content).toBe('hello');
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/filesystem/read');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/filesystem/read');
     expect(init.method).toBe('POST');
   });
 
@@ -266,7 +266,7 @@ describe('BridgeHttpClient', () => {
     expect(result.recipes).toHaveLength(1);
     expect(result.recipes[0].toolId).toBe('ripgrep');
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/recipes');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools/recipes');
     expect(init.method).toBe('GET');
     expect(init.headers[BRIDGE_AUTH_HEADER]).toBe(token);
   });
@@ -295,7 +295,7 @@ describe('BridgeHttpClient', () => {
 
     expect(result.resolved).toBe(true);
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/recipes/resolve');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools/recipes/resolve');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toMatchObject({ toolId: 'ripgrep', platform: 'macos' });
   });

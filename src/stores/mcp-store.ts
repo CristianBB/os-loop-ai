@@ -65,14 +65,20 @@ export function createMcpStore(deps: McpStoreDeps): McpStore {
     },
 
     async addServer(input) {
-      const config = await deps.registry.registerServer(input);
-      const { servers, connectionStatuses, serverCapabilities } = get();
-      set({
-        servers: [...servers, config],
-        connectionStatuses: { ...connectionStatuses, [config.id]: 'disconnected' },
-        serverCapabilities: { ...serverCapabilities, [config.id]: null },
-      });
-      return config;
+      set({ error: null });
+      try {
+        const config = await deps.registry.registerServer(input);
+        const { servers, connectionStatuses, serverCapabilities } = get();
+        set({
+          servers: [...servers, config],
+          connectionStatuses: { ...connectionStatuses, [config.id]: 'disconnected' },
+          serverCapabilities: { ...serverCapabilities, [config.id]: null },
+        });
+        return config;
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
     },
 
     async removeServer(id) {
@@ -93,9 +99,15 @@ export function createMcpStore(deps: McpStoreDeps): McpStore {
     },
 
     async updateServer(id, updates) {
-      const updated = await deps.registry.updateServer(id, updates);
-      const { servers } = get();
-      set({ servers: servers.map(s => s.id === id ? updated : s) });
+      set({ error: null });
+      try {
+        const updated = await deps.registry.updateServer(id, updates);
+        const { servers } = get();
+        set({ servers: servers.map(s => s.id === id ? updated : s) });
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
     },
 
     async connectServer(id) {
@@ -138,8 +150,12 @@ export function createMcpStore(deps: McpStoreDeps): McpStore {
     async acceptProposal() {
       const proposal = get().pendingServerProposal;
       if (!proposal) return;
-      set({ pendingServerProposal: null });
-      await get().addServer(proposal);
+      try {
+        await get().addServer(proposal);
+        set({ pendingServerProposal: null });
+      } catch {
+        // Preserve the proposal so the user can review or dismiss it after a failed add.
+      }
     },
 
     dismissProposal() {

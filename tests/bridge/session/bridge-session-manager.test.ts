@@ -17,7 +17,7 @@ describe('BridgeSessionManager', () => {
     userAgent: 'test-agent',
   };
 
-  function makeDeps(port = 46321) {
+  function makeDeps(port = 47832) {
     stateHistory = [];
     return {
       port,
@@ -79,10 +79,43 @@ describe('BridgeSessionManager', () => {
     const mgr = createBridgeSessionManager(makeDeps());
     await mgr.handshake();
 
-    expect(capturedUrl).toContain(BRIDGE_ROUTES.SESSION_HANDSHAKE.path);
+    expect(capturedUrl).toBe(`http://127.0.0.1:47832${BRIDGE_ROUTES.SESSION_HANDSHAKE.path}`);
     const parsed = JSON.parse(capturedBody!);
     expect(parsed.nonce).toBe('test-nonce-123');
     expect(parsed.client.app).toBe('osloop-web');
+  });
+
+  it('refresh uses the exact configured port URL without fallback scanning', async () => {
+    const handshakeResp = makeBridgeHandshakeResponse({
+      session: makeBridgeSessionInfo({ expiresAt: new Date(Date.now() + 10_000).toISOString() }),
+    });
+    const refreshResp = makeBridgeHandshakeResponse({
+      session: makeBridgeSessionInfo({
+        token: 'refreshed-token',
+        expiresAt: new Date(Date.now() + 20_000).toISOString(),
+      }),
+    });
+
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      urls.push(url);
+
+      const body = urls.length === 1 ? handshakeResp : refreshResp;
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const mgr = createBridgeSessionManager(makeDeps(49001));
+    await mgr.handshake();
+    await vi.advanceTimersByTimeAsync(8_100);
+
+    expect(urls).toEqual([
+      `http://127.0.0.1:49001${BRIDGE_ROUTES.SESSION_HANDSHAKE.path}`,
+      `http://127.0.0.1:49001${BRIDGE_ROUTES.SESSION_REFRESH.path}`,
+    ]);
   });
 
   it('handshake failure transitions to error', async () => {

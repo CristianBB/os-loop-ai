@@ -72,6 +72,7 @@ describe('filesystem-router', () => {
   let eventBus: RuntimeEventBus;
   let preference: BridgeCapabilityPreference;
   let bridgeAvailable: boolean;
+  let browserApiAvailable: boolean;
 
   function createRouter(overrides?: Partial<FilesystemRouterDeps>) {
     return createFilesystemRouter({
@@ -79,6 +80,7 @@ describe('filesystem-router', () => {
       bridgeClient,
       getBridgeAvailable: () => bridgeAvailable,
       getPreference: () => preference,
+      isBrowserApiAvailable: () => browserApiAvailable,
       eventBus,
       idGen: makeIdGen(),
       tsGen: makeTsGen(),
@@ -95,6 +97,7 @@ describe('filesystem-router', () => {
     eventBus = createRuntimeEventBus({ idGen: makeIdGen(), tsGen: makeTsGen() });
     preference = 'auto';
     bridgeAvailable = true;
+    browserApiAvailable = true;
   });
 
   describe('openFile', () => {
@@ -251,6 +254,46 @@ describe('filesystem-router', () => {
 
       await router.writeFile(opened.handleId, SKILL_ID, 'data');
       expect(browserProvider.writeFile).toHaveBeenCalled();
+    });
+  });
+
+  describe('auto mode with browser API unavailable', () => {
+    it('routes to bridge when browser API unavailable and bridge available', async () => {
+      browserApiAvailable = false;
+      bridgeAvailable = true;
+      preference = 'auto';
+      const router = createRouter();
+
+      const result = await router.openFile(SKILL_ID);
+
+      expect(result.name).toBe('bridge-file.txt');
+      expect(bridgeClient.selectFilesystem).toHaveBeenCalledWith({ kind: 'file', multiple: false });
+      expect(browserProvider.openFile).not.toHaveBeenCalled();
+    });
+
+    it('falls back to browser provider when browser API unavailable and bridge unavailable', async () => {
+      browserApiAvailable = false;
+      bridgeAvailable = false;
+      preference = 'auto';
+      const router = createRouter();
+
+      const result = await router.openFile(SKILL_ID);
+
+      expect(result.name).toBe('browser-file.txt');
+      expect(browserProvider.openFile).toHaveBeenCalled();
+    });
+
+    it('uses browser when browser API is available in auto mode', async () => {
+      browserApiAvailable = true;
+      bridgeAvailable = true;
+      preference = 'auto';
+      const router = createRouter();
+
+      const result = await router.openFile(SKILL_ID);
+
+      expect(result.name).toBe('browser-file.txt');
+      expect(browserProvider.openFile).toHaveBeenCalled();
+      expect(bridgeClient.selectFilesystem).not.toHaveBeenCalled();
     });
   });
 });

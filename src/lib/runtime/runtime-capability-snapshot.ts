@@ -1,5 +1,5 @@
 import type { LlmProvider, AgentSettings } from '@/types';
-import type { BridgeStatus, BridgeCapabilityName } from '@/lib/bridge/contracts';
+import type { BridgeStatus, BridgeCapabilityName, BridgeActivationState } from '@/lib/bridge/contracts';
 
 export type CapabilityState = 'active' | 'not_configured' | 'unavailable';
 
@@ -34,6 +34,11 @@ export interface RuntimeCapabilitySnapshot {
   bridgeVersion: string | null;
   bridgeCapabilities: readonly string[];
   discoveryPort: number | null;
+  bridgeConfiguredPort: number | null;
+  bridgeActivationState: BridgeActivationState;
+  bridgeConfiguredByUser: boolean;
+  bridgeAutoReconnectEnabled: boolean;
+  bridgeWillAutoReconnect: boolean;
   sessionValid: boolean;
   bridgeConnected: boolean;
   bridgeRawStatus: BridgeStatus;
@@ -73,6 +78,10 @@ export interface RuntimeCapabilitySnapshotInput {
   bridgeVersion?: string | null;
   bridgeCapabilities?: readonly BridgeCapabilityName[];
   bridgePort?: number | null;
+  bridgeConfiguredPort?: number | null;
+  bridgeActivationState?: BridgeActivationState;
+  bridgeConfiguredByUser?: boolean;
+  bridgeAutoReconnectEnabled?: boolean;
   bridgeSessionValid?: boolean;
   bridgeConnected?: boolean;
   systemToolCount?: number;
@@ -246,6 +255,19 @@ export function buildRuntimeCapabilitySnapshot(
 
   const bridgeStatus = input.bridgeStatus ?? 'unknown';
   const bridgeConnected = input.bridgeConnected ?? false;
+  const bridgeConfiguredByUser = input.bridgeConfiguredByUser ?? settings?.bridgeConfiguredByUser ?? false;
+  const bridgeAutoReconnectEnabled = input.bridgeAutoReconnectEnabled ?? settings?.bridgeAutoReconnect ?? false;
+  const bridgeActivationState = input.bridgeActivationState
+    ?? (bridgeConnected
+      ? 'connected'
+      : bridgeConfiguredByUser
+        ? (bridgeAutoReconnectEnabled ? 'disconnected' : 'manually_disconnected')
+        : 'not_configured');
+  const bridgeConfiguredPort = input.bridgeConfiguredPort ?? settings?.bridgePort ?? null;
+  const bridgeWillAutoReconnect = bridgeConfiguredByUser
+    && bridgeAutoReconnectEnabled
+    && !bridgeConnected
+    && bridgeActivationState !== 'manually_disconnected';
   const bridgeEntry: CapabilityEntry = buildBridgeCapabilityEntry(bridgeStatus, bridgeConnected, input.bridgeVersion ?? null, input.bridgeCapabilities ?? []);
 
   const bridgeCaps = input.bridgeCapabilities ?? [];
@@ -296,6 +318,11 @@ export function buildRuntimeCapabilitySnapshot(
     bridgeVersion: input.bridgeVersion ?? null,
     bridgeCapabilities: input.bridgeCapabilities ? [...input.bridgeCapabilities] : [],
     discoveryPort: input.bridgePort ?? null,
+    bridgeConfiguredPort,
+    bridgeActivationState,
+    bridgeConfiguredByUser,
+    bridgeAutoReconnectEnabled,
+    bridgeWillAutoReconnect,
     sessionValid: input.bridgeSessionValid ?? false,
     bridgeConnected,
     bridgeRawStatus: bridgeStatus,
@@ -343,6 +370,16 @@ export function formatCapabilitySnapshotForPrompt(
 
   for (const entry of entries) {
     sections.push(`- ${entry.name}: [${entry.state}] ${entry.detail}`);
+  }
+
+  if (snapshot.bridgeConfiguredPort !== null) {
+    sections.push(`- Bridge Configured Port: ${snapshot.bridgeConfiguredPort}`);
+  }
+  sections.push(`- Bridge Activation: ${snapshot.bridgeActivationState}`);
+  sections.push(`- Bridge Management: ${snapshot.bridgeConfiguredByUser ? 'configured' : 'not configured'}`);
+  sections.push(`- Bridge Auto Reconnect: ${snapshot.bridgeAutoReconnectEnabled ? 'enabled' : 'disabled'}`);
+  if (snapshot.bridgeWillAutoReconnect) {
+    sections.push('- Bridge Reconnect Behavior: The runtime may wake and reconnect the bridge automatically.');
   }
 
   if (snapshot.bridgeConnected && snapshot.discoveryPort !== null) {

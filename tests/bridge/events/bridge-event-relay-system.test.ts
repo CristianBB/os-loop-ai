@@ -70,13 +70,12 @@ describe('bridge-event-relay system events', () => {
     const relay = createAndStartRelay();
 
     eventSource.trigger('system.tool.inventory.updated', {
-      tools: [{ id: 'git', displayName: 'Git', status: 'installed', version: '2.43.0', path: '/usr/bin/git', source: 'path' }],
+      runId: 'run-001',
     });
 
     const events = emittedEvents.filter(e => e.type === 'system.tool.inventory.updated');
     expect(events).toHaveLength(1);
-    expect(events[0].payload.tools).toHaveLength(1);
-    expect(events[0].payload.tools[0].id).toBe('git');
+    expect(events[0].payload.runId).toBe('run-001');
 
     relay.stop();
   });

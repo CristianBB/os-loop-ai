@@ -49,6 +49,9 @@ export interface SettingsStoreState {
   updateBridgeCapabilityPreferences: (
     prefs: Partial<BridgeCapabilityPreferences>,
   ) => Promise<void>;
+  updateBridgePort: (port: number) => Promise<void>;
+  updateBridgeConfiguredByUser: (configured: boolean) => Promise<void>;
+  updateBridgeAutoReconnect: (enabled: boolean) => Promise<void>;
   saveProviderApiKey: (vendor: string, apiKey: string) => Promise<void>;
   removeProviderApiKey: (vendor: string) => Promise<void>;
   checkProviderApiKeys: () => Promise<void>;
@@ -217,6 +220,39 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
         const updated = await updateSettings(settingsDeps, {
           bridgeCapabilityPreferences: { ...current.bridgeCapabilityPreferences, ...prefs },
         });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgePort(port: number) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgePort: port });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgeConfiguredByUser(configured: boolean) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgeConfiguredByUser: configured });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgeAutoReconnect(enabled: boolean) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgeAutoReconnect: enabled });
         set({ settings: updated, saving: false, validationErrors: [] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

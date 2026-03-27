@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   BRIDGE_PROTOCOL_VERSION,
-  BRIDGE_DISCOVERY_PORTS,
+  BRIDGE_DEFAULT_PORT,
   BRIDGE_API_BASE,
   BRIDGE_WS_PATH,
   BRIDGE_AUTH_HEADER,
@@ -37,13 +37,8 @@ describe('Bridge protocol constants', () => {
     expect(BRIDGE_PROTOCOL_VERSION).toBe('osloop.bridge.v1');
   });
 
-  it('has exactly 10 discovery ports from 46321 to 46330', () => {
-    expect(BRIDGE_DISCOVERY_PORTS).toHaveLength(10);
-    expect(BRIDGE_DISCOVERY_PORTS[0]).toBe(46321);
-    expect(BRIDGE_DISCOVERY_PORTS[9]).toBe(46330);
-    for (let i = 0; i < 10; i++) {
-      expect(BRIDGE_DISCOVERY_PORTS[i]).toBe(46321 + i);
-    }
+  it('has correct default port', () => {
+    expect(BRIDGE_DEFAULT_PORT).toBe(47832);
   });
 
   it('has correct API base and WS path', () => {
@@ -117,7 +112,7 @@ describe('BridgeHealthResponse', () => {
       bridgeVersion: '1.0.0',
       status: 'available',
       instanceId: 'inst-001',
-      discoveryPort: 46321,
+      discoveryPort: 47832,
       capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
@@ -143,12 +138,12 @@ describe('BridgeHandshakeResponse', () => {
       protocolVersion: 'osloop.bridge.v1',
       bridgeVersion: '1.0.0',
       instanceId: 'inst-001',
-      discoveryPort: 46321,
+      discoveryPort: 47832,
       session: {
         token: 'tok-abc',
         expiresAt: '2026-03-26T13:00:00.000Z',
-        wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
-        httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
+        wsUrl: 'ws://127.0.0.1:47832/ws/v1/events?sessionToken=tok-abc',
+        httpBaseUrl: 'http://127.0.0.1:47832/api/v1',
       },
       capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },

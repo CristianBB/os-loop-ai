@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import type { BridgeStatus } from '@/lib/bridge/contracts';
+import type { BridgeStatus, BridgeActivationState } from '@/lib/bridge/contracts';
 import {
   bridgeStatusLabel,
   bridgeStatusColor,
   bridgeStatusDescription,
+  activationStateLabel,
+  activationStateColor,
+  activationStateDescription,
 } from '@/lib/bridge/bridge-status-display';
 
 describe('bridgeStatusLabel', () => {
@@ -37,7 +40,7 @@ describe('bridgeStatusColor', () => {
 describe('bridgeStatusDescription', () => {
   it.each<[BridgeStatus, string]>([
     ['unknown', 'Bridge detection has not run yet.'],
-    ['not_installed', 'No bridge found on discovery ports 46321\u201346330.'],
+    ['not_installed', 'No bridge found on port 47832.'],
     ['not_running', 'Bridge is installed but not responding.'],
     ['available', 'Bridge is connected and active.'],
     ['outdated', 'Bridge protocol version mismatch. Please update.'],
@@ -45,5 +48,44 @@ describe('bridgeStatusDescription', () => {
     ['session_expired', 'Session has expired. Reconnect to continue.'],
   ])('returns "%s" → "%s"', (status, expected) => {
     expect(bridgeStatusDescription(status)).toBe(expected);
+  });
+});
+
+describe('activationStateLabel', () => {
+  it.each<[BridgeActivationState, string]>([
+    ['not_configured', 'Not Configured'],
+    ['connecting', 'Connecting...'],
+    ['connected', 'Connected'],
+    ['reconnecting', 'Reconnecting...'],
+    ['disconnected', 'Disconnected'],
+    ['manually_disconnected', 'Disconnected (Manual)'],
+  ])('returns "%s" → "%s"', (state, expected) => {
+    expect(activationStateLabel(state)).toBe(expected);
+  });
+});
+
+describe('activationStateColor', () => {
+  it.each<[BridgeActivationState, string]>([
+    ['not_configured', 'bg-gray-400'],
+    ['connecting', 'bg-yellow-500'],
+    ['connected', 'bg-green-500'],
+    ['reconnecting', 'bg-yellow-500'],
+    ['disconnected', 'bg-red-500'],
+    ['manually_disconnected', 'bg-gray-400'],
+  ])('returns "%s" → "%s"', (state, expected) => {
+    expect(activationStateColor(state)).toBe(expected);
+  });
+});
+
+describe('activationStateDescription', () => {
+  it.each<[BridgeActivationState, string]>([
+    ['not_configured', 'Bridge has not been configured yet.'],
+    ['connecting', 'Establishing connection to the bridge...'],
+    ['connected', 'Bridge is connected and active.'],
+    ['reconnecting', 'Attempting to reconnect to the bridge...'],
+    ['disconnected', 'Bridge connection was lost. Reconnecting automatically.'],
+    ['manually_disconnected', 'Bridge was disconnected manually. Use Connect to re-enable.'],
+  ])('returns "%s" → "%s"', (state, expected) => {
+    expect(activationStateDescription(state)).toBe(expected);
   });
 });

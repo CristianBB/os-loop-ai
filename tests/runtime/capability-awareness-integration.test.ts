@@ -192,6 +192,51 @@ describe('Capability Awareness Integration', () => {
     envStore.dispose();
   });
 
+
+  it('capability snapshot tool exposes bridge reconnect management state', async () => {
+    const envStore = await createEnvironmentStateStore({
+      eventBus: makeEventBus(),
+      mcpConnectionManager: makeMcpConnectionManager(),
+      filesystemHandleRepo: makeFilesystemHandleRepo(),
+      scheduledTaskRepo: makeScheduledTaskRepo(),
+      wakeLockManager: makeWakeLockManager(),
+      getWakeLockPreference: () => 'ask_every_time' as WakeLockPreference,
+      tsGen,
+    });
+
+    const toolRegistry = createStubToolRegistry();
+    const snapshotHandler = createRuntimeGetCapabilitySnapshotHandler({
+      environmentState: envStore,
+      toolRegistry,
+      wakeLockManager: makeWakeLockManager(),
+      getWakeLockPreference: () => 'ask_every_time' as WakeLockPreference,
+      getBridgeStatus: () => 'not_installed',
+      getBridgeConnected: () => false,
+      getBridgeHealth: () => null,
+      getBridgeCapabilities: () => [],
+      getBridgePort: () => 49001,
+      getBridgeConfiguredByUser: () => true,
+      getBridgeAutoReconnectEnabled: () => true,
+      getBridgeActivationState: () => 'reconnecting',
+    });
+
+    const result = await snapshotHandler.execute({}, context) as Record<string, unknown>;
+    expect(result.bridge).toEqual({
+      status: 'not_installed',
+      connected: false,
+      activationState: 'reconnecting',
+      version: null,
+      platform: null,
+      capabilities: [],
+      port: 49001,
+      bridgeConfiguredByUser: true,
+      autoReconnectEnabled: true,
+      willAutoReconnect: true,
+    });
+
+    envStore.dispose();
+  });
+
   it('agent can assess long-running task risk and get wake lock recommendation', async () => {
     const riskHandler = createRuntimeAssessLongRunningRiskHandler({
       wakeLockManager: makeWakeLockManager(),

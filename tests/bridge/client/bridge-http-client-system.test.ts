@@ -5,7 +5,7 @@ import { makeBridgeSystemInfoResponse, makeBridgeSystemToolEntry } from '../brid
 
 describe('BridgeHttpClient system routes', () => {
   const originalFetch = globalThis.fetch;
-  const baseUrl = 'http://127.0.0.1:46321';
+  const baseUrl = 'http://127.0.0.1:47832';
   const token = 'test-token-xyz';
 
   function makeClient() {
@@ -37,7 +37,7 @@ describe('BridgeHttpClient system routes', () => {
 
     expect(result.os.platform).toBe('macos');
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/info');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/info');
     expect(init.method).toBe('GET');
     expect(init.headers[BRIDGE_AUTH_HEADER]).toBe(token);
   });
@@ -54,7 +54,21 @@ describe('BridgeHttpClient system routes', () => {
     expect(result.tools).toHaveLength(1);
     expect(result.tools[0].id).toBe('git');
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools');
+  });
+
+  it('does not duplicate /api/v1 when the handshake httpBaseUrl already includes it', async () => {
+    const tools = [makeBridgeSystemToolEntry()];
+    mockFetchJson({ tools });
+
+    const client = createBridgeHttpClient({
+      baseUrl: 'http://127.0.0.1:47832/api/v1',
+      getToken: () => token,
+    });
+    await client.listSystemTools();
+
+    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools');
   });
 
   it('locateSystemTools sends POST with body', async () => {
@@ -64,7 +78,7 @@ describe('BridgeHttpClient system routes', () => {
     await client.locateSystemTools({ toolNames: ['git', 'node'] });
 
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/locate');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools/locate');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toMatchObject({ toolNames: ['git', 'node'] });
   });
@@ -85,7 +99,7 @@ describe('BridgeHttpClient system routes', () => {
     expect(result.accepted).toBe(true);
     expect(result.runId).toBe('run-001');
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/tools/install');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools/install');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toMatchObject({ toolId: 'ripgrep' });
   });
@@ -109,7 +123,7 @@ describe('BridgeHttpClient system routes', () => {
     expect(result.accepted).toBe(true);
     expect(result.runId).toBe('run-002');
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/commands/execute');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/commands/execute');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toMatchObject({ command: 'echo' });
   });
@@ -122,7 +136,7 @@ describe('BridgeHttpClient system routes', () => {
 
     expect(result.runs).toEqual([]);
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/commands/runs');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/commands/runs');
   });
 
   it('getCommandRun resolves runId param', async () => {
@@ -146,7 +160,7 @@ describe('BridgeHttpClient system routes', () => {
     expect(result.runId).toBe('run-003');
     expect(result.status).toBe('completed');
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/commands/runs/run-003');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/commands/runs/run-003');
   });
 
   it('terminateCommandRun resolves runId param and sends POST', async () => {
@@ -157,7 +171,7 @@ describe('BridgeHttpClient system routes', () => {
 
     expect(result.terminated).toBe(true);
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:46321/api/v1/system/commands/runs/run-004/terminate');
+    expect(url).toBe('http://127.0.0.1:47832/api/v1/system/commands/runs/run-004/terminate');
     expect(init.method).toBe('POST');
   });
 });

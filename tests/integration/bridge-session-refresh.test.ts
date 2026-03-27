@@ -63,7 +63,7 @@ describe('Bridge Session Refresh Integration', () => {
     }) as typeof globalThis.fetch;
 
     const session = createBridgeSessionManager({
-      port: 46321,
+      port: 47832,
       generateNonce: () => 'nonce',
       getClientInfo: () => clientInfo,
     });
@@ -110,7 +110,7 @@ describe('Bridge Session Refresh Integration', () => {
 
     const stateChanges: string[] = [];
     const session = createBridgeSessionManager({
-      port: 46321,
+      port: 47832,
       generateNonce: () => 'nonce',
       getClientInfo: () => clientInfo,
       onStateChange: (state) => stateChanges.push(state),
@@ -155,7 +155,7 @@ describe('Bridge Session Refresh Integration', () => {
     }) as typeof globalThis.fetch;
 
     const session = createBridgeSessionManager({
-      port: 46321,
+      port: 47832,
       generateNonce: () => 'nonce',
       getClientInfo: () => clientInfo,
     });
@@ -200,7 +200,7 @@ describe('Bridge Session Refresh Integration', () => {
     }) as typeof globalThis.fetch;
 
     const session = createBridgeSessionManager({
-      port: 46321,
+      port: 47832,
       generateNonce: () => 'nonce',
       getClientInfo: () => clientInfo,
     });
@@ -238,7 +238,7 @@ describe('Bridge Session Refresh Integration', () => {
 
     const stateChanges: string[] = [];
     const session = createBridgeSessionManager({
-      port: 46321,
+      port: 47832,
       generateNonce: () => 'nonce',
       getClientInfo: () => clientInfo,
       onStateChange: (state) => stateChanges.push(state),

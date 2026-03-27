@@ -45,6 +45,7 @@ import type {
   FilesystemHandleRecord,
   McpServerConfig,
   McpCapabilityCacheRecord,
+  CommandWhitelistEntry,
 } from '@/types';
 import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/skill-definition';
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
@@ -293,6 +294,10 @@ export interface McpServerConfigRepository extends Repository<McpServerConfig> {
 export interface McpCapabilityCacheRepository extends Repository<McpCapabilityCacheRecord> {
   getByServerId(serverId: UUIDv7): Promise<McpCapabilityCacheRecord | undefined>;
   deleteByServerId(serverId: UUIDv7): Promise<void>;
+}
+
+export interface CommandWhitelistRepository extends Repository<CommandWhitelistEntry> {
+  getByCommand(command: string): Promise<CommandWhitelistEntry | undefined>;
 }
 
 export interface McpServerExposureConfig {
