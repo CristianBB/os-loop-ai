@@ -43,6 +43,7 @@ export function makeScheduledTask(overrides?: Partial<ScheduledTask>): Scheduled
     missedRunPolicy: 'skip',
     retryPolicy: null,
     executionMode: 'local',
+    systemToolScope: null,
     createdAt: now,
     updatedAt: now,
     ...overrides,

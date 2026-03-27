@@ -369,6 +369,7 @@ export type {
   BackoffType,
   RetryPolicy,
   ScheduledTaskExecutionMode,
+  SystemToolScope,
 } from './scheduler';
 
 // Sync

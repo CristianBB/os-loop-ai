@@ -22,6 +22,7 @@ function makeTask(overrides?: Partial<ScheduledTask>): ScheduledTask {
     missedRunPolicy: 'skip',
     retryPolicy: null,
     executionMode: 'local',
+    systemToolScope: null,
     createdAt: '2025-06-01T12:00:00.000Z' as IsoDateString,
     updatedAt: '2025-06-01T12:00:00.000Z' as IsoDateString,
     ...overrides,
@@ -61,6 +62,7 @@ describe('scheduler-manage tool handler', () => {
         missedRunPolicy: 'skip',
         retryPolicy: null,
         executionMode: undefined,
+        systemToolScope: null,
       });
     });
 

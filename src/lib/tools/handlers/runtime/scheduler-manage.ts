@@ -6,6 +6,7 @@ import type {
   MissedRunPolicy,
   RetryPolicy,
   ScheduledTaskExecutionMode,
+  SystemToolScope,
 } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 
@@ -17,6 +18,7 @@ export interface SchedulerManageDeps {
     missedRunPolicy: MissedRunPolicy;
     retryPolicy: RetryPolicy | null;
     executionMode?: ScheduledTaskExecutionMode;
+    systemToolScope?: SystemToolScope | null;
   }) => Promise<UUIDv7>;
   updateTask: (
     id: UUIDv7,
@@ -27,6 +29,7 @@ export interface SchedulerManageDeps {
       missedRunPolicy?: MissedRunPolicy;
       retryPolicy?: RetryPolicy | null;
       enabled?: boolean;
+      systemToolScope?: SystemToolScope | null;
     },
   ) => Promise<void>;
   deleteTask: (id: UUIDv7) => Promise<void>;
@@ -95,6 +98,22 @@ export const SCHEDULER_MANAGE_MANIFEST: ToolManifest = {
         enum: ['local', 'local_extension'],
         description: 'Execution mode (optional, defaults to local)',
       },
+      systemToolScope: {
+        type: ['object', 'null'],
+        description: 'Declares whether this task uses privileged system tool operations. When set, task creation/update requires approval.',
+        properties: {
+          usesSystemTools: { type: 'boolean' },
+          allowedSystemOperations: {
+            type: 'object',
+            properties: {
+              installTools: { type: 'boolean' },
+              executeCommands: { type: 'boolean' },
+            },
+            required: ['installTools', 'executeCommands'],
+          },
+        },
+        required: ['usesSystemTools', 'allowedSystemOperations'],
+      },
     },
     required: ['action'],
     additionalProperties: false,
@@ -134,6 +153,7 @@ export function createSchedulerManageHandler(deps: SchedulerManageDeps): ToolHan
 
           const retryPolicy = (args.retryPolicy as RetryPolicy | null) ?? null;
           const executionMode = args.executionMode as ScheduledTaskExecutionMode | undefined;
+          const systemToolScope = (args.systemToolScope as SystemToolScope | null) ?? null;
 
           const taskId = await deps.createTask({
             name,
@@ -142,6 +162,7 @@ export function createSchedulerManageHandler(deps: SchedulerManageDeps): ToolHan
             missedRunPolicy,
             retryPolicy,
             executionMode,
+            systemToolScope,
           });
 
           return { success: true, taskId };
@@ -160,6 +181,7 @@ export function createSchedulerManageHandler(deps: SchedulerManageDeps): ToolHan
           if (args.missedRunPolicy !== undefined) patch.missedRunPolicy = args.missedRunPolicy;
           if (args.retryPolicy !== undefined) patch.retryPolicy = args.retryPolicy;
           if (args.enabled !== undefined) patch.enabled = args.enabled;
+          if (args.systemToolScope !== undefined) patch.systemToolScope = args.systemToolScope;
 
           await deps.updateTask(taskId as UUIDv7, patch);
           return { success: true };

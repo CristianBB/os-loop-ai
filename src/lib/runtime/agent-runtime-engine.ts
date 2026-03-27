@@ -64,6 +64,12 @@ export function validateRunLineage(run: AgentRun): void {
  */
 const TOOL_POLICY_ACTION_MAP: Record<string, PolicyAction> = {
   mcp_request_add_server: 'mcp.request_add_server',
+  system_get_os_info: 'system.get_os_info',
+  system_list_tools: 'system.list_tools',
+  system_locate_tools: 'system.locate_tools',
+  system_install_tool: 'system.install_tool',
+  system_execute_command: 'system.execute_command',
+  system_terminate_command_run: 'system.terminate_command_run',
 };
 
 /**
@@ -75,6 +81,7 @@ function evaluateDomainToolPolicy(
   toolName: string,
   toolArgs: Record<string, unknown>,
   runId: UUIDv7,
+  bridgeActive?: boolean,
 ): PolicyDecision | null {
   const domainAction = TOOL_POLICY_ACTION_MAP[toolName];
   if (!domainAction) return null;
@@ -84,6 +91,7 @@ function evaluateDomainToolPolicy(
     toolArgs,
     agentRunId: runId,
     userInitiated: false,
+    bridgeActive,
   });
 
   // Only intercept deny/require_user_approval; 'allow' falls through to generic check
@@ -107,6 +115,25 @@ function buildGatedAction(
       name: args.name,
       url: args.url,
       transportType: args.transportType,
+      reason: args.reason,
+    };
+  }
+
+  if (toolName === 'system_install_tool') {
+    base.systemInstallProposal = {
+      toolId: args.toolId,
+      displayName: args.displayName,
+      installMethod: args.installMethod,
+      requestedVersion: args.requestedVersion ?? null,
+      reason: args.reason,
+    };
+  }
+
+  if (toolName === 'system_execute_command') {
+    base.systemCommandProposal = {
+      command: args.command,
+      args: args.args,
+      workingDirectory: args.workingDirectory ?? null,
       reason: args.reason,
     };
   }
@@ -433,7 +460,7 @@ export async function executeRun(
         // Policy check via unified policy engine
         if (deps.policyEngine) {
           // Domain-specific policy (e.g. mcp.request_add_server) takes precedence
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', {
               toolName: toolCall.name,
               toolArgs: toolCall.args,
@@ -891,7 +918,7 @@ export async function executeRunFromCheckpoint(
           }
 
           if (deps.policyEngine) {
-            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
               ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
             if (policyDecision.outcome === 'deny') {
               const denyMsg = `Policy denied: ${policyDecision.message}`;
@@ -1099,7 +1126,7 @@ export async function executeRunFromCheckpoint(
         }
 
         if (deps.policyEngine) {
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
 
           if (policyDecision.outcome === 'deny') {

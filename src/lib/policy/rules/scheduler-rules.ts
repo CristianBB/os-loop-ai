@@ -9,6 +9,15 @@ export const schedulerCreateTaskRule: UnifiedPolicyRule = {
 
     if (context.userInitiated) return null;
 
+    if (context.taskUsesSystemTools) {
+      return {
+        outcome: 'require_user_approval',
+        reasonCode: 'system_tool_task_requires_approval',
+        message: 'Creating a scheduled task that uses system tools requires approval',
+        matchedRule: this.id,
+      };
+    }
+
     if (policy.sideEffectTaskRequiresApproval && context.taskHasSideEffects) {
       return {
         outcome: 'require_user_approval',
@@ -46,6 +55,15 @@ export const schedulerModifyTaskRule: UnifiedPolicyRule = {
   evaluate(_action, context, config) {
     const policy = config.policySet?.schedulerPolicy;
     if (!policy) return null;
+
+    if (context.taskUsesSystemTools) {
+      return {
+        outcome: 'require_user_approval',
+        reasonCode: 'system_tool_task_modify_requires_approval',
+        message: 'Modifying a scheduled task that uses system tools requires approval',
+        matchedRule: this.id,
+      };
+    }
 
     if (context.skillId && context.taskOwnerId && context.skillId !== context.taskOwnerId) {
       return {

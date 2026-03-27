@@ -62,6 +62,7 @@ function makeTask(overrides: Partial<ScheduledTask>): ScheduledTask {
     missedRunPolicy: 'catch_up',
     retryPolicy: null,
     executionMode: 'local',
+    systemToolScope: null,
     createdAt: BASE_TIME as IsoDateString,
     updatedAt: BASE_TIME as IsoDateString,
     ...overrides,

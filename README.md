@@ -1240,12 +1240,21 @@ The unified policy engine (`src/lib/policy/`) provides centralized policy enforc
 | MCP Server | `mcp_server.expose_tool`, `mcp_server.expose_resource`, `mcp_server.handle_request` |
 | Wake Lock | `wake_lock.acquire`, `wake_lock.release` |
 | Scheduler | `scheduler.create_task`, `scheduler.modify_task`, `scheduler.delete_task` |
+| Bridge System | `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.install_tool`, `system.execute_command`, `system.terminate_command_run` |
 
 **Decision outcomes:** `allow`, `deny`, `require_user_approval`
 
 Every non-allow decision includes structured explainability (reasonCode, message, matchedRule) and emits a `policy.evaluated` audit event.
 
-**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `skillPolicyOverrides`.
+**Bridge system tool policy rules:**
+- `system.get_os_info`, `system.list_tools`, `system.locate_tools`: auto-allowed when bridge is active, denied otherwise
+- `system.install_tool`: always requires user approval when bridge is active, denied otherwise
+- `system.execute_command`: always requires user approval when bridge is active, denied otherwise
+- `system.terminate_command_run`: auto-allowed when bridge is active (safety action), denied otherwise
+
+**Scheduled task system tool scope:** Tasks can declare `systemToolScope` to indicate they use privileged system operations (`installTools`, `executeCommands`). Creating or modifying such tasks always requires approval. Once approved, the scope is persisted with the task and future runs can use bridge-backed operations without re-approval.
+
+**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `systemToolsPolicy`, `skillPolicyOverrides`.
 
 ```typescript
 import { createUnifiedPolicyEngine } from '@/lib/policy';
@@ -1479,6 +1488,9 @@ The approval system gates sensitive tool calls behind user review before executi
 | `skill_uninstall` | Always requires approval (destructive operation) |
 | Sensitive tool execution | When `toolId` is in `policySet.toolApprovalRequirements` |
 | Sensitive binding usage | When `toolId` is classified as `'sensitive'` in `policySet.dataSensitivityClassifications` |
+| `bridge_system_tool_install` | `system_install_tool` always requires approval when bridge active. `gatedAction` includes `systemInstallProposal` with `toolId`, `displayName`, `installMethod`, `requestedVersion`, `reason`. |
+| `bridge_system_command_execute` | `system_execute_command` always requires approval when bridge active. `gatedAction` includes `systemCommandProposal` with `command`, `args`, `workingDirectory`, `reason`. |
+| Scheduled task with system tools | Creating or modifying a task with `systemToolScope.usesSystemTools: true` requires approval |
 
 ### Approval Lifecycle
 

@@ -13,6 +13,7 @@ import { MCP_CLIENT_RULES } from './rules/mcp-client-rules';
 import { MCP_SERVER_RULES } from './rules/mcp-server-rules';
 import { WAKE_LOCK_RULES } from './rules/wake-lock-rules';
 import { SCHEDULER_RULES } from './rules/scheduler-rules';
+import { BRIDGE_SYSTEM_RULES } from './rules/bridge-system-rules';
 import { TOOL_EXECUTION_RULES } from './rules/tool-execution-rules';
 
 export interface UnifiedPolicyEngineDeps {
@@ -30,6 +31,7 @@ const BUILT_IN_RULES: UnifiedPolicyRule[] = [
   ...MCP_SERVER_RULES,
   ...WAKE_LOCK_RULES,
   ...SCHEDULER_RULES,
+  ...BRIDGE_SYSTEM_RULES,
 ];
 
 const DEFAULT_ALLOW: PolicyDecision = {
@@ -52,6 +54,8 @@ function summarizeContext(context: PolicyEvaluationContext): Record<string, unkn
   if (context.wakeLockPreference) summary.wakeLockPreference = context.wakeLockPreference;
   if (context.taskFrequency) summary.taskFrequency = context.taskFrequency;
   if (context.taskHasSideEffects !== undefined) summary.taskHasSideEffects = context.taskHasSideEffects;
+  if (context.bridgeActive !== undefined) summary.bridgeActive = context.bridgeActive;
+  if (context.taskUsesSystemTools !== undefined) summary.taskUsesSystemTools = context.taskUsesSystemTools;
   return summary;
 }
 

@@ -6,6 +6,7 @@ import type {
   McpClientPolicyConfig,
   McpServerPolicyConfig,
   SchedulerPolicyConfig,
+  SystemToolsPolicyConfig,
   SkillPolicyOverride,
 } from '@/lib/policy/types';
 
@@ -68,6 +69,7 @@ export interface PolicySet extends Timestamped, Versioned {
   mcpClientPolicy?: McpClientPolicyConfig;
   mcpServerPolicy?: McpServerPolicyConfig;
   schedulerPolicy?: SchedulerPolicyConfig;
+  systemToolsPolicy?: SystemToolsPolicyConfig;
   skillPolicyOverrides?: Record<string, SkillPolicyOverride>;
 }
 

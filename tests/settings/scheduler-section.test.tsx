@@ -22,6 +22,7 @@ const TASK_A: ScheduledTask = {
   missedRunPolicy: 'skip',
   retryPolicy: null,
   executionMode: 'local',
+  systemToolScope: null,
   createdAt: '2025-02-01T00:00:00.000Z' as IsoDateString,
   updatedAt: '2025-02-01T00:00:00.000Z' as IsoDateString,
 };

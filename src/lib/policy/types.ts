@@ -17,7 +17,13 @@ export type PolicyAction =
   | 'wake_lock.release'
   | 'scheduler.create_task'
   | 'scheduler.modify_task'
-  | 'scheduler.delete_task';
+  | 'scheduler.delete_task'
+  | 'system.get_os_info'
+  | 'system.list_tools'
+  | 'system.locate_tools'
+  | 'system.install_tool'
+  | 'system.execute_command'
+  | 'system.terminate_command_run';
 
 export type PolicyDecisionOutcome = 'allow' | 'deny' | 'require_user_approval';
 
@@ -50,6 +56,8 @@ export interface PolicyEvaluationContext {
   readonly handleExpired?: boolean;
   readonly toolName?: string;
   readonly toolArgs?: Record<string, unknown>;
+  readonly bridgeActive?: boolean;
+  readonly taskUsesSystemTools?: boolean;
 }
 
 export interface UnifiedPolicyRule {
@@ -98,6 +106,12 @@ export interface SchedulerPolicyConfig {
   readonly agentTaskRequiresApproval: boolean;
   readonly highFrequencyRequiresApproval: boolean;
   readonly sideEffectTaskRequiresApproval: boolean;
+}
+
+export interface SystemToolsPolicyConfig {
+  readonly installRequiresApproval: boolean;
+  readonly executeRequiresApproval: boolean;
+  readonly terminateRequiresApproval: boolean;
 }
 
 export interface UnifiedPolicyEngine {
