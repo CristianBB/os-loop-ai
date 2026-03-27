@@ -105,6 +105,14 @@ import { createBridgeGetCapabilitiesHandler } from '@/lib/tools/handlers/runtime
 import { createBridgeGetDownloadLinkHandler } from '@/lib/tools/handlers/runtime/bridge-get-download-link';
 import { createBridgeOpenAppHandler } from '@/lib/tools/handlers/runtime/bridge-open-app';
 import { createBridgeGetRecommendationForTaskHandler } from '@/lib/tools/handlers/runtime/bridge-get-recommendation-for-task';
+import { createSystemGetOsInfoHandler } from '@/lib/tools/handlers/runtime/system-get-os-info';
+import { createSystemListToolsHandler } from '@/lib/tools/handlers/runtime/system-list-tools';
+import { createSystemLocateToolsHandler } from '@/lib/tools/handlers/runtime/system-locate-tools';
+import { createSystemInstallToolHandler } from '@/lib/tools/handlers/runtime/system-install-tool';
+import { createSystemExecuteCommandHandler } from '@/lib/tools/handlers/runtime/system-execute-command';
+import { createSystemListCommandRunsHandler } from '@/lib/tools/handlers/runtime/system-list-command-runs';
+import { createSystemGetCommandRunHandler } from '@/lib/tools/handlers/runtime/system-get-command-run';
+import { createSystemTerminateCommandRunHandler } from '@/lib/tools/handlers/runtime/system-terminate-command-run';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -754,6 +762,48 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getMcpServersWithIncompatibility: () => [],
           getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
         }));
+
+        // System info handler (always registered — has browser fallback)
+        const isBridgeSystemInfoCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_info');
+        const isBridgeSystemToolsCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
+
+        toolRegistry.register(createSystemGetOsInfoHandler({
+          getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
+          getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
+          isBridgeCapable: isBridgeSystemInfoCapable,
+        }));
+
+        // System tools handlers (require bridge + system_tools capability)
+        toolRegistry.register(createSystemListToolsHandler({
+          listSystemTools: () => bs.getState().getHttpClient()!.listSystemTools(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemLocateToolsHandler({
+          locateSystemTools: (req) => bs.getState().getHttpClient()!.locateSystemTools(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemInstallToolHandler({
+          installSystemTool: (req) => bs.getState().getHttpClient()!.installSystemTool(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemExecuteCommandHandler({
+          executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemListCommandRunsHandler({
+          listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemGetCommandRunHandler({
+          getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemTerminateCommandRunHandler({
+          terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
       }
 
       // Build environment data from state store for system prompt
@@ -1166,6 +1216,47 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           getBridgeCapabilities: () => bs.getState().capabilities,
           getMcpServersWithIncompatibility: () => [],
           getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
+        }));
+
+        // System info handler (resume path — always registered, has browser fallback)
+        const isBridgeSystemInfoCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_info');
+        const isBridgeSystemToolsCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
+
+        toolRegistry.register(createSystemGetOsInfoHandler({
+          getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
+          getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
+          isBridgeCapable: isBridgeSystemInfoCapable,
+        }));
+
+        toolRegistry.register(createSystemListToolsHandler({
+          listSystemTools: () => bs.getState().getHttpClient()!.listSystemTools(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemLocateToolsHandler({
+          locateSystemTools: (req) => bs.getState().getHttpClient()!.locateSystemTools(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemInstallToolHandler({
+          installSystemTool: (req) => bs.getState().getHttpClient()!.installSystemTool(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemExecuteCommandHandler({
+          executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemListCommandRunsHandler({
+          listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemGetCommandRunHandler({
+          getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemTerminateCommandRunHandler({
+          terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
         }));
       }
 

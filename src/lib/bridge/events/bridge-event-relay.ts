@@ -16,6 +16,17 @@ import type {
   BridgeAwakeReleasedPayload,
   BridgeFilesystemSelectionCompletedPayload,
   BridgeFilesystemTargetInvalidatedPayload,
+  BridgeSystemToolInventoryUpdatedPayload,
+  BridgeSystemToolInstallStartedPayload,
+  BridgeSystemToolInstallProgressPayload,
+  BridgeSystemToolInstallCompletedPayload,
+  BridgeSystemToolInstallFailedPayload,
+  BridgeSystemCommandStartedPayload,
+  BridgeSystemCommandStdoutPayload,
+  BridgeSystemCommandStderrPayload,
+  BridgeSystemCommandCompletedPayload,
+  BridgeSystemCommandFailedPayload,
+  BridgeSystemCommandTerminatedPayload,
 } from '../contracts';
 
 // --- Interface ---
@@ -152,6 +163,179 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           payload: {
             handleId: data.targetId,
             reason: data.reason,
+          },
+        });
+      }),
+    );
+
+    // System tool events
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.tool.inventory.updated', (data: BridgeSystemToolInventoryUpdatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.tool.inventory.updated',
+          payload: {
+            tools: data.tools.map((t) => ({ ...t })),
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.tool.install.started', (data: BridgeSystemToolInstallStartedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.tool.install.started',
+          payload: {
+            runId: data.runId,
+            toolId: data.toolId,
+            displayName: data.displayName,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.tool.install.progress', (data: BridgeSystemToolInstallProgressPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.tool.install.progress',
+          payload: {
+            runId: data.runId,
+            toolId: data.toolId,
+            progress: data.progress,
+            message: data.message,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.tool.install.completed', (data: BridgeSystemToolInstallCompletedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.tool.install.completed',
+          payload: {
+            runId: data.runId,
+            toolId: data.toolId,
+            displayName: data.displayName,
+            version: data.version,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.tool.install.failed', (data: BridgeSystemToolInstallFailedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.tool.install.failed',
+          payload: {
+            runId: data.runId,
+            toolId: data.toolId,
+            error: data.error,
+          },
+        });
+      }),
+    );
+
+    // System command events
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.started', (data: BridgeSystemCommandStartedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.started',
+          payload: {
+            runId: data.runId,
+            command: data.command,
+            args: [...data.args],
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.stdout', (data: BridgeSystemCommandStdoutPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.stdout',
+          payload: {
+            runId: data.runId,
+            chunk: data.chunk,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.stderr', (data: BridgeSystemCommandStderrPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.stderr',
+          payload: {
+            runId: data.runId,
+            chunk: data.chunk,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.completed', (data: BridgeSystemCommandCompletedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.completed',
+          payload: {
+            runId: data.runId,
+            exitCode: data.exitCode,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.failed', (data: BridgeSystemCommandFailedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.failed',
+          payload: {
+            runId: data.runId,
+            error: data.error,
+            exitCode: data.exitCode,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.terminated', (data: BridgeSystemCommandTerminatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.terminated',
+          payload: {
+            runId: data.runId,
           },
         });
       }),

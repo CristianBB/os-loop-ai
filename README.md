@@ -2420,7 +2420,7 @@ All outputs are sanitized before returning to external clients:
 
 ## OS Loop Bridge (Optional Native Companion)
 
-The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, and sleep prevention (awake). The bridge is entirely optional — the web app functions fully without it.
+The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, sleep prevention (awake), system information, system tool discovery/installation, and command execution. The bridge is entirely optional — the web app functions fully without it.
 
 ### Architecture
 
@@ -2448,7 +2448,7 @@ Web App (browser)
 - **Discovery**: Ordered probe of ports 46321–46330 at `http://127.0.0.1:{port}/api/v1/health`
 - **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
 - **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
-- **WebSocket**: 11 event types for MCP, awake, filesystem, and session lifecycle
+- **WebSocket**: 22 event types for MCP, awake, filesystem, system tools, system commands, and session lifecycle
 - **Origins**: `localhost`/`127.0.0.1` in dev; `https://osloop.ai` and `https://www.osloop.ai` in prod
 
 ### Modules
@@ -2482,7 +2482,7 @@ A `loading: boolean` flag indicates when scan/connect is in progress. The pure `
 
 ### API Routes
 
-Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, filesystem targets/select/read/write.
+Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, filesystem targets/select/read/write, system info, system tools list/locate/install, system commands execute/runs/terminate.
 
 ### Bridge Capability Routing
 
@@ -2493,6 +2493,8 @@ The runtime can route capabilities through either the browser-native implementat
 | MCP | SSE / Streamable HTTP | Bridge MCP proxy (stdio/custom support) | `mcp` |
 | Awake | `navigator.wakeLock` | Bridge native sleep prevention | `awake` |
 | Filesystem | File System Access API | Bridge native filesystem | `filesystem` |
+| System Info | `navigator.platform` / `userAgent` (limited) | Full OS info via bridge | `system_info` capability |
+| System Tools | Unavailable | Tool discovery, install, command exec | `system_tools` capability |
 
 **Preference values:** `'auto'` (default — browser first, bridge fallback), `'prefer_bridge'`, `'prefer_browser'`.
 
@@ -2502,7 +2504,7 @@ The runtime can route capabilities through either the browser-native implementat
 
 **Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
 
-**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task` (in `src/lib/tools/handlers/runtime/`).
+**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task`, `system_get_os_info`, `system_list_tools`, `system_locate_tools`, `system_install_tool`, `system_execute_command`, `system_list_command_runs`, `system_get_command_run`, `system_terminate_command_run` (in `src/lib/tools/handlers/runtime/`).
 
 ### Bridge Agent Awareness
 

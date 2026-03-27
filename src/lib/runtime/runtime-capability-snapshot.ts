@@ -26,6 +26,8 @@ export interface RuntimeCapabilitySnapshot {
   sync: CapabilityEntry;
   wakeLock: CapabilityEntry;
   bridge: CapabilityEntry;
+  systemInfo: CapabilityEntry;
+  systemTools: CapabilityEntry;
   bridgeVersion: string | null;
   bridgeCapabilities: readonly string[];
   discoveryPort: number | null;
@@ -70,6 +72,7 @@ export interface RuntimeCapabilitySnapshotInput {
   bridgePort?: number | null;
   bridgeSessionValid?: boolean;
   bridgeConnected?: boolean;
+  systemToolCount?: number;
 }
 
 function buildBridgeCapabilityEntry(
@@ -242,6 +245,36 @@ export function buildRuntimeCapabilitySnapshot(
   const bridgeConnected = input.bridgeConnected ?? false;
   const bridgeEntry: CapabilityEntry = buildBridgeCapabilityEntry(bridgeStatus, bridgeConnected, input.bridgeVersion ?? null, input.bridgeCapabilities ?? []);
 
+  const bridgeCaps = input.bridgeCapabilities ?? [];
+  const hasSystemInfoCap = bridgeConnected && bridgeCaps.includes('system_info');
+  const hasSystemToolsCap = bridgeConnected && bridgeCaps.includes('system_tools');
+
+  const systemInfoEntry: CapabilityEntry = hasSystemInfoCap
+    ? {
+        name: 'System Info',
+        state: 'active',
+        detail: 'Full OS information available via bridge',
+      }
+    : {
+        name: 'System Info',
+        state: 'active',
+        detail: 'Browser detection (limited). Connect bridge for full OS information.',
+      };
+
+  const systemToolsEntry: CapabilityEntry = hasSystemToolsCap
+    ? {
+        name: 'System Tools',
+        state: 'active',
+        detail: input.systemToolCount !== undefined && input.systemToolCount > 0
+          ? `${input.systemToolCount} tools discovered via bridge`
+          : 'Tool discovery and management available via bridge',
+      }
+    : {
+        name: 'System Tools',
+        state: 'unavailable',
+        detail: 'System tool discovery, installation, and command execution require the OS Loop Bridge.',
+      };
+
   return {
     llmProvider: llmProviderEntry,
     voice: voiceEntry,
@@ -252,6 +285,8 @@ export function buildRuntimeCapabilitySnapshot(
     sync: syncEntry,
     wakeLock: wakeLockEntry,
     bridge: bridgeEntry,
+    systemInfo: systemInfoEntry,
+    systemTools: systemToolsEntry,
     bridgeVersion: input.bridgeVersion ?? null,
     bridgeCapabilities: input.bridgeCapabilities ? [...input.bridgeCapabilities] : [],
     discoveryPort: input.bridgePort ?? null,
@@ -296,6 +331,8 @@ export function formatCapabilitySnapshotForPrompt(
     snapshot.sync,
     snapshot.wakeLock,
     snapshot.bridge,
+    snapshot.systemInfo,
+    snapshot.systemTools,
   ];
 
   for (const entry of entries) {

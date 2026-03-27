@@ -1,0 +1,162 @@
+/**
+ * System info and system tools bridge contracts.
+ *
+ * These capabilities are only available when the bridge is active.
+ */
+
+import type { BridgePlatform } from './protocol';
+
+// --- Shared enums ---
+
+export type BridgePackageManagerName =
+  | 'brew'
+  | 'winget'
+  | 'choco'
+  | 'apt'
+  | 'dnf'
+  | 'pacman'
+  | 'npm'
+  | 'pipx'
+  | 'cargo';
+
+export type BridgeSystemToolStatus = 'installed' | 'not_installed' | 'unknown';
+export type BridgeSystemToolSource = 'path' | 'package_manager' | 'manual' | 'unknown';
+export type BridgeCommandRunKind = 'install' | 'command';
+export type BridgeCommandRunStatus = 'running' | 'completed' | 'failed' | 'terminated';
+export type BridgeInstallMethodKind = 'package_manager' | 'shell_command';
+
+// --- GET /api/v1/system/info ---
+
+export interface BridgeSystemOsBlock {
+  readonly platform: BridgePlatform;
+  readonly arch: string;
+  readonly version: string;
+}
+
+export interface BridgeSystemShellBlock {
+  readonly defaultShell: string | null;
+}
+
+export interface BridgeSystemPackageManagerEntry {
+  readonly name: BridgePackageManagerName;
+  readonly available: boolean;
+  readonly path: string | null;
+}
+
+export interface BridgeSystemInfoResponse {
+  readonly os: BridgeSystemOsBlock;
+  readonly shell: BridgeSystemShellBlock;
+  readonly packageManagers: readonly BridgeSystemPackageManagerEntry[];
+}
+
+// --- GET /api/v1/system/tools ---
+
+export interface BridgeSystemToolEntry {
+  readonly id: string;
+  readonly displayName: string;
+  readonly status: BridgeSystemToolStatus;
+  readonly version: string | null;
+  readonly path: string | null;
+  readonly source: BridgeSystemToolSource;
+}
+
+export interface BridgeSystemToolListResponse {
+  readonly tools: readonly BridgeSystemToolEntry[];
+}
+
+// --- POST /api/v1/system/tools/locate ---
+
+export interface BridgeSystemLocateRequest {
+  readonly toolNames: readonly string[];
+}
+
+export interface BridgeSystemLocateResponse {
+  readonly tools: readonly BridgeSystemToolEntry[];
+}
+
+// --- POST /api/v1/system/tools/install ---
+
+export interface BridgeSystemInstallMethod {
+  readonly kind: BridgeInstallMethodKind;
+  readonly packageManager: BridgePackageManagerName | null;
+  readonly command: string;
+}
+
+export interface BridgeSystemInstallRequest {
+  readonly toolId: string;
+  readonly displayName: string;
+  readonly installMethod: BridgeSystemInstallMethod;
+  readonly requestedVersion: string | null;
+  readonly reason: string;
+  readonly requestId: string;
+}
+
+export interface BridgeSystemInstallResponse {
+  readonly accepted: true;
+  readonly runId: string;
+}
+
+// --- POST /api/v1/system/commands/execute ---
+
+export interface BridgeSystemExecuteRequest {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly workingDirectory: string | null;
+  readonly env: Readonly<Record<string, string>>;
+  readonly reason: string;
+  readonly requestId: string;
+  readonly timeoutMs: number;
+}
+
+export interface BridgeSystemExecuteResponse {
+  readonly accepted: true;
+  readonly runId: string;
+}
+
+// --- GET /api/v1/system/commands/runs ---
+
+export interface BridgeCommandRunSummaryBlock {
+  readonly command: string;
+  readonly toolId: string | null;
+}
+
+export interface BridgeCommandRunSummary {
+  readonly runId: string;
+  readonly kind: BridgeCommandRunKind;
+  readonly status: BridgeCommandRunStatus;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly requestId: string;
+  readonly summary: BridgeCommandRunSummaryBlock;
+}
+
+export interface BridgeCommandRunListResponse {
+  readonly runs: readonly BridgeCommandRunSummary[];
+}
+
+// --- GET /api/v1/system/commands/runs/:runId ---
+
+export interface BridgeCommandRunCommandBlock {
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+export interface BridgeCommandRunDetail {
+  readonly runId: string;
+  readonly kind: BridgeCommandRunKind;
+  readonly status: BridgeCommandRunStatus;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly requestId: string;
+  readonly command: BridgeCommandRunCommandBlock;
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly toolId: string | null;
+}
+
+// --- POST /api/v1/system/commands/runs/:runId/terminate ---
+
+export interface BridgeCommandTerminateResponse {
+  readonly terminated: true;
+}

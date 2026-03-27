@@ -61,6 +61,34 @@ export type {
 } from './awake';
 
 export type {
+  BridgePackageManagerName,
+  BridgeSystemToolStatus,
+  BridgeSystemToolSource,
+  BridgeCommandRunKind,
+  BridgeCommandRunStatus,
+  BridgeInstallMethodKind,
+  BridgeSystemOsBlock,
+  BridgeSystemShellBlock,
+  BridgeSystemPackageManagerEntry,
+  BridgeSystemInfoResponse,
+  BridgeSystemToolEntry,
+  BridgeSystemToolListResponse,
+  BridgeSystemLocateRequest,
+  BridgeSystemLocateResponse,
+  BridgeSystemInstallMethod,
+  BridgeSystemInstallRequest,
+  BridgeSystemInstallResponse,
+  BridgeSystemExecuteRequest,
+  BridgeSystemExecuteResponse,
+  BridgeCommandRunSummaryBlock,
+  BridgeCommandRunSummary,
+  BridgeCommandRunListResponse,
+  BridgeCommandRunCommandBlock,
+  BridgeCommandRunDetail,
+  BridgeCommandTerminateResponse,
+} from './system';
+
+export type {
   BridgeFilesystemTargetKind,
   BridgeFilesystemEncoding,
   BridgeFilesystemTarget,
@@ -91,6 +119,17 @@ export type {
   BridgeAwakeReleasedPayload,
   BridgeFilesystemSelectionCompletedPayload,
   BridgeFilesystemTargetInvalidatedPayload,
+  BridgeSystemToolInventoryUpdatedPayload,
+  BridgeSystemToolInstallStartedPayload,
+  BridgeSystemToolInstallProgressPayload,
+  BridgeSystemToolInstallCompletedPayload,
+  BridgeSystemToolInstallFailedPayload,
+  BridgeSystemCommandStartedPayload,
+  BridgeSystemCommandStdoutPayload,
+  BridgeSystemCommandStderrPayload,
+  BridgeSystemCommandCompletedPayload,
+  BridgeSystemCommandFailedPayload,
+  BridgeSystemCommandTerminatedPayload,
 } from './events';
 
 export { BRIDGE_ROUTES, resolveRoutePath } from './routes';

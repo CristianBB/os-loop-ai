@@ -18,12 +18,12 @@ const HEALTH_RESPONSE: BridgeHealthResponse = {
   status: 'available',
   instanceId: 'inst-001',
   discoveryPort: 46321,
-  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
+  capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
   os: { platform: 'macos', arch: 'arm64' },
 };
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
 ];
 
 function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<BridgeStoreState> {

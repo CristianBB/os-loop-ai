@@ -118,7 +118,7 @@ describe('BridgeHealthResponse', () => {
       status: 'available',
       instanceId: 'inst-001',
       discoveryPort: 46321,
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHealthResponse = raw;
@@ -150,7 +150,7 @@ describe('BridgeHandshakeResponse', () => {
         wsUrl: 'ws://127.0.0.1:46321/ws/v1/events?sessionToken=tok-abc',
         httpBaseUrl: 'http://127.0.0.1:46321/api/v1',
       },
-      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
+      capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
       os: { platform: 'macos', arch: 'arm64' },
     };
     const parsed: BridgeHandshakeResponse = raw;
@@ -240,8 +240,8 @@ describe('Bridge routes', () => {
 // --- WebSocket event names ---
 
 describe('Bridge WebSocket event types', () => {
-  it('has exactly 11 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(11);
+  it('has exactly 22 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(22);
   });
 
   it('includes all bridge lifecycle events', () => {
@@ -298,6 +298,17 @@ describe('Bridge WebSocket event types', () => {
         'awake.released': true,
         'filesystem.selection.completed': true,
         'filesystem.target.invalidated': true,
+        'system.tool.inventory.updated': true,
+        'system.tool.install.started': true,
+        'system.tool.install.progress': true,
+        'system.tool.install.completed': true,
+        'system.tool.install.failed': true,
+        'system.command.started': true,
+        'system.command.stdout': true,
+        'system.command.stderr': true,
+        'system.command.completed': true,
+        'system.command.failed': true,
+        'system.command.terminated': true,
       };
       return checks[type];
     };
@@ -369,14 +380,14 @@ describe('BridgeError', () => {
 describe('BridgeCapabilityName exhaustiveness', () => {
   it('covers all capability names', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
     ];
-    expect(allCapabilities).toHaveLength(5);
+    expect(allCapabilities).toHaveLength(7);
   });
 
   it('does not include scheduler as a capability', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version',
     ];
     for (const cap of allCapabilities) {
       expect(cap).not.toBe('scheduler');

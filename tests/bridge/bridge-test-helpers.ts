@@ -8,6 +8,8 @@ import type {
   BridgeSessionInfo,
   BridgeCapabilityName,
   BridgePlatform,
+  BridgeSystemInfoResponse,
+  BridgeSystemToolEntry,
 } from '@/lib/bridge/contracts';
 
 // --- Branded type helpers ---
@@ -27,7 +29,7 @@ export function makeBridgeHealthResponse(
     status: 'available',
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };
@@ -60,7 +62,7 @@ export function makeBridgeHandshakeResponse(
     instanceId: 'bridge-instance-001',
     discoveryPort: 46321,
     session: makeBridgeSessionInfo(),
-    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'health', 'version'],
+    capabilities: ['mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'health', 'version'],
     os: { platform: 'macos', arch: 'arm64' },
     ...overrides,
   };
@@ -167,4 +169,36 @@ export function fakePlatform(platform: BridgePlatform): string {
     linux: 'Linux x86_64',
   };
   return map[platform];
+}
+
+// --- Factory: system info response ---
+
+export function makeBridgeSystemInfoResponse(
+  overrides?: Partial<BridgeSystemInfoResponse>,
+): BridgeSystemInfoResponse {
+  return {
+    os: { platform: 'macos', arch: 'arm64', version: '14.2.1' },
+    shell: { defaultShell: '/bin/zsh' },
+    packageManagers: [
+      { name: 'brew', available: true, path: '/opt/homebrew/bin/brew' },
+      { name: 'npm', available: true, path: '/usr/local/bin/npm' },
+    ],
+    ...overrides,
+  };
+}
+
+// --- Factory: system tool entry ---
+
+export function makeBridgeSystemToolEntry(
+  overrides?: Partial<BridgeSystemToolEntry>,
+): BridgeSystemToolEntry {
+  return {
+    id: 'git',
+    displayName: 'Git',
+    status: 'installed',
+    version: '2.43.0',
+    path: '/usr/bin/git',
+    source: 'path',
+    ...overrides,
+  };
 }

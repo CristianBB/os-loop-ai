@@ -284,6 +284,47 @@ describe('buildRuntimeCapabilitySnapshot', () => {
     expect(snapshot.sessionValid).toBe(false);
     expect(snapshot.bridgeConnected).toBe(false);
   });
+
+  it('marks systemInfo as active with bridge detail when bridge has system_info capability', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    }));
+    expect(snapshot.systemInfo.state).toBe('active');
+    expect(snapshot.systemInfo.detail).toContain('bridge');
+  });
+
+  it('marks systemInfo as active with browser fallback detail when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.systemInfo.state).toBe('active');
+    expect(snapshot.systemInfo.detail).toContain('Browser detection');
+  });
+
+  it('marks systemTools as active when bridge has system_tools capability', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+    }));
+    expect(snapshot.systemTools.state).toBe('active');
+  });
+
+  it('marks systemTools as unavailable when bridge not connected', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.systemTools.state).toBe('unavailable');
+    expect(snapshot.systemTools.detail).toContain('Bridge');
+  });
+
+  it('includes system tool count in detail when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({
+      bridgeStatus: 'available',
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_info', 'system_tools'],
+      systemToolCount: 15,
+    }));
+    expect(snapshot.systemTools.detail).toContain('15');
+  });
 });
 
 describe('formatCapabilitySnapshotForPrompt', () => {

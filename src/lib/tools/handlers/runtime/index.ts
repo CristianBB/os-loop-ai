@@ -84,3 +84,27 @@ export { createRuntimeGetCapabilitySnapshotHandler, RUNTIME_GET_CAPABILITY_SNAPS
 
 export type { RuntimeAssessLongRunningRiskDeps } from './runtime-assess-long-running-risk';
 export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST } from './runtime-assess-long-running-risk';
+
+export type { SystemGetOsInfoDeps } from './system-get-os-info';
+export { createSystemGetOsInfoHandler, SYSTEM_GET_OS_INFO_MANIFEST } from './system-get-os-info';
+
+export type { SystemListToolsDeps } from './system-list-tools';
+export { createSystemListToolsHandler, SYSTEM_LIST_TOOLS_MANIFEST } from './system-list-tools';
+
+export type { SystemLocateToolsDeps } from './system-locate-tools';
+export { createSystemLocateToolsHandler, SYSTEM_LOCATE_TOOLS_MANIFEST } from './system-locate-tools';
+
+export type { SystemInstallToolDeps } from './system-install-tool';
+export { createSystemInstallToolHandler, SYSTEM_INSTALL_TOOL_MANIFEST } from './system-install-tool';
+
+export type { SystemExecuteCommandDeps } from './system-execute-command';
+export { createSystemExecuteCommandHandler, SYSTEM_EXECUTE_COMMAND_MANIFEST } from './system-execute-command';
+
+export type { SystemListCommandRunsDeps } from './system-list-command-runs';
+export { createSystemListCommandRunsHandler, SYSTEM_LIST_COMMAND_RUNS_MANIFEST } from './system-list-command-runs';
+
+export type { SystemGetCommandRunDeps } from './system-get-command-run';
+export { createSystemGetCommandRunHandler, SYSTEM_GET_COMMAND_RUN_MANIFEST } from './system-get-command-run';
+
+export type { SystemTerminateCommandRunDeps } from './system-terminate-command-run';
+export { createSystemTerminateCommandRunHandler, SYSTEM_TERMINATE_COMMAND_RUN_MANIFEST } from './system-terminate-command-run';

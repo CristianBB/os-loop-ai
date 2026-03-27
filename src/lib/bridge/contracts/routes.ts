@@ -43,6 +43,20 @@ export const BRIDGE_ROUTES = {
   FILESYSTEM_SELECT:   { method: 'POST',   path: '/api/v1/filesystem/select' },
   FILESYSTEM_READ:     { method: 'POST',   path: '/api/v1/filesystem/read' },
   FILESYSTEM_WRITE:    { method: 'POST',   path: '/api/v1/filesystem/write' },
+
+  // System Info
+  SYSTEM_INFO:              { method: 'GET',    path: '/api/v1/system/info' },
+
+  // System Tools
+  SYSTEM_TOOLS_LIST:        { method: 'GET',    path: '/api/v1/system/tools' },
+  SYSTEM_TOOLS_LOCATE:      { method: 'POST',   path: '/api/v1/system/tools/locate' },
+  SYSTEM_TOOLS_INSTALL:     { method: 'POST',   path: '/api/v1/system/tools/install' },
+
+  // System Commands
+  SYSTEM_COMMANDS_EXECUTE:  { method: 'POST',   path: '/api/v1/system/commands/execute' },
+  SYSTEM_COMMANDS_RUNS:     { method: 'GET',    path: '/api/v1/system/commands/runs' },
+  SYSTEM_COMMAND_RUN:       { method: 'GET',    path: '/api/v1/system/commands/runs/:runId' },
+  SYSTEM_COMMAND_TERMINATE: { method: 'POST',   path: '/api/v1/system/commands/runs/:runId/terminate' },
 } as const satisfies Record<string, RouteDefinition>;
 
 export type BridgeRouteName = keyof typeof BRIDGE_ROUTES;

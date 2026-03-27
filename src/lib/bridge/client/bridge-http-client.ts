@@ -31,6 +31,17 @@ import type {
   BridgeFilesystemReadResponse,
   BridgeFilesystemWriteRequest,
   BridgeFilesystemWriteResponse,
+  BridgeSystemInfoResponse,
+  BridgeSystemToolListResponse,
+  BridgeSystemLocateRequest,
+  BridgeSystemLocateResponse,
+  BridgeSystemInstallRequest,
+  BridgeSystemInstallResponse,
+  BridgeSystemExecuteRequest,
+  BridgeSystemExecuteResponse,
+  BridgeCommandRunListResponse,
+  BridgeCommandRunDetail,
+  BridgeCommandTerminateResponse,
   RouteDefinition,
 } from '../contracts';
 
@@ -64,6 +75,20 @@ export interface BridgeHttpClient {
   selectFilesystem(req: BridgeFilesystemSelectRequest): Promise<BridgeFilesystemSelectResponse>;
   readFilesystem(req: BridgeFilesystemReadRequest): Promise<BridgeFilesystemReadResponse>;
   writeFilesystem(req: BridgeFilesystemWriteRequest): Promise<BridgeFilesystemWriteResponse>;
+
+  // System Info
+  getSystemInfo(): Promise<BridgeSystemInfoResponse>;
+
+  // System Tools
+  listSystemTools(): Promise<BridgeSystemToolListResponse>;
+  locateSystemTools(req: BridgeSystemLocateRequest): Promise<BridgeSystemLocateResponse>;
+  installSystemTool(req: BridgeSystemInstallRequest): Promise<BridgeSystemInstallResponse>;
+
+  // System Commands
+  executeSystemCommand(req: BridgeSystemExecuteRequest): Promise<BridgeSystemExecuteResponse>;
+  listCommandRuns(): Promise<BridgeCommandRunListResponse>;
+  getCommandRun(runId: string): Promise<BridgeCommandRunDetail>;
+  terminateCommandRun(runId: string): Promise<BridgeCommandTerminateResponse>;
 }
 
 // --- Dependencies ---
@@ -188,5 +213,27 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
       request<BridgeFilesystemReadResponse>(BRIDGE_ROUTES.FILESYSTEM_READ, { body: req }),
     writeFilesystem: (req) =>
       request<BridgeFilesystemWriteResponse>(BRIDGE_ROUTES.FILESYSTEM_WRITE, { body: req }),
+
+    // System Info
+    getSystemInfo: () =>
+      request<BridgeSystemInfoResponse>(BRIDGE_ROUTES.SYSTEM_INFO),
+
+    // System Tools
+    listSystemTools: () =>
+      request<BridgeSystemToolListResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_LIST),
+    locateSystemTools: (req) =>
+      request<BridgeSystemLocateResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_LOCATE, { body: req }),
+    installSystemTool: (req) =>
+      request<BridgeSystemInstallResponse>(BRIDGE_ROUTES.SYSTEM_TOOLS_INSTALL, { body: req }),
+
+    // System Commands
+    executeSystemCommand: (req) =>
+      request<BridgeSystemExecuteResponse>(BRIDGE_ROUTES.SYSTEM_COMMANDS_EXECUTE, { body: req }),
+    listCommandRuns: () =>
+      request<BridgeCommandRunListResponse>(BRIDGE_ROUTES.SYSTEM_COMMANDS_RUNS),
+    getCommandRun: (runId) =>
+      request<BridgeCommandRunDetail>(BRIDGE_ROUTES.SYSTEM_COMMAND_RUN, { params: { runId } }),
+    terminateCommandRun: (runId) =>
+      request<BridgeCommandTerminateResponse>(BRIDGE_ROUTES.SYSTEM_COMMAND_TERMINATE, { params: { runId } }),
   };
 }
