@@ -82,6 +82,8 @@ export interface RepositorySkillEntry {
   folderPath: string;
   tags: string[];
   compatibilityRequirements?: string[];
+  supportedPlatforms?: string[];
+  bridgeRequirement?: string;
 }
 
 export interface RepositorySkillArtifacts {

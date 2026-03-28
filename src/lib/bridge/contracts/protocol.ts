@@ -30,7 +30,9 @@ export type BridgeCapabilityName =
   | 'system_tools'
   | 'tool_install_recipes'
   | 'health'
-  | 'version';
+  | 'version'
+  | 'command_permissions'
+  | 'tray_mode';
 
 // --- Custom protocol ---
 

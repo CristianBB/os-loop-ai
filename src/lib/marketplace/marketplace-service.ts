@@ -28,8 +28,12 @@ import type {
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { checkSkillCompatibility } from '@/lib/skills/skill-compatibility-service';
+import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
+import { checkPlatformCompatibility, checkBridgeRequirement, resolveCurrentPlatform } from '@/lib/skills/skill-platform-service';
 import { exportSkill } from '@/lib/skills/skill-import-export-service';
 import type { MarketplaceRepositoryAdapter } from './marketplace-repository-adapter';
+import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
+import type { BridgeRequirement } from '@/types/skill-manifest';
 
 export interface MarketplaceServiceDeps {
   repositoryAdapter: MarketplaceRepositoryAdapter;
@@ -40,6 +44,7 @@ export interface MarketplaceServiceDeps {
   packageRepo: SkillPackageRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
+  platformDeps?: SkillPlatformDeps;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -50,16 +55,16 @@ export function evaluateCompatibility(
   requiredTools: string[],
 ): MarketplaceCompatibilityReport {
   const localCheck = checkSkillCompatibility(
-    { toolRegistry: deps.toolRegistry },
+    { toolRegistry: deps.toolRegistry, platformDeps: deps.platformDeps },
     manifest,
     requiredTools,
   );
 
   const blockers: string[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = [...localCheck.warnings];
 
   for (const issue of localCheck.issues) {
-    if (issue.includes('not available')) {
+    if (issue.includes('not available') || issue.includes('supports') || issue.includes('requires')) {
       blockers.push(issue);
     } else {
       warnings.push(issue);
@@ -83,9 +88,9 @@ export function evaluateCompatibility(
   };
 }
 
-function evaluateCompatibilityFromRequirements(
+function evaluateCompatibilityFromEntry(
   deps: MarketplaceServiceDeps,
-  compatibilityRequirements: string[],
+  entry: RepositorySkillEntry,
 ): MarketplaceCompatibilityReport {
   const minimalManifest: SkillManifest = {
     schemaVersion: '2.0',
@@ -94,7 +99,7 @@ function evaluateCompatibilityFromRequirements(
     permissions: [],
     inputSchema: {},
     outputSchema: {},
-    compatibilityRequirements,
+    compatibilityRequirements: entry.compatibilityRequirements ?? [],
     oauth: [],
     llmUsage: [],
     wasm: [],
@@ -108,8 +113,10 @@ function evaluateCompatibilityFromRequirements(
       allowedGlobals: [],
       networkRules: [],
     },
+    supportedPlatforms: (entry.supportedPlatforms ?? []) as BridgePlatform[],
+    bridgeRequirement: (entry.bridgeRequirement as BridgeRequirement) ?? undefined,
   };
-  return evaluateCompatibility(deps, minimalManifest, compatibilityRequirements);
+  return evaluateCompatibility(deps, minimalManifest, entry.compatibilityRequirements ?? []);
 }
 
 function sourceToSkillRef(
@@ -190,8 +197,11 @@ export async function searchRepositories(
       for (const entry of matching) {
         const ref = sourceToSkillRef(source, entry);
 
-        if (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) {
-          const report = evaluateCompatibilityFromRequirements(deps, entry.compatibilityRequirements);
+        const hasCompatInfo = (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) ||
+          (entry.supportedPlatforms && entry.supportedPlatforms.length > 0) ||
+          entry.bridgeRequirement;
+        if (hasCompatInfo) {
+          const report = evaluateCompatibilityFromEntry(deps, entry);
           ref.compatibility = { status: report.status, warnings: report.warnings };
         }
 

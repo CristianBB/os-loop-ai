@@ -1,10 +1,19 @@
 import type { ToolManifest, UUIDv7 } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 import type { BridgeSystemExecuteRequest, BridgeSystemExecuteResponse } from '@/lib/bridge/contracts';
+import type { ExecutionSecretTracker, InterpolationDeps } from '@/lib/secrets';
+import {
+  containsPlaceholders,
+  interpolateString,
+  interpolateStringArray,
+  interpolateRecord,
+} from '@/lib/secrets';
 
 export interface SystemExecuteCommandDeps {
   executeSystemCommand: (req: BridgeSystemExecuteRequest) => Promise<BridgeSystemExecuteResponse>;
   isBridgeCapable: () => boolean;
+  decryptSecret?: (secretId: string) => Promise<string>;
+  executionSecretTracker?: ExecutionSecretTracker;
 }
 
 export const SYSTEM_EXECUTE_COMMAND_MANIFEST: ToolManifest = {
@@ -32,7 +41,20 @@ export const SYSTEM_EXECUTE_COMMAND_MANIFEST: ToolManifest = {
     properties: {
       accepted: { type: 'boolean' },
       runId: { type: 'string' },
-      error: { type: 'string' },
+      decision: {
+        type: 'object',
+        properties: {
+          source: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
+      rejection: {
+        type: 'object',
+        properties: {
+          code: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
     },
   },
   permissions: [],
@@ -43,21 +65,88 @@ export const SYSTEM_EXECUTE_COMMAND_MANIFEST: ToolManifest = {
 export function createSystemExecuteCommandHandler(deps: SystemExecuteCommandDeps): ToolHandler {
   return {
     manifest: SYSTEM_EXECUTE_COMMAND_MANIFEST,
-    async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
+    async execute(args: Record<string, unknown>, context: ToolExecutionContext): Promise<unknown> {
       if (!deps.isBridgeCapable()) {
         return { error: 'Bridge with system_tools capability required' };
       }
+
+      const rawCommand = args.command as string;
+      const rawArgs = (args.args as string[]) ?? [];
+      const rawWorkingDirectory = (args.workingDirectory as string | null) ?? null;
+      const rawEnv = (args.env as Record<string, string>) ?? {};
+
+      const hasSecrets =
+        deps.decryptSecret &&
+        deps.executionSecretTracker &&
+        (containsPlaceholders(rawCommand) ||
+          rawArgs.some(containsPlaceholders) ||
+          (rawWorkingDirectory !== null && containsPlaceholders(rawWorkingDirectory)) ||
+          Object.values(rawEnv).some(containsPlaceholders));
+
+      let resolvedCommand = rawCommand;
+      let resolvedArgs = rawArgs;
+      let resolvedWorkingDirectory = rawWorkingDirectory;
+      let resolvedEnv = rawEnv;
+      const allSecrets = new Map<string, string>();
+
+      if (hasSecrets) {
+        const interpolationDeps: InterpolationDeps = { decryptSecret: deps.decryptSecret! };
+
+        try {
+          const cmdResult = await interpolateString(rawCommand, interpolationDeps);
+          resolvedCommand = cmdResult.resolved;
+          for (const [k, v] of cmdResult.secretsUsed) allSecrets.set(k, v);
+
+          const argsResult = await interpolateStringArray(rawArgs, interpolationDeps);
+          resolvedArgs = argsResult.resolved;
+          for (const [k, v] of argsResult.secretsUsed) allSecrets.set(k, v);
+
+          if (rawWorkingDirectory !== null) {
+            const wdResult = await interpolateString(rawWorkingDirectory, interpolationDeps);
+            resolvedWorkingDirectory = wdResult.resolved;
+            for (const [k, v] of wdResult.secretsUsed) allSecrets.set(k, v);
+          }
+
+          const envResult = await interpolateRecord(rawEnv, interpolationDeps);
+          resolvedEnv = envResult.resolved;
+          for (const [k, v] of envResult.secretsUsed) allSecrets.set(k, v);
+        } catch (err) {
+          return { error: `Secret interpolation failed: ${err instanceof Error ? err.message : String(err)}` };
+        }
+      }
+
       const req: BridgeSystemExecuteRequest = {
-        command: args.command as string,
-        args: (args.args as string[]) ?? [],
-        workingDirectory: (args.workingDirectory as string | null) ?? null,
-        env: (args.env as Record<string, string>) ?? {},
+        command: resolvedCommand,
+        args: resolvedArgs,
+        workingDirectory: resolvedWorkingDirectory,
+        env: resolvedEnv,
         reason: args.reason as string,
         requestId: args.requestId as string,
         timeoutMs: (args.timeoutMs as number) ?? 300000,
+        context: {
+          source: context.skillId ? 'skill' : 'agent_runtime',
+          skillId: context.skillId ?? null,
+          taskId: context.taskId ?? null,
+          runId: context.runId ?? null,
+        },
+        ...(hasSecrets
+          ? {
+              commandTemplate: rawCommand,
+              argsTemplate: rawArgs,
+              workingDirectoryTemplate: rawWorkingDirectory,
+              envTemplate: rawEnv,
+            }
+          : {}),
       };
+
       const response = await deps.executeSystemCommand(req);
-      return { accepted: response.accepted, runId: response.runId };
+      if (response.accepted) {
+        if (hasSecrets && allSecrets.size > 0) {
+          deps.executionSecretTracker!.registerSecrets(response.runId, allSecrets);
+        }
+        return { accepted: true, runId: response.runId, decision: response.decision };
+      }
+      return { accepted: false, rejection: response.reason };
     },
   };
 }

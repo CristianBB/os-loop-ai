@@ -385,6 +385,21 @@ describe('buildCoreAgentPrompt', () => {
     expect(prompt).toMatch(/must be EXECUTED.*not described/i);
   });
 
+  // ─── Client-First Architecture ───
+
+  it('includes client-first architecture guidance', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/client-first/i);
+    expect(prompt).toMatch(/prefer.*browser/i);
+  });
+
+  // ─── Secret Output Prohibition ───
+
+  it('prohibits outputting actual secret values in responses', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/NEVER output.*secret values/i);
+  });
+
   // ─── Communication Style ───
 
   it('includes communication style guidance', () => {

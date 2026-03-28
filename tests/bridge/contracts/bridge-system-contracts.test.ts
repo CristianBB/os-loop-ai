@@ -86,8 +86,8 @@ describe('Bridge system routes', () => {
 // --- WebSocket event types ---
 
 describe('Bridge system WebSocket event types', () => {
-  it('has exactly 22 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(22);
+  it('has exactly 28 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(28);
   });
 
   it('includes all system tool events', () => {

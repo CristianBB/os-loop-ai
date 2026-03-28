@@ -13,7 +13,7 @@ describe('system-install-tool', () => {
     const handler = createSystemInstallToolHandler({
       installSystemTool: async (req) => {
         expect(req.toolId).toBe('ripgrep');
-        return { accepted: true as const, runId: 'run-001' };
+        return { accepted: true as const, runId: 'run-001', decision: { source: 'user_allow_once', message: '' } };
       },
       isBridgeCapable: () => true,
     });
@@ -47,7 +47,7 @@ describe('system-install-tool', () => {
     const handler = createSystemInstallToolHandler({
       installSystemTool: async (req) => {
         capturedReq = req as unknown as Record<string, unknown>;
-        return { accepted: true as const, runId: 'run-002' };
+        return { accepted: true as const, runId: 'run-002', decision: { source: 'user_allow_once', message: '' } };
       },
       isBridgeCapable: () => true,
     });
@@ -72,7 +72,7 @@ describe('system-install-tool', () => {
     const handler = createSystemInstallToolHandler({
       installSystemTool: async (req) => {
         capturedReq = req as unknown as Record<string, unknown>;
-        return { accepted: true as const, runId: 'run-003' };
+        return { accepted: true as const, runId: 'run-003', decision: { source: 'user_allow_once', message: '' } };
       },
       isBridgeCapable: () => true,
     });
@@ -92,9 +92,35 @@ describe('system-install-tool', () => {
     expect((capturedReq as Record<string, unknown>).installSource).toBeUndefined();
   });
 
+  it('returns structured rejection data when bridge denies install', async () => {
+    const handler = createSystemInstallToolHandler({
+      installSystemTool: async () => ({
+        accepted: false as const,
+        reason: { code: 'rejected_by_user' as const, message: 'User denied the installation' },
+      }),
+      isBridgeCapable: () => true,
+    });
+
+    const result = (await handler.execute({
+      toolId: 'dangerous-tool',
+      displayName: 'Dangerous Tool',
+      installMethod: { kind: 'shell_command', packageManager: null, command: 'curl | sh' },
+      requestedVersion: null,
+      reason: 'testing',
+      requestId: 'req-rej-1',
+      installSource: 'custom',
+    }, ctx)) as Record<string, unknown>;
+
+    expect(result.accepted).toBe(false);
+    expect(result.rejection).toEqual({
+      code: 'rejected_by_user',
+      message: 'User denied the installation',
+    });
+  });
+
   it('manifest schema includes installSource in properties and required', () => {
     const handler = createSystemInstallToolHandler({
-      installSystemTool: async () => ({ accepted: true as const, runId: 'run-004' }),
+      installSystemTool: async () => ({ accepted: true as const, runId: 'run-004', decision: { source: 'user_allow_once', message: '' } }),
       isBridgeCapable: () => true,
     });
 

@@ -54,13 +54,13 @@ describe('systemReadInfoRule', () => {
 });
 
 describe('systemInstallToolRule', () => {
-  it('requires approval when bridge is active', () => {
+  it('allows when bridge is active (bridge handles approval)', () => {
     const config = makeUnifiedPolicyConfig();
     const ctx = makePolicyEvaluationContext({ bridgeActive: true });
     const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
     expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-    expect(result!.reasonCode).toBe('system_install_requires_approval');
+    expect(result!.outcome).toBe('allow');
+    expect(result!.reasonCode).toBe('bridge_delegates_permission');
   });
 
   it('denies when bridge is not active', () => {
@@ -80,51 +80,29 @@ describe('systemInstallToolRule', () => {
     expect(result!.outcome).toBe('deny');
   });
 
-  it('uses standard reason code for recipe-based install', () => {
+  it('delegates to bridge regardless of install source', () => {
     const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { installSource: 'recipe' },
-    });
-    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-    expect(result!.reasonCode).toBe('system_install_requires_approval');
-  });
-
-  it('uses elevated reason code for custom install', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { installSource: 'custom' },
-    });
-    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-    expect(result!.reasonCode).toBe('system_custom_install_requires_approval');
-  });
-
-  it('uses standard reason code when installSource is absent (backward compat)', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { toolId: 'ripgrep' },
-    });
-    const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-    expect(result!.reasonCode).toBe('system_install_requires_approval');
+    for (const installSource of ['recipe', 'custom', undefined]) {
+      const ctx = makePolicyEvaluationContext({
+        bridgeActive: true,
+        toolArgs: installSource ? { installSource } : { toolId: 'ripgrep' },
+      });
+      const result = systemInstallToolRule.evaluate('system.install_tool', ctx, config);
+      expect(result).not.toBeNull();
+      expect(result!.outcome).toBe('allow');
+      expect(result!.reasonCode).toBe('bridge_delegates_permission');
+    }
   });
 });
 
 describe('systemExecuteCommandRule', () => {
-  it('requires approval when bridge is active', () => {
+  it('allows when bridge is active (bridge handles whitelist and approval)', () => {
     const config = makeUnifiedPolicyConfig();
     const ctx = makePolicyEvaluationContext({ bridgeActive: true });
     const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
     expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-    expect(result!.reasonCode).toBe('system_execute_requires_approval');
+    expect(result!.outcome).toBe('allow');
+    expect(result!.reasonCode).toBe('bridge_delegates_permission');
   });
 
   it('denies when bridge is not active', () => {
@@ -136,64 +114,21 @@ describe('systemExecuteCommandRule', () => {
     expect(result!.reasonCode).toBe('bridge_not_active');
   });
 
-  it('allows whitelisted command without approval', () => {
+  it('delegates to bridge regardless of whitelist state', () => {
     const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { command: 'ls', args: ['-la'] },
-      whitelistedCommands: new Set(['ls', 'git']),
-    });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('allow');
-    expect(result!.reasonCode).toBe('command_whitelisted');
-  });
-
-  it('requires approval for non-whitelisted command even when whitelist exists', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { command: 'rm', args: ['-rf', '/'] },
-      whitelistedCommands: new Set(['ls', 'git']),
-    });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-  });
-
-  it('whitelist matching is case-insensitive', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { command: 'LS' },
-      whitelistedCommands: new Set(['ls']),
-    });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('allow');
-  });
-
-  it('requires approval when whitelist is empty', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { command: 'ls' },
-      whitelistedCommands: new Set(),
-    });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
-  });
-
-  it('requires approval when whitelistedCommands is undefined', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({
-      bridgeActive: true,
-      toolArgs: { command: 'ls' },
-    });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('require_user_approval');
+    // With whitelist, without whitelist, empty whitelist — all delegate to bridge
+    const contexts = [
+      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' }, whitelistedCommands: new Set(['ls']) }),
+      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'rm' }, whitelistedCommands: new Set(['ls']) }),
+      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' }, whitelistedCommands: new Set() }),
+      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' } }),
+    ];
+    for (const ctx of contexts) {
+      const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+      expect(result).not.toBeNull();
+      expect(result!.outcome).toBe('allow');
+      expect(result!.reasonCode).toBe('bridge_delegates_permission');
+    }
   });
 });
 

@@ -8,6 +8,8 @@
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UUIDv7, IsoDateString } from '@/types';
 import type { BridgeEventSource } from './bridge-event-source';
+import type { ExecutionSecretTracker } from '@/lib/secrets';
+import { redactString } from '@/lib/secrets';
 import type {
   BridgeMcpServerConnectedPayload,
   BridgeMcpServerDisconnectedPayload,
@@ -27,6 +29,12 @@ import type {
   BridgeSystemCommandCompletedPayload,
   BridgeSystemCommandFailedPayload,
   BridgeSystemCommandTerminatedPayload,
+  BridgeCommandPermissionPromptedPayload,
+  BridgeCommandPermissionAllowedOncePayload,
+  BridgeCommandPermissionAllowedAndWhitelistedPayload,
+  BridgeCommandPermissionRejectedPayload,
+  BridgeCommandWhitelistUpdatedPayload,
+  BridgeRuntimeUpdatedPayload,
 } from '../contracts';
 
 // --- Interface ---
@@ -43,6 +51,7 @@ export interface BridgeEventRelayDeps {
   readonly runtimeEventBus: RuntimeEventBus;
   readonly idGen: () => UUIDv7;
   readonly tsGen: () => IsoDateString;
+  readonly executionSecretTracker?: ExecutionSecretTracker;
 }
 
 // --- Factory ---
@@ -252,6 +261,15 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
     // System command events
     unsubscribers.push(
       deps.eventSource.onEvent('system.command.started', (data: BridgeSystemCommandStartedPayload) => {
+        let command = data.command;
+        let args = [...data.args];
+        if (deps.executionSecretTracker) {
+          const ctx = deps.executionSecretTracker.getRedactionContext(data.runId);
+          if (ctx) {
+            command = redactString(command, ctx);
+            args = args.map((a) => redactString(a, ctx));
+          }
+        }
         deps.runtimeEventBus.emit({
           eventId: deps.idGen(),
           runId: syntheticRunId(),
@@ -259,8 +277,8 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           type: 'system.command.started',
           payload: {
             runId: data.runId,
-            command: data.command,
-            args: [...data.args],
+            command,
+            args,
           },
         });
       }),
@@ -268,6 +286,11 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
 
     unsubscribers.push(
       deps.eventSource.onEvent('system.command.stdout', (data: BridgeSystemCommandStdoutPayload) => {
+        let chunk = data.chunk;
+        if (deps.executionSecretTracker) {
+          const ctx = deps.executionSecretTracker.getRedactionContext(data.runId);
+          if (ctx) chunk = redactString(chunk, ctx);
+        }
         deps.runtimeEventBus.emit({
           eventId: deps.idGen(),
           runId: syntheticRunId(),
@@ -275,7 +298,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           type: 'system.command.stdout',
           payload: {
             runId: data.runId,
-            chunk: data.chunk,
+            chunk,
           },
         });
       }),
@@ -283,6 +306,11 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
 
     unsubscribers.push(
       deps.eventSource.onEvent('system.command.stderr', (data: BridgeSystemCommandStderrPayload) => {
+        let chunk = data.chunk;
+        if (deps.executionSecretTracker) {
+          const ctx = deps.executionSecretTracker.getRedactionContext(data.runId);
+          if (ctx) chunk = redactString(chunk, ctx);
+        }
         deps.runtimeEventBus.emit({
           eventId: deps.idGen(),
           runId: syntheticRunId(),
@@ -290,7 +318,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           type: 'system.command.stderr',
           payload: {
             runId: data.runId,
-            chunk: data.chunk,
+            chunk,
           },
         });
       }),
@@ -308,6 +336,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
             exitCode: data.exitCode,
           },
         });
+        deps.executionSecretTracker?.cleanup(data.runId);
       }),
     );
 
@@ -324,6 +353,7 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
             exitCode: data.exitCode,
           },
         });
+        deps.executionSecretTracker?.cleanup(data.runId);
       }),
     );
 
@@ -336,6 +366,109 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
           type: 'system.command.terminated',
           payload: {
             runId: data.runId,
+          },
+        });
+        deps.executionSecretTracker?.cleanup(data.runId);
+      }),
+    );
+
+    // Command permission events
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.permission.prompted', (data: BridgeCommandPermissionPromptedPayload) => {
+        let command = data.command;
+        let args = [...data.args];
+        if (deps.executionSecretTracker) {
+          const ctx = deps.executionSecretTracker.getAllActiveSecrets();
+          command = redactString(command, ctx);
+          args = args.map((a) => redactString(a, ctx));
+        }
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.permission.prompted',
+          payload: {
+            requestId: data.requestId,
+            command,
+            args,
+            reason: data.reason,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.permission.allowed_once', (data: BridgeCommandPermissionAllowedOncePayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.permission.allowed_once',
+          payload: {
+            requestId: data.requestId,
+            runId: data.runId,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.permission.allowed_and_whitelisted', (data: BridgeCommandPermissionAllowedAndWhitelistedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.permission.allowed_and_whitelisted',
+          payload: {
+            requestId: data.requestId,
+            runId: data.runId,
+            ruleId: data.ruleId,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.permission.rejected', (data: BridgeCommandPermissionRejectedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.permission.rejected',
+          payload: {
+            requestId: data.requestId,
+            code: data.code,
+            message: data.message,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('system.command.whitelist.updated', (data: BridgeCommandWhitelistUpdatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'system.command.whitelist.updated',
+          payload: {
+            action: data.action,
+            ruleId: data.ruleId,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('bridge.runtime.updated', (data: BridgeRuntimeUpdatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'bridge.runtime.updated',
+          payload: {
+            trayModeEnabled: data.trayModeEnabled,
+            commandWhitelistCount: data.commandWhitelistCount,
           },
         });
       }),

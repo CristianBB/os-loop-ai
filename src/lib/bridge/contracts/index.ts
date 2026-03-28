@@ -98,6 +98,21 @@ export type {
   BridgeToolRecipeResolveFailure,
   BridgeToolRecipeResolveResponse,
   ToolInstallStrategy,
+  BridgeRequestContextSource,
+  BridgeRequestContext,
+  BridgeInstallDecision,
+  BridgeInstallRejectionReason,
+  BridgeSystemInstallAccepted,
+  BridgeSystemInstallRejected,
+  BridgeCommandDecision,
+  BridgeCommandRejectionCode,
+  BridgeCommandRejectionReason,
+  BridgeSystemExecuteAccepted,
+  BridgeSystemExecuteRejected,
+  BridgeWhitelistContextScope,
+  BridgeWhitelistRule,
+  BridgeCommandPermissionListResponse,
+  BridgeRuntimeResponse,
 } from './system';
 
 export type {
@@ -142,6 +157,12 @@ export type {
   BridgeSystemCommandCompletedPayload,
   BridgeSystemCommandFailedPayload,
   BridgeSystemCommandTerminatedPayload,
+  BridgeCommandPermissionPromptedPayload,
+  BridgeCommandPermissionAllowedOncePayload,
+  BridgeCommandPermissionAllowedAndWhitelistedPayload,
+  BridgeCommandPermissionRejectedPayload,
+  BridgeCommandWhitelistUpdatedPayload,
+  BridgeRuntimeUpdatedPayload,
 } from './events';
 
 export { BRIDGE_ROUTES, resolveRoutePath } from './routes';

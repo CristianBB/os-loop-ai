@@ -5,7 +5,7 @@
  * The web app opens the socket; the bridge never initiates callbacks.
  */
 
-// --- Event type union (exact 11 event names from spec) ---
+// --- Event type union ---
 
 export type BridgeWsEventType =
   | 'bridge.ready'
@@ -29,7 +29,13 @@ export type BridgeWsEventType =
   | 'system.command.stderr'
   | 'system.command.completed'
   | 'system.command.failed'
-  | 'system.command.terminated';
+  | 'system.command.terminated'
+  | 'system.command.permission.prompted'
+  | 'system.command.permission.allowed_once'
+  | 'system.command.permission.allowed_and_whitelisted'
+  | 'system.command.permission.rejected'
+  | 'system.command.whitelist.updated'
+  | 'bridge.runtime.updated';
 
 // --- Individual payload interfaces ---
 
@@ -155,6 +161,42 @@ export interface BridgeSystemCommandTerminatedPayload {
   readonly runId: string;
 }
 
+// --- Command permission event payloads ---
+
+export interface BridgeCommandPermissionPromptedPayload {
+  readonly requestId: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly reason: string;
+}
+
+export interface BridgeCommandPermissionAllowedOncePayload {
+  readonly requestId: string;
+  readonly runId: string;
+}
+
+export interface BridgeCommandPermissionAllowedAndWhitelistedPayload {
+  readonly requestId: string;
+  readonly runId: string;
+  readonly ruleId: string;
+}
+
+export interface BridgeCommandPermissionRejectedPayload {
+  readonly requestId: string;
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface BridgeCommandWhitelistUpdatedPayload {
+  readonly action: 'added' | 'removed';
+  readonly ruleId: string;
+}
+
+export interface BridgeRuntimeUpdatedPayload {
+  readonly trayModeEnabled: boolean;
+  readonly commandWhitelistCount: number;
+}
+
 // --- Payload map ---
 
 export interface BridgeWsEventPayloadMap {
@@ -180,6 +222,12 @@ export interface BridgeWsEventPayloadMap {
   'system.command.completed': BridgeSystemCommandCompletedPayload;
   'system.command.failed': BridgeSystemCommandFailedPayload;
   'system.command.terminated': BridgeSystemCommandTerminatedPayload;
+  'system.command.permission.prompted': BridgeCommandPermissionPromptedPayload;
+  'system.command.permission.allowed_once': BridgeCommandPermissionAllowedOncePayload;
+  'system.command.permission.allowed_and_whitelisted': BridgeCommandPermissionAllowedAndWhitelistedPayload;
+  'system.command.permission.rejected': BridgeCommandPermissionRejectedPayload;
+  'system.command.whitelist.updated': BridgeCommandWhitelistUpdatedPayload;
+  'bridge.runtime.updated': BridgeRuntimeUpdatedPayload;
 }
 
 // --- Generic event envelope ---
@@ -215,4 +263,10 @@ export const BRIDGE_WS_EVENT_TYPES: readonly BridgeWsEventType[] = [
   'system.command.completed',
   'system.command.failed',
   'system.command.terminated',
+  'system.command.permission.prompted',
+  'system.command.permission.allowed_once',
+  'system.command.permission.allowed_and_whitelisted',
+  'system.command.permission.rejected',
+  'system.command.whitelist.updated',
+  'bridge.runtime.updated',
 ] as const;

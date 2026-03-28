@@ -124,7 +124,7 @@ describe('Bridge scheduler exclusion (post-removal verification)', () => {
       expect(key.startsWith('SCHEDULER_')).toBe(false);
     }
 
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(22);
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(28);
     for (const eventType of BRIDGE_WS_EVENT_TYPES) {
       expect(eventType.startsWith('scheduler.')).toBe(false);
     }

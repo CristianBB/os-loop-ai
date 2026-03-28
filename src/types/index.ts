@@ -228,6 +228,7 @@ export type {
   SkillManifest,
   SkillRequiredMcpServer,
   SkillRequiredMcpTool,
+  BridgeRequirement,
 } from './skill-manifest';
 
 // Skill module

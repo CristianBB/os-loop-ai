@@ -85,7 +85,8 @@ import {
   createBrowserOAuthFlowInitiator,
   createInMemoryWasmCache,
 } from '@/lib/skills/runtime-adapters';
-import { resolveBinding } from '@/lib/vault/vault-management-service';
+import { resolveBinding, decryptSecret as decryptSecretFromVault } from '@/lib/vault/vault-management-service';
+import { getGlobalExecutionSecretTracker } from '@/lib/secrets';
 import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
 import { runCompaction } from '@/lib/conversations/compaction-service';
 import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
@@ -809,6 +810,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         const isBridgeSystemToolsCapable = () =>
           bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
 
+        const executionSecretTracker = getGlobalExecutionSecretTracker();
+
         toolRegistry.register(createSystemGetOsInfoHandler({
           getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
           getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
@@ -831,6 +834,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createSystemExecuteCommandHandler({
           executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
           isBridgeCapable: isBridgeSystemToolsCapable,
+          decryptSecret: (secretId) => decryptSecretFromVault(secretId as import('@/types').UUIDv7, deps.secretRepo),
+          executionSecretTracker,
         }));
         toolRegistry.register(createSystemListCommandRunsHandler({
           listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
@@ -839,6 +844,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createSystemGetCommandRunHandler({
           getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
           isBridgeCapable: isBridgeSystemToolsCapable,
+          executionSecretTracker,
         }));
         toolRegistry.register(createSystemTerminateCommandRunHandler({
           terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
@@ -1310,6 +1316,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         const isBridgeSystemToolsCapable = () =>
           bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
 
+        const executionSecretTracker = getGlobalExecutionSecretTracker();
+
         toolRegistry.register(createSystemGetOsInfoHandler({
           getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
           getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
@@ -1331,6 +1339,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createSystemExecuteCommandHandler({
           executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
           isBridgeCapable: isBridgeSystemToolsCapable,
+          decryptSecret: (secretId) => decryptSecretFromVault(secretId as import('@/types').UUIDv7, deps.secretRepo),
+          executionSecretTracker,
         }));
         toolRegistry.register(createSystemListCommandRunsHandler({
           listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
@@ -1339,6 +1349,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolRegistry.register(createSystemGetCommandRunHandler({
           getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
           isBridgeCapable: isBridgeSystemToolsCapable,
+          executionSecretTracker,
         }));
         toolRegistry.register(createSystemTerminateCommandRunHandler({
           terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),

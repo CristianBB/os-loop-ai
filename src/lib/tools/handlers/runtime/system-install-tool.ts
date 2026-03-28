@@ -35,6 +35,7 @@ export const SYSTEM_INSTALL_TOOL_MANIFEST: ToolManifest = {
         enum: ['recipe', 'custom'],
         description: 'Whether this install originates from a curated recipe or a custom proposal',
       },
+      timeoutMs: { type: 'number', description: 'Timeout in milliseconds', default: 300000 },
     },
     required: ['toolId', 'displayName', 'installMethod', 'reason', 'requestId', 'installSource'],
     additionalProperties: false,
@@ -44,7 +45,20 @@ export const SYSTEM_INSTALL_TOOL_MANIFEST: ToolManifest = {
     properties: {
       accepted: { type: 'boolean' },
       runId: { type: 'string' },
-      error: { type: 'string' },
+      decision: {
+        type: 'object',
+        properties: {
+          source: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
+      rejection: {
+        type: 'object',
+        properties: {
+          code: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
     },
   },
   permissions: [],
@@ -55,14 +69,30 @@ export const SYSTEM_INSTALL_TOOL_MANIFEST: ToolManifest = {
 export function createSystemInstallToolHandler(deps: SystemInstallToolDeps): ToolHandler {
   return {
     manifest: SYSTEM_INSTALL_TOOL_MANIFEST,
-    async execute(args: Record<string, unknown>, _context: ToolExecutionContext): Promise<unknown> {
+    async execute(args: Record<string, unknown>, context: ToolExecutionContext): Promise<unknown> {
       if (!deps.isBridgeCapable()) {
         return { error: 'Bridge with system_tools capability required' };
       }
-      const { installSource: _installSource, ...bridgeFields } = args as Record<string, unknown>;
-      const req = bridgeFields as unknown as BridgeSystemInstallRequest;
+      const req: BridgeSystemInstallRequest = {
+        toolId: args.toolId as string,
+        displayName: args.displayName as string,
+        installMethod: args.installMethod as BridgeSystemInstallRequest['installMethod'],
+        requestedVersion: (args.requestedVersion as string | null) ?? null,
+        reason: args.reason as string,
+        requestId: args.requestId as string,
+        timeoutMs: (args.timeoutMs as number) ?? 300000,
+        context: {
+          source: context.skillId ? 'skill' : 'agent_runtime',
+          skillId: context.skillId ?? null,
+          taskId: context.taskId ?? null,
+          runId: context.runId ?? null,
+        },
+      };
       const response = await deps.installSystemTool(req);
-      return { accepted: response.accepted, runId: response.runId };
+      if (response.accepted) {
+        return { accepted: true, runId: response.runId, decision: response.decision };
+      }
+      return { accepted: false, rejection: response.reason };
     },
   };
 }

@@ -1,10 +1,13 @@
 import type { ToolManifest, UUIDv7 } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 import type { BridgeCommandRunDetail } from '@/lib/bridge/contracts';
+import type { ExecutionSecretTracker } from '@/lib/secrets';
+import { redactString } from '@/lib/secrets';
 
 export interface SystemGetCommandRunDeps {
   getCommandRun: (runId: string) => Promise<BridgeCommandRunDetail>;
   isBridgeCapable: () => boolean;
+  executionSecretTracker?: ExecutionSecretTracker;
 }
 
 export const SYSTEM_GET_COMMAND_RUN_MANIFEST: ToolManifest = {
@@ -38,6 +41,8 @@ export const SYSTEM_GET_COMMAND_RUN_MANIFEST: ToolManifest = {
   networkRequirements: [],
 };
 
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'terminated']);
+
 export function createSystemGetCommandRunHandler(deps: SystemGetCommandRunDeps): ToolHandler {
   return {
     manifest: SYSTEM_GET_COMMAND_RUN_MANIFEST,
@@ -47,6 +52,26 @@ export function createSystemGetCommandRunHandler(deps: SystemGetCommandRunDeps):
       }
       const runId = args.runId as string;
       const detail = await deps.getCommandRun(runId);
+
+      let stdout = detail.stdout;
+      let stderr = detail.stderr;
+      let command = detail.command;
+
+      if (deps.executionSecretTracker) {
+        const redactionCtx = deps.executionSecretTracker.getRedactionContext(detail.runId);
+        if (redactionCtx) {
+          stdout = redactString(stdout, redactionCtx);
+          stderr = redactString(stderr, redactionCtx);
+          command = {
+            command: redactString(detail.command.command, redactionCtx),
+            args: detail.command.args.map((a) => redactString(a, redactionCtx)),
+          };
+        }
+        if (TERMINAL_STATUSES.has(detail.status)) {
+          deps.executionSecretTracker.cleanup(detail.runId);
+        }
+      }
+
       return {
         runId: detail.runId,
         kind: detail.kind,
@@ -54,10 +79,10 @@ export function createSystemGetCommandRunHandler(deps: SystemGetCommandRunDeps):
         startedAt: detail.startedAt,
         finishedAt: detail.finishedAt,
         requestId: detail.requestId,
-        command: detail.command,
+        command,
         exitCode: detail.exitCode,
-        stdout: detail.stdout,
-        stderr: detail.stderr,
+        stdout,
+        stderr,
         toolId: detail.toolId,
       };
     },

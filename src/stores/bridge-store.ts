@@ -27,6 +27,13 @@ export interface BridgeManagementState {
   autoReconnectEnabled: boolean;
 }
 
+export interface BridgeRuntimeState {
+  trayModeEnabled: boolean;
+  listeningPort: number | null;
+  defaultTimeoutMs: number;
+  commandWhitelistCount: number;
+}
+
 export interface BridgeStoreState extends BridgeManagementState {
   bridgeStatus: BridgeStatus;
   activationState: BridgeActivationState;
@@ -37,6 +44,7 @@ export interface BridgeStoreState extends BridgeManagementState {
   capabilities: readonly BridgeCapabilityName[];
   error: string | null;
   downloadUrl: string | null;
+  bridgeRuntime: BridgeRuntimeState;
 
   initialize(): Promise<void>;
   scan(): Promise<void>;
@@ -220,6 +228,12 @@ export function createBridgeStore(deps: BridgeStoreDeps): BridgeStore {
     configuredPort: deps.getConfiguredPort(),
     bridgeConfiguredByUser: false,
     autoReconnectEnabled: false,
+    bridgeRuntime: {
+      trayModeEnabled: false,
+      listeningPort: null,
+      defaultTimeoutMs: 300000,
+      commandWhitelistCount: 0,
+    },
 
     async initialize() {
       get().stopReconnectLoop();
@@ -367,6 +381,18 @@ export function createBridgeStore(deps: BridgeStoreDeps): BridgeStore {
         eventSource.connect();
         eventRelay.start();
 
+        eventUnsubscribers.push(
+          eventSource.onEvent('bridge.runtime.updated', (data: { trayModeEnabled: boolean; commandWhitelistCount: number }) => {
+            set({
+              bridgeRuntime: {
+                ...get().bridgeRuntime,
+                trayModeEnabled: data.trayModeEnabled,
+                commandWhitelistCount: data.commandWhitelistCount,
+              },
+            });
+          }),
+        );
+
         set({
           loading: false,
           sessionState: 'active',
@@ -375,6 +401,21 @@ export function createBridgeStore(deps: BridgeStoreDeps): BridgeStore {
           error: null,
         });
         updateBridgeStatus(set, 'active', null);
+
+        // Fetch bridge runtime info after connection is established (best-effort)
+        void Promise.resolve()
+          .then(() => httpClient.getBridgeRuntime())
+          .then((runtime) => {
+            set({
+              bridgeRuntime: {
+                trayModeEnabled: runtime.trayModeEnabled,
+                listeningPort: runtime.listeningPort,
+                defaultTimeoutMs: runtime.defaultTimeoutMs,
+                commandWhitelistCount: runtime.commandWhitelistCount,
+              },
+            });
+          })
+          .catch(() => { /* runtime info is best-effort */ });
       } catch (error) {
         set({
           loading: false,

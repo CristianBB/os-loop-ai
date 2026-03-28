@@ -5,6 +5,7 @@ import type {
   ScheduleDefinition,
   MissedRunPolicy,
   RetryPolicy,
+  SystemToolScope,
   UUIDv7,
   IsoDateString,
 } from '@/types';
@@ -69,6 +70,7 @@ export interface CreateTaskInput {
   schedule: ScheduleDefinition;
   missedRunPolicy: MissedRunPolicy;
   retryPolicy: RetryPolicy | null;
+  systemToolScope?: SystemToolScope | null;
 }
 
 export function makeCreateTaskInput(overrides?: Partial<CreateTaskInput>): CreateTaskInput {

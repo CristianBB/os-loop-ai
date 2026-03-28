@@ -46,6 +46,9 @@ import type {
   BridgeToolRecipeListResponse,
   BridgeToolRecipeResolveRequest,
   BridgeToolRecipeResolveResponse,
+  BridgeCommandPermissionListResponse,
+  BridgeWhitelistRule,
+  BridgeRuntimeResponse,
   RouteDefinition,
 } from '../contracts';
 
@@ -97,6 +100,14 @@ export interface BridgeHttpClient {
   listCommandRuns(): Promise<BridgeCommandRunListResponse>;
   getCommandRun(runId: string): Promise<BridgeCommandRunDetail>;
   terminateCommandRun(runId: string): Promise<BridgeCommandTerminateResponse>;
+
+  // Command Permissions
+  getCommandPermissions(): Promise<BridgeCommandPermissionListResponse>;
+  getCommandPermission(ruleId: string): Promise<BridgeWhitelistRule>;
+  deleteCommandPermission(ruleId: string): Promise<{ deleted: true }>;
+
+  // Bridge Runtime
+  getBridgeRuntime(): Promise<BridgeRuntimeResponse>;
 }
 
 // --- Dependencies ---
@@ -264,5 +275,17 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
       request<BridgeCommandRunDetail>(BRIDGE_ROUTES.SYSTEM_COMMAND_RUN, { params: { runId } }),
     terminateCommandRun: (runId) =>
       request<BridgeCommandTerminateResponse>(BRIDGE_ROUTES.SYSTEM_COMMAND_TERMINATE, { params: { runId } }),
+
+    // Command Permissions
+    getCommandPermissions: () =>
+      request<BridgeCommandPermissionListResponse>(BRIDGE_ROUTES.SYSTEM_PERMISSIONS_COMMANDS),
+    getCommandPermission: (ruleId) =>
+      request<BridgeWhitelistRule>(BRIDGE_ROUTES.SYSTEM_PERMISSIONS_COMMAND, { params: { ruleId } }),
+    deleteCommandPermission: (ruleId) =>
+      request<{ deleted: true }>(BRIDGE_ROUTES.SYSTEM_PERMISSIONS_COMMAND_DELETE, { params: { ruleId } }),
+
+    // Bridge Runtime
+    getBridgeRuntime: () =>
+      request<BridgeRuntimeResponse>(BRIDGE_ROUTES.BRIDGE_RUNTIME),
   };
 }

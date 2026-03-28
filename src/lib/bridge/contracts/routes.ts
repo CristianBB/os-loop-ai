@@ -59,6 +59,15 @@ export const BRIDGE_ROUTES = {
   SYSTEM_COMMANDS_RUNS:     { method: 'GET',    path: '/api/v1/system/commands/runs' },
   SYSTEM_COMMAND_RUN:       { method: 'GET',    path: '/api/v1/system/commands/runs/:runId' },
   SYSTEM_COMMAND_TERMINATE: { method: 'POST',   path: '/api/v1/system/commands/runs/:runId/terminate' },
+
+  // Command Permissions
+  SYSTEM_PERMISSIONS_COMMANDS:       { method: 'GET',    path: '/api/v1/system/permissions/commands' },
+  SYSTEM_PERMISSIONS_COMMAND:        { method: 'GET',    path: '/api/v1/system/permissions/commands/:ruleId' },
+  SYSTEM_PERMISSIONS_COMMAND_DELETE: { method: 'DELETE',  path: '/api/v1/system/permissions/commands/:ruleId' },
+  SYSTEM_PERMISSIONS_PROMPT_RESOLVE: { method: 'POST',   path: '/api/v1/system/permissions/prompts/:requestId/resolve' },
+
+  // Bridge Runtime
+  BRIDGE_RUNTIME:                    { method: 'GET',    path: '/api/v1/bridge/runtime' },
 } as const satisfies Record<string, RouteDefinition>;
 
 export type BridgeRouteName = keyof typeof BRIDGE_ROUTES;

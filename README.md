@@ -851,13 +851,38 @@ Each `CredentialBinding` has:
 4. The corresponding secret is decrypted using the in-memory `CryptoKey`.
 5. The decrypted value is passed to the execution context and never stored beyond that scope.
 
+### Secret Placeholder System
+
+The LLM never receives raw secret values. When the agent needs to reference a secret in a command, argument, or environment variable, it uses the placeholder syntax:
+
+```
+__OSL_SECRET[<secretId>]__
+```
+
+**Flow:**
+
+1. **LLM emits placeholders**: The agent uses `__OSL_SECRET[<vaultSecretId>]__` in `system_execute_command` arguments (command, args, env, workingDirectory).
+2. **Interpolation at execution boundary**: The `secret-interpolation-service` resolves all placeholders to actual decrypted values just before sending the request to the bridge. Original placeholder values are preserved as `commandTemplate`, `argsTemplate`, `envTemplate`, `workingDirectoryTemplate` fields on the bridge request.
+3. **Bridge whitelisting uses templates**: The bridge matches permissions against template fields (with placeholders), never against resolved secret values.
+4. **Output redaction**: All model-visible output is redacted before exposure. This includes stdout/stderr in `system_get_command_run` responses and event relay streams, the `command` block (command name + args) in `system_get_command_run` responses, command/args in `system.command.started` events, and command/args in `system.command.permission.prompted` events. The `secret-redaction-service` replaces any known secret values back to their `__OSL_SECRET[...]__` placeholders.
+5. **Tracking**: The `execution-secret-tracker` maps each `runId` to the set of secrets used during interpolation, enabling redaction for that run's output. Tracking is cleaned up when the run completes.
+
+| Service | Location | Purpose |
+|---|---|---|
+| `SecretInterpolationService` | `src/lib/secrets/secret-interpolation-service.ts` | Resolves `__OSL_SECRET[id]__` placeholders in strings/arrays/records via vault decryption |
+| `SecretRedactionService` | `src/lib/secrets/secret-redaction-service.ts` | Replaces known secret values back to placeholders in output text |
+| `ExecutionSecretTracker` | `src/lib/secrets/execution-secret-tracker.ts` | Maps runId → secrets for output redaction during command lifetime |
+| `GlobalExecutionSecretTracker` | `src/lib/secrets/global-execution-secret-tracker.ts` | Singleton tracker shared across tool handlers and event relay |
+
 ### Security Guarantees
 
 - Secrets **never** appear in planner context — the LLM only sees binding metadata (name, scope, target).
+- Secrets **never** appear in LLM-visible command output — stdout/stderr are redacted before exposure.
 - Secrets **never** appear in logs or event payloads.
 - Secrets **never** appear in skill manifests or exported packages.
 - Secrets **never** sync — vault data is device-local only.
 - Binding resolution happens at execution time only — no pre-loading or caching.
+- Bridge whitelist rules store templates (with placeholders), never resolved secret values.
 
 ### Services
 
@@ -1142,7 +1167,7 @@ const context = buildPlannerContext({
 The system prompt is assembled from three layers:
 
 1. **Core Agent Prompt** (`src/lib/runtime/core-agent-prompt.ts`): A static, code-defined prompt that gives the agent its product identity ("OS Loop AI"), architecture awareness (local-first, encrypted vault, etc.), and behavioral rules. This is a pure function — not a stored document — so the agent cannot self-modify its own truthfulness rules. The core prompt includes these sections:
-   - **Architecture** — local-first, encrypted vault, API key model
+   - **Architecture** — client-first, local-first, encrypted vault, API key model
    - **Operating Model** — persistent identity, memory continuity, action types, careful memory use
    - **Subsystems** — Memory, Vault, Skills, Marketplace (availability ≠ installed), Scheduler, Sync (doesn't define baseline), Voice (provider-dependent)
    - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
@@ -2379,6 +2404,18 @@ Skills can declare MCP requirements:
 - `requiredMcpServers`: servers that must be connected
 - `requiredMcpTools`: specific tools that must be available
 
+Skills can declare platform and bridge requirements:
+- `supportedPlatforms`: array of `BridgePlatform` (`"macos"`, `"windows"`, `"linux"`). Empty or absent means all platforms.
+- `bridgeRequirement`: `"never"` (default), `"optional"`, or `"required"`. Controls whether the OS Loop Bridge must be connected.
+
+Platform is resolved using bridge system info when available, with browser user-agent fallback. Incompatible skills are blocked from installation. Bridge-required skills are blocked from execution when the bridge is not connected.
+
+Skills declaring `compatibilityRequirements` with bridge capability names (e.g., `system_tools`, `filesystem`, `mcp_proxy`) are validated against the bridge's reported capabilities. If the bridge is not connected or lacks a required capability, the skill is marked incompatible.
+
+#### Tray Prompt Flow
+
+When the bridge has tray mode enabled (default), command execution and tool installation requests that don't match a whitelist rule are shown as approval prompts in the system tray. The user can approve (once or with whitelisting) or reject. Tool installations always prompt — they are never auto-whitelisted.
+
 ---
 
 ## MCP (Model Context Protocol) Server
@@ -2581,6 +2618,8 @@ The agent runtime is fully bridge-aware. The capability snapshot includes bridge
 - Includes a `### System Capabilities` subsection describing tool discovery, installation, command execution, and OS info resolution
 - Instructs the agent that tool installation and command execution always require user authorization
 - Instructs the agent that periodic tasks using system tools require approval at creation/modification time
+- Includes bridge rejection recovery guidance: when the bridge rejects an operation, the agent explains the rejection, offers alternatives, and continues helping
+- Includes timeout guidance: default 300s, adjustable via timeoutMs for long-running operations
 - When bridge is absent, explains what capabilities require the bridge and directs to `bridge_get_download_link`
 - Instructs the agent to reason about the OS (via `system_get_os_info`) before proposing install methods or tool variants
 

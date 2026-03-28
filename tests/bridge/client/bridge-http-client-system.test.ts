@@ -84,7 +84,7 @@ describe('BridgeHttpClient system routes', () => {
   });
 
   it('installSystemTool sends POST with body', async () => {
-    mockFetchJson({ accepted: true, runId: 'run-001' });
+    mockFetchJson({ accepted: true, runId: 'run-001', decision: { source: 'user_allow_once', message: '' } });
 
     const client = makeClient();
     const result = await client.installSystemTool({
@@ -94,10 +94,13 @@ describe('BridgeHttpClient system routes', () => {
       requestedVersion: null,
       reason: 'search tool',
       requestId: 'req-001',
+      timeoutMs: 300000,
     });
 
     expect(result.accepted).toBe(true);
-    expect(result.runId).toBe('run-001');
+    if (result.accepted) {
+      expect(result.runId).toBe('run-001');
+    }
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe('http://127.0.0.1:47832/api/v1/system/tools/install');
     expect(init.method).toBe('POST');
@@ -107,7 +110,7 @@ describe('BridgeHttpClient system routes', () => {
   // --- System Commands ---
 
   it('executeSystemCommand sends POST with body', async () => {
-    mockFetchJson({ accepted: true, runId: 'run-002' });
+    mockFetchJson({ accepted: true, runId: 'run-002', decision: { source: 'whitelist', message: '' } });
 
     const client = makeClient();
     const result = await client.executeSystemCommand({
@@ -121,7 +124,9 @@ describe('BridgeHttpClient system routes', () => {
     });
 
     expect(result.accepted).toBe(true);
-    expect(result.runId).toBe('run-002');
+    if (result.accepted) {
+      expect(result.runId).toBe('run-002');
+    }
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe('http://127.0.0.1:47832/api/v1/system/commands/execute');
     expect(init.method).toBe('POST');

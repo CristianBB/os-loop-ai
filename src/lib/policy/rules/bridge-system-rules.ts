@@ -35,20 +35,12 @@ export const systemInstallToolRule: UnifiedPolicyRule = {
       };
     }
 
-    const installSource = context.toolArgs?.installSource;
-    if (installSource === 'custom') {
-      return {
-        outcome: 'require_user_approval',
-        reasonCode: 'system_custom_install_requires_approval',
-        message: 'Custom tool installation (no curated recipe available) requires user approval',
-        matchedRule: this.id,
-      };
-    }
-
+    // Bridge is the permission authority — always allow sending the request.
+    // The bridge itself will prompt the user and may reject.
     return {
-      outcome: 'require_user_approval',
-      reasonCode: 'system_install_requires_approval',
-      message: 'Installing a system tool requires user approval',
+      outcome: 'allow',
+      reasonCode: 'bridge_delegates_permission',
+      message: 'Bridge handles install approval decisions',
       matchedRule: this.id,
     };
   },
@@ -67,20 +59,12 @@ export const systemExecuteCommandRule: UnifiedPolicyRule = {
       };
     }
 
-    const command = context.toolArgs?.command;
-    if (typeof command === 'string' && context.whitelistedCommands?.has(command.trim().toLowerCase())) {
-      return {
-        outcome: 'allow',
-        reasonCode: 'command_whitelisted',
-        message: '',
-        matchedRule: this.id,
-      };
-    }
-
+    // Bridge is the permission authority — whitelist matching and user
+    // approval are handled bridge-side. Always allow sending the request.
     return {
-      outcome: 'require_user_approval',
-      reasonCode: 'system_execute_requires_approval',
-      message: 'Executing a system command requires user approval',
+      outcome: 'allow',
+      reasonCode: 'bridge_delegates_permission',
+      message: 'Bridge handles command permission decisions',
       matchedRule: this.id,
     };
   },

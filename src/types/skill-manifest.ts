@@ -144,6 +144,12 @@ export interface SkillRequiredBinding {
   oauthProviderId?: string;
 }
 
+// --- Platform & bridge requirement ---
+
+import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
+
+export type BridgeRequirement = 'never' | 'optional' | 'required';
+
 // --- The expanded manifest ---
 
 export interface SkillRequiredMcpServer {
@@ -175,4 +181,6 @@ export interface SkillManifest {
   sandbox: SkillSandboxRequirements;
   requiredMcpServers?: SkillRequiredMcpServer[];
   requiredMcpTools?: SkillRequiredMcpTool[];
+  supportedPlatforms?: BridgePlatform[];
+  bridgeRequirement?: BridgeRequirement;
 }

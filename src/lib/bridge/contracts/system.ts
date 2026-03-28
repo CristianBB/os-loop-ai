@@ -74,6 +74,17 @@ export interface BridgeSystemLocateResponse {
   readonly tools: readonly BridgeSystemToolEntry[];
 }
 
+// --- Request context (provenance) ---
+
+export type BridgeRequestContextSource = 'agent_runtime' | 'skill' | 'periodic_task';
+
+export interface BridgeRequestContext {
+  readonly source: BridgeRequestContextSource;
+  readonly skillId: string | null;
+  readonly taskId: string | null;
+  readonly runId: string | null;
+}
+
 // --- POST /api/v1/system/tools/install ---
 
 export interface BridgeSystemInstallMethod {
@@ -90,28 +101,111 @@ export interface BridgeSystemInstallRequest {
   readonly reason: string;
   readonly requestId: string;
   readonly verifyCommand?: { readonly command: string; readonly args: readonly string[] };
+  readonly timeoutMs?: number;
+  readonly context?: BridgeRequestContext;
 }
 
-export interface BridgeSystemInstallResponse {
+export interface BridgeInstallDecision {
+  readonly source: string;
+  readonly message: string;
+}
+
+export interface BridgeInstallRejectionReason {
+  readonly code: 'rejected_by_user' | 'bridge_policy_denied' | 'invalid_request';
+  readonly message: string;
+}
+
+export interface BridgeSystemInstallAccepted {
   readonly accepted: true;
   readonly runId: string;
+  readonly decision: BridgeInstallDecision;
 }
+
+export interface BridgeSystemInstallRejected {
+  readonly accepted: false;
+  readonly reason: BridgeInstallRejectionReason;
+}
+
+export type BridgeSystemInstallResponse =
+  | BridgeSystemInstallAccepted
+  | BridgeSystemInstallRejected;
 
 // --- POST /api/v1/system/commands/execute ---
 
 export interface BridgeSystemExecuteRequest {
   readonly command: string;
   readonly args: readonly string[];
+  readonly commandTemplate?: string;
+  readonly argsTemplate?: readonly string[];
   readonly workingDirectory: string | null;
+  readonly workingDirectoryTemplate?: string | null;
   readonly env: Readonly<Record<string, string>>;
+  readonly envTemplate?: Readonly<Record<string, string>>;
   readonly reason: string;
   readonly requestId: string;
   readonly timeoutMs: number;
+  readonly context?: BridgeRequestContext;
 }
 
-export interface BridgeSystemExecuteResponse {
+export interface BridgeCommandDecision {
+  readonly source: string;
+  readonly message: string;
+}
+
+export type BridgeCommandRejectionCode =
+  | 'rejected_by_user'
+  | 'bridge_policy_denied'
+  | 'invalid_request';
+
+export interface BridgeCommandRejectionReason {
+  readonly code: BridgeCommandRejectionCode;
+  readonly message: string;
+}
+
+export interface BridgeSystemExecuteAccepted {
   readonly accepted: true;
   readonly runId: string;
+  readonly decision: BridgeCommandDecision;
+}
+
+export interface BridgeSystemExecuteRejected {
+  readonly accepted: false;
+  readonly reason: BridgeCommandRejectionReason;
+}
+
+export type BridgeSystemExecuteResponse =
+  | BridgeSystemExecuteAccepted
+  | BridgeSystemExecuteRejected;
+
+// --- GET /api/v1/system/permissions/commands ---
+
+export interface BridgeWhitelistContextScope {
+  readonly source: string;
+  readonly skillId: string | null;
+}
+
+export interface BridgeWhitelistRule {
+  readonly ruleId: string;
+  readonly commandTemplate: string;
+  readonly argsTemplate: readonly string[];
+  readonly workingDirectoryTemplate: string | null;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  readonly createdBy: string;
+  readonly contextScope: BridgeWhitelistContextScope;
+}
+
+export interface BridgeCommandPermissionListResponse {
+  readonly rules: readonly BridgeWhitelistRule[];
+}
+
+// --- GET /api/v1/bridge/runtime ---
+
+export interface BridgeRuntimeResponse {
+  readonly trayModeEnabled: boolean;
+  readonly listeningPort: number;
+  readonly defaultTimeoutMs: number;
+  readonly commandWhitelistCount: number;
 }
 
 // --- GET /api/v1/system/commands/runs ---

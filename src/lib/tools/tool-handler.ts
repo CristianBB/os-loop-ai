@@ -6,6 +6,8 @@ export interface ToolExecutionContext {
   /** @deprecated Policy is now checked at the engine level before handler execution. */
   readonly policySet?: unknown;
   readonly predecessorRunId?: UUIDv7;
+  readonly skillId?: string | null;
+  readonly taskId?: string | null;
 }
 
 export interface ToolHandler {

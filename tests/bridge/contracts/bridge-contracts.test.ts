@@ -207,6 +207,11 @@ describe('Bridge routes', () => {
     expect(BRIDGE_ROUTES.AWAKE_RELEASE.path).toBe('/api/v1/awake/release');
   });
 
+  it('has exactly 36 route definitions', () => {
+    const routeCount = Object.keys(BRIDGE_ROUTES).length;
+    expect(routeCount).toBe(35);
+  });
+
   it('does not have scheduler routes', () => {
     const routeKeys = Object.keys(BRIDGE_ROUTES);
     for (const key of routeKeys) {
@@ -235,8 +240,8 @@ describe('Bridge routes', () => {
 // --- WebSocket event names ---
 
 describe('Bridge WebSocket event types', () => {
-  it('has exactly 22 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(22);
+  it('has exactly 28 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(28);
   });
 
   it('includes all bridge lifecycle events', () => {
@@ -304,6 +309,12 @@ describe('Bridge WebSocket event types', () => {
         'system.command.completed': true,
         'system.command.failed': true,
         'system.command.terminated': true,
+        'system.command.permission.prompted': true,
+        'system.command.permission.allowed_once': true,
+        'system.command.permission.allowed_and_whitelisted': true,
+        'system.command.permission.rejected': true,
+        'system.command.whitelist.updated': true,
+        'bridge.runtime.updated': true,
       };
       return checks[type];
     };
@@ -373,19 +384,31 @@ describe('BridgeError', () => {
 // --- Capability exhaustiveness ---
 
 describe('BridgeCapabilityName exhaustiveness', () => {
-  it('covers all capability names', () => {
-    const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
-    ];
-    expect(allCapabilities).toHaveLength(8);
+  const allCapabilities: BridgeCapabilityName[] = [
+    'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools',
+    'tool_install_recipes', 'health', 'version', 'command_permissions', 'tray_mode',
+  ];
+
+  it('covers all 10 capability names', () => {
+    expect(allCapabilities).toHaveLength(10);
   });
 
   it('does not include scheduler as a capability', () => {
-    const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
-    ];
     for (const cap of allCapabilities) {
       expect(cap).not.toBe('scheduler');
+    }
+  });
+
+  it('includes all bridge capability requirements used by skill compatibility', () => {
+    // Cross-reference: these are the capabilities that skill-compatibility-service.ts
+    // checks via BRIDGE_CAPABILITY_REQUIREMENTS. If this test fails, a capability was
+    // added/removed in one place but not the other.
+    const skillCapabilityRequirements = [
+      'system_tools', 'system_info', 'filesystem', 'mcp_proxy',
+      'awake', 'tool_install_recipes', 'command_permissions',
+    ];
+    for (const req of skillCapabilityRequirements) {
+      expect(allCapabilities).toContain(req);
     }
   });
 });

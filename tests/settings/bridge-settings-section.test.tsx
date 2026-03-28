@@ -25,7 +25,7 @@ const HEALTH_RESPONSE: BridgeHealthResponse = {
 };
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'command_permissions', 'tray_mode', 'health', 'version',
 ];
 
 function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<BridgeStoreState> {
@@ -42,6 +42,12 @@ function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<Br
     capabilities: [],
     error: null,
     downloadUrl: 'https://downloads.osloop.ai/bridge/latest/osloop-bridge-macos-universal.dmg',
+    bridgeRuntime: {
+      trayModeEnabled: false,
+      listeningPort: null,
+      defaultTimeoutMs: 300000,
+      commandWhitelistCount: 0,
+    },
     initialize: vi.fn(),
     scan: vi.fn(),
     connect: vi.fn(),

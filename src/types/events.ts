@@ -87,7 +87,13 @@ export type RuntimeEventType =
   | 'system.command.stderr'
   | 'system.command.completed'
   | 'system.command.failed'
-  | 'system.command.terminated';
+  | 'system.command.terminated'
+  | 'system.command.permission.prompted'
+  | 'system.command.permission.allowed_once'
+  | 'system.command.permission.allowed_and_whitelisted'
+  | 'system.command.permission.rejected'
+  | 'system.command.whitelist.updated'
+  | 'bridge.runtime.updated';
 
 // --- Payload interfaces for each event type ---
 
@@ -619,6 +625,42 @@ export interface SystemCommandTerminatedPayload {
   runId: string;
 }
 
+// --- Command permission event payloads ---
+
+export interface SystemCommandPermissionPromptedPayload {
+  requestId: string;
+  command: string;
+  args: string[];
+  reason: string;
+}
+
+export interface SystemCommandPermissionAllowedOncePayload {
+  requestId: string;
+  runId: string;
+}
+
+export interface SystemCommandPermissionAllowedAndWhitelistedPayload {
+  requestId: string;
+  runId: string;
+  ruleId: string;
+}
+
+export interface SystemCommandPermissionRejectedPayload {
+  requestId: string;
+  code: string;
+  message: string;
+}
+
+export interface SystemCommandWhitelistUpdatedPayload {
+  action: 'added' | 'removed';
+  ruleId: string;
+}
+
+export interface BridgeRuntimeUpdatedPayload {
+  trayModeEnabled: boolean;
+  commandWhitelistCount: number;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -706,6 +748,12 @@ export interface RuntimeEventPayloadMap {
   'system.command.completed': SystemCommandCompletedPayload;
   'system.command.failed': SystemCommandFailedPayload;
   'system.command.terminated': SystemCommandTerminatedPayload;
+  'system.command.permission.prompted': SystemCommandPermissionPromptedPayload;
+  'system.command.permission.allowed_once': SystemCommandPermissionAllowedOncePayload;
+  'system.command.permission.allowed_and_whitelisted': SystemCommandPermissionAllowedAndWhitelistedPayload;
+  'system.command.permission.rejected': SystemCommandPermissionRejectedPayload;
+  'system.command.whitelist.updated': SystemCommandWhitelistUpdatedPayload;
+  'bridge.runtime.updated': BridgeRuntimeUpdatedPayload;
 }
 
 // --- Generic typed event envelope ---
@@ -810,3 +858,9 @@ export type SystemCommandStderrEvent = RuntimeEventOf<'system.command.stderr'>;
 export type SystemCommandCompletedEvent = RuntimeEventOf<'system.command.completed'>;
 export type SystemCommandFailedEvent = RuntimeEventOf<'system.command.failed'>;
 export type SystemCommandTerminatedEvent = RuntimeEventOf<'system.command.terminated'>;
+export type SystemCommandPermissionPromptedEvent = RuntimeEventOf<'system.command.permission.prompted'>;
+export type SystemCommandPermissionAllowedOnceEvent = RuntimeEventOf<'system.command.permission.allowed_once'>;
+export type SystemCommandPermissionAllowedAndWhitelistedEvent = RuntimeEventOf<'system.command.permission.allowed_and_whitelisted'>;
+export type SystemCommandPermissionRejectedEvent = RuntimeEventOf<'system.command.permission.rejected'>;
+export type SystemCommandWhitelistUpdatedEvent = RuntimeEventOf<'system.command.whitelist.updated'>;
+export type BridgeRuntimeUpdatedEvent = RuntimeEventOf<'bridge.runtime.updated'>;

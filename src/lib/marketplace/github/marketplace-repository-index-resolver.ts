@@ -18,6 +18,9 @@ interface ManifestWithMeta {
   version: string;
   author: string;
   tags?: string[];
+  compatibilityRequirements?: string[];
+  supportedPlatforms?: string[];
+  bridgeRequirement?: string;
 }
 
 function rawUrl(coords: GitHubRepoCoordinates, path: string): string {
@@ -61,6 +64,9 @@ async function resolveViaContentsApi(
         author: manifest.author,
         folderPath: dir.path,
         tags: manifest.tags ?? [],
+        compatibilityRequirements: manifest.compatibilityRequirements,
+        supportedPlatforms: manifest.supportedPlatforms,
+        bridgeRequirement: manifest.bridgeRequirement,
       });
     } catch {
       // Skip skills with missing or invalid manifest

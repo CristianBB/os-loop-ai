@@ -112,6 +112,7 @@ import {
   createBridgeEventRelay,
   ensureBridgeServer,
 } from '@/lib/bridge';
+import { getGlobalExecutionSecretTracker } from '@/lib/secrets';
 import { createBridgeStore } from '@/stores/bridge-store';
 import { BridgeStoreContext } from '@/stores/bridge-store-context';
 import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
@@ -321,6 +322,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           runtimeEventBus: bus,
           idGen: generateId,
           tsGen: generateTimestamp,
+          executionSecretTracker: getGlobalExecutionSecretTracker(),
         }),
       detectPlatform: detectBridgePlatform,
       loadManagementState: async () => {

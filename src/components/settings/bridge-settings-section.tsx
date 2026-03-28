@@ -21,7 +21,7 @@ import { CommandRunsPanel } from '@/components/bridge/command-runs-panel';
 import { CommandWhitelistSection } from './command-whitelist-section';
 
 const ALL_CAPABILITIES: readonly BridgeCapabilityName[] = [
-  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
+  'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'command_permissions', 'tray_mode', 'health', 'version',
 ];
 
 const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
@@ -31,6 +31,8 @@ const CAPABILITY_LABELS: Record<BridgeCapabilityName, string> = {
   system_info: 'System Info',
   system_tools: 'System Tools',
   tool_install_recipes: 'Install Recipes',
+  command_permissions: 'Command Permissions',
+  tray_mode: 'Tray Mode',
   health: 'Health',
   version: 'Version',
 };
@@ -42,6 +44,8 @@ const CAPABILITY_DESCRIPTIONS: Record<BridgeCapabilityName, string> = {
   system_info: 'Queries OS, shell, and package manager information',
   system_tools: 'Discovers, installs, and manages local developer tools',
   tool_install_recipes: 'Curated tool install recipes for known developer tools',
+  command_permissions: 'Bridge-side command whitelist and permission management',
+  tray_mode: 'Bridge tray mode for background operation and user prompts',
   health: 'Bridge health and availability monitoring',
   version: 'Bridge version reporting',
 };

@@ -22,6 +22,12 @@ function makeBridgeStore(overrides: Partial<BridgeStoreState> = {}): StoreApi<Br
     capabilities: [],
     error: null,
     downloadUrl: null,
+    bridgeRuntime: {
+      trayModeEnabled: false,
+      listeningPort: null,
+      defaultTimeoutMs: 300000,
+      commandWhitelistCount: 0,
+    },
     initialize: vi.fn(),
     scan: vi.fn(),
     connect: vi.fn(),

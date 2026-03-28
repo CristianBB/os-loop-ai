@@ -66,6 +66,53 @@ describe('buildCoreAgentPrompt — bridge recipe awareness', () => {
     expect(prompt).not.toContain('Tool Installation');
   });
 
+  it('includes bridge rejection recovery guidance when bridge connected with system_tools', () => {
+    const prompt = buildCoreAgentPrompt({
+      ...BASE_PARAMS,
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_tools', 'system_info'],
+    });
+
+    expect(prompt).toContain('Bridge Rejection Recovery');
+    expect(prompt).toMatch(/do not retry.*immediately/i);
+    expect(prompt).toMatch(/alternatives/i);
+    expect(prompt).toContain('bridge_policy_denied');
+    expect(prompt).toContain('rejected_by_user');
+  });
+
+  it('includes timeout guidance when system_tools is available', () => {
+    const prompt = buildCoreAgentPrompt({
+      ...BASE_PARAMS,
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_tools', 'system_info'],
+    });
+
+    expect(prompt).toMatch(/timeout/i);
+    expect(prompt).toMatch(/300 seconds|5 minutes/i);
+    expect(prompt).toContain('timeoutMs');
+  });
+
+  it('does not include rejection recovery when bridge is not connected', () => {
+    const prompt = buildCoreAgentPrompt({
+      ...BASE_PARAMS,
+      bridgeConnected: false,
+    });
+
+    expect(prompt).not.toContain('Bridge Rejection Recovery');
+  });
+
+  it('includes tray prompt flow guidance when system_tools is available', () => {
+    const prompt = buildCoreAgentPrompt({
+      ...BASE_PARAMS,
+      bridgeConnected: true,
+      bridgeCapabilities: ['system_tools', 'system_info'],
+    });
+
+    expect(prompt).toContain('Tray Prompt Flow');
+    expect(prompt).toMatch(/tray mode/i);
+    expect(prompt).toMatch(/approval prompt/i);
+  });
+
   it('explains the fixed configured port and reconnect model', () => {
     const prompt = buildCoreAgentPrompt({
       ...BASE_PARAMS,
