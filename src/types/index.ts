@@ -229,6 +229,7 @@ export type {
   SkillRequiredMcpServer,
   SkillRequiredMcpTool,
   BridgeRequirement,
+  SkillWorkspaceSupport,
 } from './skill-manifest';
 
 // Skill module
@@ -248,6 +249,7 @@ export type {
   SkillHostWasm,
   SkillHostLog,
   SkillHostFilesystem,
+  SkillHostWorkspace,
   SkillHostCapabilities,
   SkillModuleExports,
   SkillModuleExecutionResult,
@@ -465,6 +467,25 @@ export type {
   McpCapabilityCacheRecord,
   McpToolCallAuditEntry,
 } from './mcp';
+
+// Skill Workspace
+export type {
+  SkillWorkspaceStatus,
+  SkillWorkspace,
+  SkillWorkspaceArtifactStatus,
+  SkillWorkspaceArtifact,
+  SkillWorkspaceApprovalRef,
+} from './skill-workspace';
+
+// Skill Workspace Operations
+export type {
+  CreateWorkspaceParams,
+  UpdateWorkspaceParams,
+  CreateArtifactParams,
+  UpdateArtifactParams,
+  AttachApprovalRefParams,
+  SkillWorkspaceOperations,
+} from './skill-workspace-operations';
 
 // Filesystem
 export type {

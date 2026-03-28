@@ -200,7 +200,26 @@ describe('SkillRegistry', () => {
         description: def.description,
         capabilities: ['test-capability'],
         inputSchema: {},
+        workspaceSupport: 'none',
       });
+    });
+
+    it('returns workspaceSupport in summaries when manifest declares it', () => {
+      const def = makeDefinition({ slug: 'ws-skill' });
+      const ver = makeVersion(def.id, {
+        manifest: { ...fullManifest, workspaceSupport: 'required', workspaceSchemaVersion: '1.0.0' },
+      });
+      const inst = makeInstance(def.id, ver.id, { instanceKey: 'ws-skill', displayName: 'WS Skill' });
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].workspaceSupport).toBe('required');
+    });
+
+    it('defaults workspaceSupport to none when manifest omits it', () => {
+      const { def, ver, inst } = makeTriple('no-ws-skill');
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].workspaceSupport).toBe('none');
     });
 
     it('throws on duplicate slug', () => {

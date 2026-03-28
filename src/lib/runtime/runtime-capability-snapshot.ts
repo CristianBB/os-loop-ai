@@ -1,4 +1,4 @@
-import type { LlmProvider, AgentSettings } from '@/types';
+import type { LlmProvider, AgentSettings, SkillWorkspaceSupport } from '@/types';
 import type { BridgeStatus, BridgeCapabilityName, BridgeActivationState } from '@/lib/bridge/contracts';
 
 export type CapabilityState = 'active' | 'not_configured' | 'unavailable';
@@ -43,7 +43,8 @@ export interface RuntimeCapabilitySnapshot {
   bridgeConnected: boolean;
   bridgeRawStatus: BridgeStatus;
   tools: Array<{ name: string; description: string }>;
-  skills: Array<{ name: string; description: string; capabilities: string[] }>;
+  skills: Array<{ name: string; description: string; capabilities: string[]; workspaceSupport: SkillWorkspaceSupport }>;
+  activeWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }>;
   mcpServers: McpServerSummaryEntry[];
   filesystemHandleCount: number;
   schedulerTaskCount: number;
@@ -62,7 +63,9 @@ export interface RuntimeCapabilitySnapshotInput {
     description: string;
     capabilities: string[];
     inputSchema: Record<string, unknown>;
+    workspaceSupport?: SkillWorkspaceSupport;
   }>;
+  activeWorkspaces?: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }>;
   memoryCount: number;
   hasApiKey: boolean;
   vaultHasSecrets: boolean;
@@ -331,7 +334,9 @@ export function buildRuntimeCapabilitySnapshot(
       name: s.name,
       description: s.description,
       capabilities: s.capabilities,
+      workspaceSupport: s.workspaceSupport ?? 'none',
     })),
+    activeWorkspaces: input.activeWorkspaces ?? [],
     mcpServers: input.mcpServers ?? [],
     filesystemHandleCount: input.filesystemHandleCount ?? 0,
     schedulerTaskCount: input.schedulerTaskCount ?? 0,
@@ -432,12 +437,20 @@ export function formatCapabilitySnapshotForPrompt(
     const skillLines = snapshot.skills
       .map((s) => {
         const caps = s.capabilities.length > 0 ? ` [${s.capabilities.join(', ')}]` : '';
-        return `- ${s.name}: ${s.description}${caps}`;
+        const ws = s.workspaceSupport !== 'none' ? ` (workspace: ${s.workspaceSupport})` : '';
+        return `- ${s.name}: ${s.description}${caps}${ws}`;
       })
       .join('\n');
     sections.push(`\n### Installed Skills\n${skillLines}`);
   } else {
     sections.push('\n### Installed Skills\n(none)');
+  }
+
+  if (snapshot.activeWorkspaces.length > 0) {
+    const wsLines = snapshot.activeWorkspaces
+      .map((w) => `- ${w.name} (skill: ${w.skillName}) [${w.status}]${w.currentPhase ? ` phase: ${w.currentPhase}` : ''}`)
+      .join('\n');
+    sections.push(`\n### Active Workspaces\n${wsLines}`);
   }
 
   return sections.join('\n');

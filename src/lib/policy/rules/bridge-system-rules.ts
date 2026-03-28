@@ -59,12 +59,12 @@ export const systemExecuteCommandRule: UnifiedPolicyRule = {
       };
     }
 
-    // Bridge is the permission authority — whitelist matching and user
-    // approval are handled bridge-side. Always allow sending the request.
+    // Bridge is the permission authority — always allow sending the request.
+    // The bridge itself will prompt the user and may reject.
     return {
       outcome: 'allow',
       reasonCode: 'bridge_delegates_permission',
-      message: 'Bridge handles command permission decisions',
+      message: 'Bridge handles command approval decisions',
       matchedRule: this.id,
     };
   },

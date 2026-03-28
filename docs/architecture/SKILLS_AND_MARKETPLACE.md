@@ -46,6 +46,8 @@ interface SkillManifest {
   inputSchema: Record<string, unknown>;     // JSON Schema for skill input
   outputSchema: Record<string, unknown>;    // JSON Schema for skill output
   compatibilityRequirements: string[];      // Environment requirements (e.g., ['web-crypto'])
+  workspaceSupport?: 'none' | 'optional' | 'required';  // Workspace support level (default: 'none')
+  workspaceSchemaVersion?: string | null;   // Semver version of workspace state schema
 }
 
 interface RequiredBinding {
@@ -158,6 +160,7 @@ The `host` object exposes only what the skill's manifest declares:
 | `tools` | `SkillHostTools` | Invoke other registered tools (model-facing primitive) |
 | `wasm` | `SkillHostWASM` | Load and execute WASM modules (source-first model) |
 | `log` | `SkillHostLog` | Structured logging |
+| `workspace` | `SkillHostWorkspace` | Workspace CRUD, artifact management, approval ref attachment (see [SKILL_WORKSPACE.md](./SKILL_WORKSPACE.md)) |
 
 Each capability is instantiated per-execution with the skill's ID and manifest, ensuring isolation. Secrets are resolved at execution time (vault must be unlocked). Execution is time-limited (configurable timeout, default 30 seconds). Results are returned to the runtime loop as observations.
 
@@ -375,3 +378,6 @@ This order is **mandatory** and **not configurable**. It enforces reuse over gen
 | `skillUpdateRecords` | `id` | Skill version update records (includes `sourceRepositoryId`, `sourceRepositoryUrl`) |
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata (`MarketplaceRepositorySkillRef`) |
 | `repositorySources` | `id` | Marketplace repository sources (`MarketplaceRepositorySource`) |
+| `skillWorkspaces` | `id` | Skill workspace instances (indexed by `skillId`, `status`, `name`) |
+| `skillWorkspaceArtifacts` | `id` | Workspace artifacts (indexed by `workspaceId`, `skillId`, `status`) |
+| `skillWorkspaceApprovalRefs` | `id` | Workspace-to-approval linkage (indexed by `workspaceId`, `approvalId`) |

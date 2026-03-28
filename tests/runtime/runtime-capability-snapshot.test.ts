@@ -152,11 +152,42 @@ describe('buildRuntimeCapabilitySnapshot', () => {
   it('passes skills through correctly', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(
       makeInput({
-        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text'] }],
+        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text'], workspaceSupport: 'none' }],
       }),
     );
     expect(snapshot.skills).toHaveLength(1);
     expect(snapshot.skills[0].name).toBe('summarize');
+  });
+
+  it('includes workspaceSupport in skill entries', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        skillSummaries: [
+          { id: 's1', name: 'ws-skill', description: 'Workspace skill', capabilities: [], workspaceSupport: 'required' },
+          { id: 's2', name: 'no-ws', description: 'No workspace', capabilities: [], workspaceSupport: 'none' },
+        ],
+      }),
+    );
+    expect(snapshot.skills[0].workspaceSupport).toBe('required');
+    expect(snapshot.skills[1].workspaceSupport).toBe('none');
+  });
+
+  it('includes activeWorkspaces when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaces: [
+          { workspaceId: 'ws-1', skillId: 's1', skillName: 'project-tracker', name: 'My Project', status: 'active', currentPhase: 'planning' },
+        ],
+      }),
+    );
+    expect(snapshot.activeWorkspaces).toHaveLength(1);
+    expect(snapshot.activeWorkspaces[0].name).toBe('My Project');
+    expect(snapshot.activeWorkspaces[0].currentPhase).toBe('planning');
+  });
+
+  it('defaults activeWorkspaces to empty array', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.activeWorkspaces).toEqual([]);
   });
 
   it('includes onboardingStage from input', () => {
@@ -406,12 +437,57 @@ describe('formatCapabilitySnapshotForPrompt', () => {
   it('lists installed skills with capabilities', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(
       makeInput({
-        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text', 'analysis'] }],
+        skillSummaries: [{ id: 's1', name: 'summarize', description: 'Summarize text', capabilities: ['text', 'analysis'], workspaceSupport: 'none' }],
       }),
     );
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).toContain('summarize');
     expect(text).toContain('text, analysis');
+  });
+
+  it('includes Active Workspaces section when workspaces exist', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaces: [
+          { workspaceId: 'ws-1', skillId: 's1', skillName: 'project-tracker', name: 'My Project', status: 'active', currentPhase: 'planning' },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('### Active Workspaces');
+    expect(text).toContain('My Project');
+    expect(text).toContain('project-tracker');
+    expect(text).toContain('phase: planning');
+  });
+
+  it('omits Active Workspaces section when no workspaces', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('### Active Workspaces');
+  });
+
+  it('includes workspace support indicator for skills', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        skillSummaries: [
+          { id: 's1', name: 'ws-skill', description: 'WS skill', capabilities: ['test'], workspaceSupport: 'required' },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('workspace: required');
+  });
+
+  it('omits workspace indicator for skills with workspaceSupport=none', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        skillSummaries: [
+          { id: 's1', name: 'simple', description: 'Simple skill', capabilities: ['test'], workspaceSupport: 'none' },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('workspace:');
   });
 
   it('shows not_configured state for sync when disabled', () => {

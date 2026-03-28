@@ -16,6 +16,9 @@ import { BindingSetupStatus } from './binding-setup-status';
 import { VersionList } from './version-list';
 import { InstanceList } from './instance-list';
 import { InstanceDetail } from './instance-detail';
+import { SkillWorkspaceList } from './skill-workspace-list';
+import { CreateWorkspaceDialog } from './create-workspace-dialog';
+import { WorkspaceDetailPanel } from './workspace-detail-panel';
 import type { UUIDv7 } from '@/types';
 
 export function SkillDetailPanel() {
@@ -52,6 +55,7 @@ export function SkillDetailPanel() {
 function FamilyDetailView() {
   const detail = useSkillStore((s) => s.selectedFamilyDetail);
   const [selectedInstanceId, setSelectedInstanceId] = useState<UUIDv7 | null>(null);
+  const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
 
   if (!detail) {
     return <div className="p-4 text-sm text-muted-foreground">Loading family details...</div>;
@@ -125,6 +129,32 @@ function FamilyDetailView() {
           <h3 className="mb-2 text-sm font-semibold">Instance Detail</h3>
           <InstanceDetail instance={selectedInstance} versions={versions} />
         </div>
+      )}
+
+      {family.workspaceSupport && family.workspaceSupport !== 'none' && (
+        <>
+          <details open>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Workspaces
+            </summary>
+            <div className="mt-3">
+              <div className="mb-2">
+                <Button size="sm" variant="outline" onClick={() => setWorkspaceDialogOpen(true)}>
+                  New Workspace
+                </Button>
+              </div>
+              <SkillWorkspaceList skillId={family.skillDefinitionId} />
+            </div>
+          </details>
+
+          <WorkspaceDetailPanel />
+
+          <CreateWorkspaceDialog
+            skillId={family.skillDefinitionId}
+            open={workspaceDialogOpen}
+            onOpenChange={setWorkspaceDialogOpen}
+          />
+        </>
       )}
     </div>
   );

@@ -85,6 +85,9 @@ export { createRuntimeGetCapabilitySnapshotHandler, RUNTIME_GET_CAPABILITY_SNAPS
 export type { RuntimeAssessLongRunningRiskDeps } from './runtime-assess-long-running-risk';
 export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST } from './runtime-assess-long-running-risk';
 
+export type { WorkspaceManageDeps } from './workspace-manage';
+export { createWorkspaceManageHandler, WORKSPACE_MANAGE_MANIFEST } from './workspace-manage';
+
 export type { SystemGetOsInfoDeps } from './system-get-os-info';
 export { createSystemGetOsInfoHandler, SYSTEM_GET_OS_INFO_MANIFEST } from './system-get-os-info';
 

@@ -33,9 +33,10 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       const instances = await this.instanceRepo.getByDefinitionId(def.id);
 
       let latestVersion: string | null = null;
+      let latestVer: SkillVersion | undefined;
       if (def.latestVersionId) {
-        const ver = await this.versionRepo.get(def.latestVersionId);
-        latestVersion = ver?.version ?? null;
+        latestVer = await this.versionRepo.get(def.latestVersionId);
+        latestVersion = latestVer?.version ?? null;
       }
 
       results.push({
@@ -51,6 +52,7 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
         needsReconfigurationInstanceCount: instances.filter((i) => i.status === 'needs_reconfiguration').length,
         defaultInstanceId: def.defaultInstanceId,
         updatedAt: def.updatedAt,
+        workspaceSupport: latestVer?.manifest?.workspaceSupport ?? 'none',
       });
     }
 
@@ -74,6 +76,8 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       latestVersion = ver?.version ?? null;
     }
 
+    const latestVer = def.latestVersionId ? versionMap.get(def.latestVersionId) : undefined;
+
     const family: SkillFamilyListItem = {
       skillDefinitionId: def.id,
       slug: def.slug,
@@ -87,6 +91,7 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       needsReconfigurationInstanceCount: instances.filter((i) => i.status === 'needs_reconfiguration').length,
       defaultInstanceId: def.defaultInstanceId,
       updatedAt: def.updatedAt,
+      workspaceSupport: latestVer?.manifest?.workspaceSupport ?? 'none',
     };
 
     const versionItems = this.buildVersionListItems(versions);

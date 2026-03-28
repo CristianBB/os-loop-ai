@@ -88,6 +88,14 @@ export interface SkillHostFilesystem {
   listHandles(): Promise<Array<{ id: string; kind: 'file' | 'directory'; name: string }>>;
 }
 
+/** Host workspace API — present when an active workspace is bound to the execution. */
+export interface SkillHostWorkspace {
+  getState(): Promise<Record<string, unknown>>;
+  setState(state: Record<string, unknown>): Promise<void>;
+  createArtifact(artifact: { type: string; title: string; content: Record<string, unknown> }): Promise<{ id: string }>;
+  setPhase(phase: string): Promise<void>;
+}
+
 /** Complete host API surface injected into every skill module */
 export interface SkillHostCapabilities {
   llm: SkillHostLlm;
@@ -100,6 +108,7 @@ export interface SkillHostCapabilities {
   wasm: SkillHostWasm;
   log: SkillHostLog;
   filesystem?: SkillHostFilesystem;
+  workspace?: SkillHostWorkspace;
   skillId: UUIDv7;
   executionId: UUIDv7;
   runId: UUIDv7;

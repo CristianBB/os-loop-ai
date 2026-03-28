@@ -96,15 +96,6 @@ describe('systemInstallToolRule', () => {
 });
 
 describe('systemExecuteCommandRule', () => {
-  it('allows when bridge is active (bridge handles whitelist and approval)', () => {
-    const config = makeUnifiedPolicyConfig();
-    const ctx = makePolicyEvaluationContext({ bridgeActive: true });
-    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
-    expect(result).not.toBeNull();
-    expect(result!.outcome).toBe('allow');
-    expect(result!.reasonCode).toBe('bridge_delegates_permission');
-  });
-
   it('denies when bridge is not active', () => {
     const config = makeUnifiedPolicyConfig();
     const ctx = makePolicyEvaluationContext({ bridgeActive: false });
@@ -114,16 +105,31 @@ describe('systemExecuteCommandRule', () => {
     expect(result!.reasonCode).toBe('bridge_not_active');
   });
 
-  it('delegates to bridge regardless of whitelist state', () => {
+  it('denies when bridgeActive is undefined', () => {
     const config = makeUnifiedPolicyConfig();
-    // With whitelist, without whitelist, empty whitelist — all delegate to bridge
-    const contexts = [
-      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' }, whitelistedCommands: new Set(['ls']) }),
-      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'rm' }, whitelistedCommands: new Set(['ls']) }),
-      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' }, whitelistedCommands: new Set() }),
-      makePolicyEvaluationContext({ bridgeActive: true, toolArgs: { command: 'ls' } }),
-    ];
-    for (const ctx of contexts) {
+    const ctx = makePolicyEvaluationContext({});
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('deny');
+    expect(result!.reasonCode).toBe('bridge_not_active');
+  });
+
+  it('allows when bridge is active (bridge handles approval)', () => {
+    const config = makeUnifiedPolicyConfig();
+    const ctx = makePolicyEvaluationContext({ bridgeActive: true });
+    const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('allow');
+    expect(result!.reasonCode).toBe('bridge_delegates_permission');
+  });
+
+  it('delegates to bridge regardless of command', () => {
+    const config = makeUnifiedPolicyConfig();
+    for (const command of ['open', 'rm', 'ls', 'brew install foo', undefined]) {
+      const ctx = makePolicyEvaluationContext({
+        bridgeActive: true,
+        toolArgs: command ? { command } : { reason: 'test' },
+      });
       const result = systemExecuteCommandRule.evaluate('system.execute_command', ctx, config);
       expect(result).not.toBeNull();
       expect(result!.outcome).toBe('allow');

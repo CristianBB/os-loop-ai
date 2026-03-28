@@ -23,6 +23,9 @@ import type {
   SkillInstanceRepository,
   SecretBindingRepository,
   ScheduledTaskRepository,
+  SkillWorkspaceRepository,
+  SkillWorkspaceArtifactRepository,
+  SkillWorkspaceApprovalRefRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -52,6 +55,7 @@ import {
   createFilesystemReadFileHandler,
   createFilesystemWriteFileHandler,
   createSchedulerManageHandler,
+  createWorkspaceManageHandler,
 } from '@/lib/tools';
 import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
 import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
@@ -64,7 +68,9 @@ import { createRuntimeGetWakeLockStatusHandler } from '@/lib/tools/handlers/runt
 import { createMcpServerListExposedHandler } from '@/lib/tools/handlers/runtime/mcp-server-list-exposed';
 import type { McpServerExposureConfigRepository } from '@/lib/db/repositories/interfaces';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
+import { SkillWorkspaceService } from '@/lib/skill-workspace/skill-workspace-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
+import { createUnifiedPolicyEngine } from '@/lib/policy';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
@@ -129,6 +135,7 @@ export interface ChatRuntimeRunInput {
   userMessage: string;
   abortSignal?: AbortSignal;
   retriedFromRunId?: UUIDv7;
+  activeWorkspaceId?: UUIDv7;
 }
 
 export interface ChatRuntimeResumeInput {
@@ -180,9 +187,11 @@ export interface ChatRuntimeRunnerDeps {
   mcpConnectionManager?: McpConnectionManager;
   mcpRegistry?: McpRegistry;
   scheduledTaskRepo?: ScheduledTaskRepository;
+  skillWorkspaceRepo?: SkillWorkspaceRepository;
+  skillWorkspaceArtifactRepo?: SkillWorkspaceArtifactRepository;
+  skillWorkspaceApprovalRefRepo?: SkillWorkspaceApprovalRefRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
   bridgeStore?: import('@/stores/bridge-store').BridgeStore;
-  getWhitelistedCommands?: () => ReadonlySet<string>;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -878,6 +887,24 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
       const isProviderConfigured = llmProvider.id !== 'local-fallback';
+
+      // Query active workspaces for the capability snapshot
+      const activeWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }> = [];
+      if (deps.skillWorkspaceRepo) {
+        const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
+        for (const ws of allActive) {
+          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          activeWorkspaces.push({
+            workspaceId: ws.id,
+            skillId: ws.skillId,
+            skillName: skill?.definition?.slug ?? 'unknown',
+            name: ws.name,
+            status: ws.status,
+            currentPhase: ws.currentPhase,
+          });
+        }
+      }
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -893,6 +920,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        activeWorkspaces,
         bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
@@ -903,6 +931,17 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
         bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
         bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
+      });
+
+      const policyEngine = createUnifiedPolicyEngine({
+        policyConfigProvider: () => ({
+          policySet: agentState.policySet,
+          agentSettings: agentState.settings,
+          skillOverrides: {},
+        }),
+        eventBus: deps.eventBus,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
       });
 
       await executeRun(
@@ -919,6 +958,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           agentState,
           agentId: deps.agentId,
           runtimeCapabilities,
+          policyEngine,
           approvalRequestRepo: deps.approvalRequestRepo,
           approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
@@ -928,7 +968,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
-          getWhitelistedCommands: deps.getWhitelistedCommands,
+
+          activeWorkspaceId: input.activeWorkspaceId,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1378,6 +1419,23 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         toolCount: s.toolCount,
       }));
 
+      // Query active workspaces for the capability snapshot
+      const resumeActiveWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }> = [];
+      if (deps.skillWorkspaceRepo) {
+        const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
+        for (const ws of allActive) {
+          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          resumeActiveWorkspaces.push({
+            workspaceId: ws.id,
+            skillId: ws.skillId,
+            skillName: skill?.definition?.slug ?? 'unknown',
+            name: ws.name,
+            status: ws.status,
+            currentPhase: ws.currentPhase,
+          });
+        }
+      }
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -1393,6 +1451,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        activeWorkspaces: resumeActiveWorkspaces,
         bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
@@ -1403,6 +1462,17 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
         bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
         bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
+      });
+
+      const resumePolicyEngine = createUnifiedPolicyEngine({
+        policyConfigProvider: () => ({
+          policySet: agentState.policySet,
+          agentSettings: agentState.settings,
+          skillOverrides: {},
+        }),
+        eventBus: deps.eventBus,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
       });
 
       await executeRunFromCheckpoint(
@@ -1419,6 +1489,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           agentState,
           agentId: deps.agentId,
           runtimeCapabilities,
+          policyEngine: resumePolicyEngine,
           approvalRequestRepo: deps.approvalRequestRepo,
           approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
@@ -1428,7 +1499,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
-          getWhitelistedCommands: deps.getWhitelistedCommands,
+
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1545,6 +1616,16 @@ function registerDefaultTools(
     toolRegistry.register(createMcpServerListExposedHandler({
       exposureConfigRepo: deps.exposureConfigRepo,
     }));
+  }
+
+  // Skill workspace management
+  if (deps.skillWorkspaceRepo && deps.skillWorkspaceArtifactRepo && deps.skillWorkspaceApprovalRefRepo) {
+    const workspaceService = new SkillWorkspaceService(
+      deps.skillWorkspaceRepo,
+      deps.skillWorkspaceArtifactRepo,
+      deps.skillWorkspaceApprovalRefRepo,
+    );
+    toolRegistry.register(createWorkspaceManageHandler({ workspaceService }));
   }
 }
 

@@ -7,8 +7,24 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has nine versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  it('has ten versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+  });
+
+  it('version 10 adds skill workspace tables', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[10]);
+    expect(tables).toContain('skillWorkspaces');
+    expect(tables).toContain('skillWorkspaceArtifacts');
+    expect(tables).toContain('skillWorkspaceApprovalRefs');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaces).toContain('&id');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaces).toContain('skillId');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaces).toContain('status');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceArtifacts).toContain('&id');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceArtifacts).toContain('workspaceId');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceArtifacts).toContain('skillId');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceApprovalRefs).toContain('&id');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceApprovalRefs).toContain('workspaceId');
+    expect(SCHEMA_VERSIONS[10].skillWorkspaceApprovalRefs).toContain('approvalId');
   });
 
   it('version 8 adds mcpServerExposureConfigs table', () => {

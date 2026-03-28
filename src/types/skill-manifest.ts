@@ -150,6 +150,8 @@ import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
 
 export type BridgeRequirement = 'never' | 'optional' | 'required';
 
+export type SkillWorkspaceSupport = 'none' | 'optional' | 'required';
+
 // --- The expanded manifest ---
 
 export interface SkillRequiredMcpServer {
@@ -183,4 +185,6 @@ export interface SkillManifest {
   requiredMcpTools?: SkillRequiredMcpTool[];
   supportedPlatforms?: BridgePlatform[];
   bridgeRequirement?: BridgeRequirement;
+  workspaceSupport?: SkillWorkspaceSupport;
+  workspaceSchemaVersion?: string | null;
 }

@@ -43,9 +43,10 @@ export async function getSkillFamilyList(
     const instances = await deps.instanceRepo.getByDefinitionId(def.id);
 
     let latestVersion: string | null = null;
+    let latestVersionRecord = undefined as Awaited<ReturnType<typeof deps.versionRepo.get>>;
     if (def.latestVersionId) {
-      const ver = await deps.versionRepo.get(def.latestVersionId);
-      latestVersion = ver?.version ?? null;
+      latestVersionRecord = await deps.versionRepo.get(def.latestVersionId);
+      latestVersion = latestVersionRecord?.version ?? null;
     }
 
     const readyInstanceCount = instances.filter((i) => i.status === 'ready').length;
@@ -65,6 +66,7 @@ export async function getSkillFamilyList(
       readyInstanceCount,
       needsReconfigurationInstanceCount,
       defaultInstanceId: def.defaultInstanceId,
+      workspaceSupport: latestVersionRecord?.manifest?.workspaceSupport ?? 'none',
       updatedAt: def.updatedAt,
     });
   }
@@ -102,6 +104,10 @@ export async function getSkillFamilyDetail(
     (i) => i.status === 'needs_reconfiguration',
   ).length;
 
+  // Resolve workspace support from latest version manifest
+  const latestVersionRecord = def.latestVersionId ? versionMap.get(def.latestVersionId) : undefined;
+  const workspaceSupport = latestVersionRecord?.manifest?.workspaceSupport ?? 'none';
+
   const family: SkillFamilyListItem = {
     skillDefinitionId: def.id,
     slug: def.slug,
@@ -114,6 +120,7 @@ export async function getSkillFamilyDetail(
     readyInstanceCount,
     needsReconfigurationInstanceCount,
     defaultInstanceId: def.defaultInstanceId,
+    workspaceSupport,
     updatedAt: def.updatedAt,
   };
 

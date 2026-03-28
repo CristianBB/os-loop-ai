@@ -162,3 +162,13 @@
 - **Context**: The agent needs a stable, persistent identity and configuration that survives across sessions and conversations.
 - **Decision**: Eight persistent documents define the agent: AgentProfile, IdentityDefinition, SoulDefinition, UserModel, PolicySet, AgentSettings, BootDefinition, and BootstrapDefinition. All stored in IndexedDB. All versioned.
 - **Consequences**: The agent's identity is not ephemeral — it persists and evolves. The planner context always includes identity, soul, policies, and boot instructions. The UserModel evolves as the agent learns about the user, subject to policy gates. BootstrapDefinition handles first-run setup and never runs again. See [SOURCE_OF_TRUTH.md](./SOURCE_OF_TRUTH.md) for the complete document table.
+
+---
+
+## ADR-017: SkillWorkspace as Runtime Primitive
+
+- **Date**: 2026-03-28
+- **Status**: LOCKED
+- **Context**: Skills that manage structured, persistent state (project tracking, note organization, multi-phase workflows) need a storage model beyond chat history and memory retrieval. Options included: (a) relying on `host.storage` key-value pairs, (b) embedding state in conversation messages, (c) a dedicated workspace primitive owned by the runtime.
+- **Decision**: Introduce SkillWorkspace as a runtime-owned primitive. Three entities: `SkillWorkspace` (stateful instance), `SkillWorkspaceArtifact` (structured output with approval lifecycle), `SkillWorkspaceApprovalRef` (links workspace to approval requests). All persisted in IndexedDB via three tables. Managed via `SkillWorkspaceOperations` interface. Exposed to the agent via the `workspace_manage` tool. Skills declare workspace support in their manifest (`workspaceSupport: 'none' | 'optional' | 'required'`). The runtime — not the skill, not the bridge — owns workspace lifecycle.
+- **Consequences**: Skills with structured state needs use workspaces instead of ad-hoc storage. The user can inspect, pause, resume, and archive any workspace. Workspace state is distinct from memory (operational vs. retrieval). The bridge explicitly does not manage workspaces (bridge contract section 23). Not all skills need workspaces — the default is `workspaceSupport: 'none'`. See [SKILL_WORKSPACE.md](./SKILL_WORKSPACE.md) for the full specification.

@@ -48,6 +48,9 @@ import type {
   CommandWhitelistEntry,
 } from '@/types';
 import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/skill-definition';
+import type { SkillWorkspace, SkillWorkspaceStatus } from '@/types/skill-workspace';
+import type { SkillWorkspaceArtifact, SkillWorkspaceArtifactStatus } from '@/types/skill-workspace';
+import type { SkillWorkspaceApprovalRef } from '@/types/skill-workspace';
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
 import type { SkillInstance, SkillInstanceStatus } from '@/types/skill-instance';
 import type { SecretBinding } from '@/types/secret-binding';
@@ -298,6 +301,23 @@ export interface McpCapabilityCacheRepository extends Repository<McpCapabilityCa
 
 export interface CommandWhitelistRepository extends Repository<CommandWhitelistEntry> {
   getByCommand(command: string): Promise<CommandWhitelistEntry | undefined>;
+}
+
+export interface SkillWorkspaceRepository extends Repository<SkillWorkspace> {
+  getBySkillId(skillId: UUIDv7): Promise<SkillWorkspace[]>;
+  getByStatus(status: SkillWorkspaceStatus): Promise<SkillWorkspace[]>;
+  getByName(skillId: UUIDv7, name: string): Promise<SkillWorkspace | undefined>;
+}
+
+export interface SkillWorkspaceArtifactRepository extends Repository<SkillWorkspaceArtifact> {
+  getByWorkspaceId(workspaceId: UUIDv7): Promise<SkillWorkspaceArtifact[]>;
+  getByStatus(status: SkillWorkspaceArtifactStatus): Promise<SkillWorkspaceArtifact[]>;
+  getBySkillId(skillId: UUIDv7): Promise<SkillWorkspaceArtifact[]>;
+}
+
+export interface SkillWorkspaceApprovalRefRepository extends Repository<SkillWorkspaceApprovalRef> {
+  getByWorkspaceId(workspaceId: UUIDv7): Promise<SkillWorkspaceApprovalRef[]>;
+  getByApprovalId(approvalId: UUIDv7): Promise<SkillWorkspaceApprovalRef[]>;
 }
 
 export interface McpServerExposureConfig {

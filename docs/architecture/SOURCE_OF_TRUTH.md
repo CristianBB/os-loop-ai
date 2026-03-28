@@ -68,6 +68,7 @@ The following decisions are final. See [DECISIONS.md](./DECISIONS.md) for ration
 - **Conversation compaction**: Threshold-based with configurable turn count and token budget. Checkpoints are additive and auditable.
 - **Memory**: Four categories — episodic, semantic, user, checkpoint. All stored locally with embeddings.
 - **Skill resolution**: Installed skills first, marketplace second, local generation last. Order is mandatory.
+- **Skill workspaces**: Runtime-owned structured state for skills. Persisted in IndexedDB via three tables (`skillWorkspaces`, `skillWorkspaceArtifacts`, `skillWorkspaceApprovalRefs`). Not bridge-owned. Skills declare workspace support in their manifest (`none`/`optional`/`required`).
 
 ---
 
@@ -84,3 +85,4 @@ The following decisions are final. See [DECISIONS.md](./DECISIONS.md) for ration
 | [VAULT_AND_BINDINGS.md](./VAULT_AND_BINDINGS.md) | Secret management, encryption, binding model |
 | [SYNC_AND_REMOTE_SERVICES.md](./SYNC_AND_REMOTE_SERVICES.md) | Optional remote layer, sync model, local-only guarantees |
 | [STREAMING_AND_OBSERVABILITY.md](./STREAMING_AND_OBSERVABILITY.md) | Internal event catalog, UI state machine, thinking safety rules |
+| [SKILL_WORKSPACE.md](./SKILL_WORKSPACE.md) | Skill workspace model, runtime operations, persistence, tool integration |

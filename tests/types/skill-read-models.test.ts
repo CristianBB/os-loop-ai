@@ -30,6 +30,7 @@ describe('SkillFamilyListItem', () => {
       needsReconfigurationInstanceCount: 1,
       defaultInstanceId: id2,
       updatedAt: ts,
+      workspaceSupport: 'none',
     };
     expect(item.slug).toBe('email-manager');
     expect(item.instanceCount).toBe(3);
@@ -51,6 +52,7 @@ describe('SkillFamilyListItem', () => {
       needsReconfigurationInstanceCount: 0,
       defaultInstanceId: null,
       updatedAt: ts,
+      workspaceSupport: 'none',
     };
     expect(item.latestVersion).toBeNull();
     expect(item.defaultInstanceId).toBeNull();
@@ -143,6 +145,7 @@ describe('SkillFamilyDetailView', () => {
         needsReconfigurationInstanceCount: 1,
         defaultInstanceId: id3,
         updatedAt: ts,
+        workspaceSupport: 'required',
       },
       versions: [
         {

@@ -8,6 +8,7 @@ export interface ToolExecutionContext {
   readonly predecessorRunId?: UUIDv7;
   readonly skillId?: string | null;
   readonly taskId?: string | null;
+  readonly workspaceId?: UUIDv7 | null;
 }
 
 export interface ToolHandler {

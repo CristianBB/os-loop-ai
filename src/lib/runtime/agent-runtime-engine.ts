@@ -84,7 +84,6 @@ function evaluateDomainToolPolicy(
   toolArgs: Record<string, unknown>,
   runId: UUIDv7,
   bridgeActive?: boolean,
-  whitelistedCommands?: ReadonlySet<string>,
 ): PolicyDecision | null {
   const domainAction = TOOL_POLICY_ACTION_MAP[toolName];
   if (!domainAction) return null;
@@ -95,7 +94,6 @@ function evaluateDomainToolPolicy(
     agentRunId: runId,
     userInitiated: false,
     bridgeActive,
-    whitelistedCommands,
   });
 
   // Only intercept deny/require_user_approval; 'allow' falls through to generic check
@@ -169,7 +167,7 @@ export interface AgentRuntimeEngineDeps {
   runtimeCapabilities?: RuntimeCapabilitySnapshot;
   checkpointWriter?: RunCheckpointRepository;
   abortSignal?: AbortSignal;
-  getWhitelistedCommands?: () => ReadonlySet<string>;
+  activeWorkspaceId?: UUIDv7;
 }
 
 export interface RunResult {
@@ -466,7 +464,7 @@ export async function executeRun(
         // Policy check via unified policy engine
         if (deps.policyEngine) {
           // Domain-specific policy (e.g. mcp.request_add_server) takes precedence
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected, deps.getWhitelistedCommands?.())
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', {
               toolName: toolCall.name,
               toolArgs: toolCall.args,
@@ -569,6 +567,7 @@ export async function executeRun(
           const result = await registration.handler.execute(toolCall.args, {
             runId,
             executionId: idGen(),
+            workspaceId: deps.activeWorkspaceId ?? null,
                       });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
 
@@ -938,7 +937,7 @@ export async function executeRunFromCheckpoint(
           }
 
           if (deps.policyEngine) {
-            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected, deps.getWhitelistedCommands?.())
+            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
               ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
             if (policyDecision.outcome === 'deny') {
               const denyMsg = `Policy denied: ${policyDecision.message}`;
@@ -978,7 +977,7 @@ export async function executeRunFromCheckpoint(
           eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
 
           try {
-            const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
+            const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId, workspaceId: deps.activeWorkspaceId ?? null });
             const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
             eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
             toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
@@ -1146,7 +1145,7 @@ export async function executeRunFromCheckpoint(
         }
 
         if (deps.policyEngine) {
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected, deps.getWhitelistedCommands?.())
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
 
           if (policyDecision.outcome === 'deny') {
@@ -1190,7 +1189,7 @@ export async function executeRunFromCheckpoint(
         eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
 
         try {
-          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
+          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId, workspaceId: deps.activeWorkspaceId ?? null });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
           eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });

@@ -39,6 +39,11 @@ import type {
   SecretBindingRecord,
   SkillNormalizationAuditRecordRow,
 } from './records/skill-records';
+import type {
+  SkillWorkspaceRecord,
+  SkillWorkspaceArtifactRecord,
+  SkillWorkspaceApprovalRefRecord,
+} from './records/skill-workspace-records';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
 
@@ -79,6 +84,9 @@ export class AppDatabase extends Dexie {
   mcpCapabilityCache!: Table<McpCapabilityCacheRecord, string>;
   mcpServerExposureConfigs!: Table<McpServerExposureConfig, string>;
   commandWhitelistEntries!: Table<CommandWhitelistEntry, string>;
+  skillWorkspaces!: Table<SkillWorkspaceRecord, string>;
+  skillWorkspaceArtifacts!: Table<SkillWorkspaceArtifactRecord, string>;
+  skillWorkspaceApprovalRefs!: Table<SkillWorkspaceApprovalRefRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

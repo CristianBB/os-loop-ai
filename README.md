@@ -85,7 +85,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | Document | Description |
 |---|---|
 | [SOURCE_OF_TRUTH.md](./docs/architecture/SOURCE_OF_TRUTH.md) | Master reference. Product identity, agent documents, locked decisions. |
-| [DECISIONS.md](./docs/architecture/DECISIONS.md) | 16 locked architecture decision records with rationale. |
+| [DECISIONS.md](./docs/architecture/DECISIONS.md) | 17 locked architecture decision records with rationale. |
 | [REPOSITORY_STRUCTURE.md](./docs/architecture/REPOSITORY_STRUCTURE.md) | Canonical directory layout and file naming conventions. |
 | [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, tool-based execution model, provider interfaces, planner context. |
 | [CONVERSATIONS_AND_MEMORY.md](./docs/architecture/CONVERSATIONS_AND_MEMORY.md) | Conversation entities, compaction rules, memory model, retrieval. |
@@ -93,6 +93,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
 | [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
+| [SKILL_WORKSPACE.md](./docs/architecture/SKILL_WORKSPACE.md) | Skill workspace model, lifecycle, persistence, and tool integration. |
 | [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info, system_tools, and install recipe capabilities, approval flow, recipe resolution, OS detection fallback. |
 | [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
 
@@ -334,7 +335,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v7 — 35 tables)
+### Schema (v10 — 40 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -372,6 +373,11 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `filesystemHandles` | `id` | File System Access API handle storage (structured clone) |
 | `mcpServerConfigs` | `id` | MCP server connection configurations |
 | `mcpCapabilityCache` | `id` | Cached MCP server capabilities (tools, resources, prompts) |
+| `mcpServerExposureConfigs` | `id` | MCP server exposure configuration |
+| `commandWhitelistEntries` | `id` | Command whitelist entries |
+| `skillWorkspaces` | `id` | Persistent stateful workspaces associated with skills |
+| `skillWorkspaceArtifacts` | `id` | Structured artifacts produced within skill workspaces |
+| `skillWorkspaceApprovalRefs` | `id` | Links skill workspaces to approval requests |
 
 ### Repository Pattern
 
@@ -2103,6 +2109,52 @@ Marketplace operations are registered as tool handlers in the `ToolRegistry`. Th
 | `MarketplaceHandler` | `src/lib/marketplace/marketplace-handler.ts` | Runtime tool handler integration |
 | `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
 
+
+---
+
+## SkillWorkspace
+
+SkillWorkspace is a runtime primitive for skills that need persistent, multi-instance stateful contexts. It is owned by the runtime, not by the skill implementation.
+
+### Key Concepts
+
+- A skill may have zero, one, or many workspaces
+- Workspaces are optional — many skills do not need them
+- Manifests declare workspace support via `workspaceSupport: 'none' | 'optional' | 'required'`
+- Workspace state is structured runtime data, not chat-history-only state
+- Workspaces are inspectable and resumable
+
+### Data Model
+
+- `SkillWorkspace` — persistent named instance with status, metadata, state, currentPhase, currentRole
+- `SkillWorkspaceArtifact` — structured artifact with review/approval status
+- `SkillWorkspaceApprovalRef` — links a workspace to an approval request
+
+### Runtime Operations
+
+All operations are browser-side via `SkillWorkspaceOperations` interface:
+
+`create`, `list`, `get`, `update`, `archive`, `pause`, `resume`, `setCurrentPhase`, `setCurrentRole`, `listArtifacts`, `createArtifact`, `updateArtifact`, `listApprovalRefs`, `attachApprovalRef`
+
+### Tool Handler
+
+The `workspace_manage` runtime tool exposes all 14 workspace operations to the agent via an action-discriminated interface (same pattern as `scheduler_manage`). Registered automatically in `registerDefaultTools` when the three workspace repositories are available.
+
+### Current Workspace Context
+
+`ToolExecutionContext` includes an optional `workspaceId` field, allowing tool handlers to know which workspace is active during execution. This is runtime state, not chat-history inference.
+
+### Files
+
+| Path | Purpose |
+|------|---------|
+| `src/types/skill-workspace.ts` | Domain types |
+| `src/types/skill-workspace-operations.ts` | Operations contract interface |
+| `src/lib/skill-workspace/skill-workspace-service.ts` | Service implementation |
+| `src/lib/db/repositories/skill-workspace*.repository.ts` | Dexie persistence |
+| `src/lib/db/records/skill-workspace-records.ts` | DB record types |
+| `src/lib/db/mappers/skill-workspace.mapper.ts` | Record ↔ domain mappers |
+| `src/lib/tools/handlers/runtime/workspace-manage.ts` | Runtime tool handler |
 
 ---
 

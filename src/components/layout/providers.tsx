@@ -75,6 +75,9 @@ import {
 } from '@/lib/db/repositories/scheduler.repository';
 import { createSchedulerStore } from '@/stores/scheduler-store';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
+import { createSkillWorkspaceStore } from '@/stores/skill-workspace-store';
+import { SkillWorkspaceStoreContext } from '@/stores/skill-workspace-store-context';
+import { SkillWorkspaceService } from '@/lib/skill-workspace/skill-workspace-service';
 import { createSchedulerRuntimeRunner } from '@/lib/scheduler/engine/scheduler-runtime-runner';
 import { createObservabilityStore } from '@/stores/observability-store';
 import { ObservabilityStoreContext } from '@/stores/observability-store-context';
@@ -118,6 +121,9 @@ import { BridgeStoreContext } from '@/stores/bridge-store-context';
 import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
 import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
 import { DexieCommandWhitelistRepository } from '@/lib/db/repositories/command-whitelist.repository';
+import { DexieSkillWorkspaceRepository } from '@/lib/db/repositories/skill-workspace.repository';
+import { DexieSkillWorkspaceArtifactRepository } from '@/lib/db/repositories/skill-workspace-artifact.repository';
+import { DexieSkillWorkspaceApprovalRefRepository } from '@/lib/db/repositories/skill-workspace-approval-ref.repository';
 import type { McpClient } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UUIDv7, IsoDateString } from '@/types';
 
@@ -266,6 +272,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
     const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
 
+    // Skill workspace repos
+    const skillWorkspaceRepo = new DexieSkillWorkspaceRepository(db.skillWorkspaces);
+    const skillWorkspaceArtifactRepo = new DexieSkillWorkspaceArtifactRepository(db.skillWorkspaceArtifacts);
+    const skillWorkspaceApprovalRefRepo = new DexieSkillWorkspaceApprovalRefRepository(db.skillWorkspaceApprovalRefs);
+
     // Local MCP server infrastructure
     const exposureConfigRepo = new DexieMcpServerExposureConfigRepository(db.mcpServerExposureConfigs);
     const localMcpTransport = createBroadcastChannelTransport('osloop-mcp-server');
@@ -390,8 +401,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       filesystemHandleRepo,
       exposureConfigRepo,
       scheduledTaskRepo,
+      skillWorkspaceRepo,
+      skillWorkspaceArtifactRepo,
+      skillWorkspaceApprovalRefRepo,
       bridgeStore,
-      getWhitelistedCommands: () => commandWhitelistStore.getState().getWhitelistedCommandSet(),
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -500,6 +513,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tsGen: generateTimestamp,
     });
 
+    const skillWorkspaceServiceInstance = new SkillWorkspaceService(
+      skillWorkspaceRepo,
+      skillWorkspaceArtifactRepo,
+      skillWorkspaceApprovalRefRepo,
+    );
+    const skillWorkspaceStoreInstance = createSkillWorkspaceStore({
+      workspaceService: skillWorkspaceServiceInstance,
+    });
+
     const observability = createObservabilityStore({
       runRepo,
       runStepRepo,
@@ -567,6 +589,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       settingsStore: settings,
       approvalStore: approval,
       schedulerStore: scheduler,
+      skillWorkspaceStore: skillWorkspaceStoreInstance,
       observabilityStore: observability,
       onboardingStore: onboarding,
       memoryStore: memory,
@@ -592,7 +615,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const {
     chatStore, skillStore, settingsStore, approvalStore,
-    schedulerStore, observabilityStore, onboardingStore,
+    schedulerStore, skillWorkspaceStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore,
     mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, bridgeStore, commandWhitelistStore,
     eventBus,
@@ -713,6 +736,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <SettingsStoreContext.Provider value={settingsStore}>
             <ApprovalStoreContext.Provider value={approvalStore}>
               <SchedulerStoreContext.Provider value={schedulerStore}>
+              <SkillWorkspaceStoreContext.Provider value={skillWorkspaceStore}>
                 <ObservabilityStoreContext.Provider value={observabilityStore}>
                   <MemoryStoreContext.Provider value={memoryStore}>
                     <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
@@ -739,6 +763,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
                     </AgentDocumentStoreContext.Provider>
                   </MemoryStoreContext.Provider>
                 </ObservabilityStoreContext.Provider>
+              </SkillWorkspaceStoreContext.Provider>
               </SchedulerStoreContext.Provider>
             </ApprovalStoreContext.Provider>
           </SettingsStoreContext.Provider>
