@@ -10,6 +10,8 @@ import {
   resolveRoutePath,
 } from '../contracts';
 import type {
+  BridgeJobListResponse,
+  BridgeJobDetail,
   BridgeHealthResponse,
   BridgeInfoResponse,
   BridgeCapabilitiesResponse,
@@ -105,6 +107,10 @@ export interface BridgeHttpClient {
   getCommandPermissions(): Promise<BridgeCommandPermissionListResponse>;
   getCommandPermission(ruleId: string): Promise<BridgeWhitelistRule>;
   deleteCommandPermission(ruleId: string): Promise<{ deleted: true }>;
+
+  // System Jobs
+  listJobs(): Promise<BridgeJobListResponse>;
+  getJob(jobId: string): Promise<BridgeJobDetail>;
 
   // Bridge Runtime
   getBridgeRuntime(): Promise<BridgeRuntimeResponse>;
@@ -283,6 +289,12 @@ export function createBridgeHttpClient(deps: BridgeHttpClientDeps): BridgeHttpCl
       request<BridgeWhitelistRule>(BRIDGE_ROUTES.SYSTEM_PERMISSIONS_COMMAND, { params: { ruleId } }),
     deleteCommandPermission: (ruleId) =>
       request<{ deleted: true }>(BRIDGE_ROUTES.SYSTEM_PERMISSIONS_COMMAND_DELETE, { params: { ruleId } }),
+
+    // System Jobs
+    listJobs: () =>
+      request<BridgeJobListResponse>(BRIDGE_ROUTES.SYSTEM_JOBS_LIST),
+    getJob: (jobId) =>
+      request<BridgeJobDetail>(BRIDGE_ROUTES.SYSTEM_JOB_DETAIL, { params: { jobId } }),
 
     // Bridge Runtime
     getBridgeRuntime: () =>

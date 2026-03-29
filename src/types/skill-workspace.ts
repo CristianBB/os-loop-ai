@@ -18,6 +18,8 @@ export interface SkillWorkspace extends Timestamped {
   state: Record<string, unknown>;
   currentPhase: string | null;
   currentRole: string | null;
+  /** Optimistic concurrency version. Incremented on every write. */
+  lockVersion: number;
 }
 
 /** Artifact approval/review status within a workspace. */
@@ -37,6 +39,14 @@ export interface SkillWorkspaceArtifact extends Timestamped {
   title: string;
   status: SkillWorkspaceArtifactStatus;
   content: Record<string, unknown>;
+  /** Previous version in the artifact chain, or null for the first version. */
+  parentArtifactId: UUIDv7 | null;
+  /** Incrementing version number within the chain (1-based). */
+  version: number;
+  /** Which run produced this artifact. */
+  createdByRunId: UUIDv7 | null;
+  /** Which role produced this artifact. */
+  createdByRole: string | null;
 }
 
 /**

@@ -38,6 +38,7 @@ export class SkillWorkspaceService implements SkillWorkspaceOperations {
       state: params.state ?? {},
       currentPhase: null,
       currentRole: null,
+      lockVersion: 0,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -111,6 +112,16 @@ export class SkillWorkspaceService implements SkillWorkspaceOperations {
     }
 
     const timestamp = now();
+
+    // Determine version number: increment parent's version or start at 1
+    let version = 1;
+    if (params.parentArtifactId) {
+      const parent = await this.artifacts.get(params.parentArtifactId);
+      if (parent) {
+        version = parent.version + 1;
+      }
+    }
+
     const artifact: SkillWorkspaceArtifact = {
       id: generateId(),
       workspaceId: params.workspaceId,
@@ -119,6 +130,10 @@ export class SkillWorkspaceService implements SkillWorkspaceOperations {
       title: params.title,
       status: 'draft',
       content: params.content,
+      parentArtifactId: params.parentArtifactId ?? null,
+      version,
+      createdByRunId: params.createdByRunId ?? null,
+      createdByRole: params.createdByRole ?? null,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

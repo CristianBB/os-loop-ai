@@ -88,6 +88,15 @@ export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_
 export type { WorkspaceManageDeps } from './workspace-manage';
 export { createWorkspaceManageHandler, WORKSPACE_MANAGE_MANIFEST } from './workspace-manage';
 
+export type { RunManageDeps } from './run-manage';
+export { createRunManageHandler, RUN_MANAGE_MANIFEST } from './run-manage';
+
+export type { UserInputManageDeps } from './user-input-manage';
+export { createUserInputManageHandler, USER_INPUT_MANAGE_MANIFEST } from './user-input-manage';
+
+export type { BridgeJobManageDeps } from './bridge-job-manage';
+export { createBridgeJobManageHandler, BRIDGE_JOB_MANAGE_MANIFEST } from './bridge-job-manage';
+
 export type { SystemGetOsInfoDeps } from './system-get-os-info';
 export { createSystemGetOsInfoHandler, SYSTEM_GET_OS_INFO_MANIFEST } from './system-get-os-info';
 

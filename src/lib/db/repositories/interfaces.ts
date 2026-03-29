@@ -51,6 +51,14 @@ import type { SkillDefinition, SkillDefinitionLifecycleStatus } from '@/types/sk
 import type { SkillWorkspace, SkillWorkspaceStatus } from '@/types/skill-workspace';
 import type { SkillWorkspaceArtifact, SkillWorkspaceArtifactStatus } from '@/types/skill-workspace';
 import type { SkillWorkspaceApprovalRef } from '@/types/skill-workspace';
+import type {
+  WorkspaceRun,
+  WorkspaceRunStatus,
+  UserInputRequest,
+  BridgeJobRef,
+  WorkspaceRunCheckpoint,
+  WorkspaceRunEvent,
+} from '@/types/workspace-run';
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
 import type { SkillInstance, SkillInstanceStatus } from '@/types/skill-instance';
 import type { SecretBinding } from '@/types/secret-binding';
@@ -313,11 +321,49 @@ export interface SkillWorkspaceArtifactRepository extends Repository<SkillWorksp
   getByWorkspaceId(workspaceId: UUIDv7): Promise<SkillWorkspaceArtifact[]>;
   getByStatus(status: SkillWorkspaceArtifactStatus): Promise<SkillWorkspaceArtifact[]>;
   getBySkillId(skillId: UUIDv7): Promise<SkillWorkspaceArtifact[]>;
+  /** Walk parentArtifactId chain, returning oldest-first. */
+  getVersionChain(artifactId: UUIDv7): Promise<SkillWorkspaceArtifact[]>;
+  /** Return the non-superseded artifact with the highest version for the given type. */
+  getLatestVersion(workspaceId: UUIDv7, type: string): Promise<SkillWorkspaceArtifact | undefined>;
+  /** Mark current artifact as superseded, save new with correct parentArtifactId and version. */
+  supersede(currentId: UUIDv7, newArtifact: SkillWorkspaceArtifact): Promise<SkillWorkspaceArtifact>;
 }
 
 export interface SkillWorkspaceApprovalRefRepository extends Repository<SkillWorkspaceApprovalRef> {
   getByWorkspaceId(workspaceId: UUIDv7): Promise<SkillWorkspaceApprovalRef[]>;
   getByApprovalId(approvalId: UUIDv7): Promise<SkillWorkspaceApprovalRef[]>;
+}
+
+export interface WorkspaceRunRepository extends Repository<WorkspaceRun> {
+  listByWorkspace(workspaceId: UUIDv7): Promise<WorkspaceRun[]>;
+  listByStatus(status: WorkspaceRunStatus): Promise<WorkspaceRun[]>;
+  listActive(workspaceId: UUIDv7): Promise<WorkspaceRun[]>;
+  getActiveByWorkspace(workspaceId: UUIDv7): Promise<WorkspaceRun | undefined>;
+  /** Find a terminal run with unresolved dirty state (dirty && reviewRequired). */
+  getUnresolvedDirtyByWorkspace(workspaceId: UUIDv7): Promise<WorkspaceRun | undefined>;
+}
+
+export interface UserInputRequestRepository extends Repository<UserInputRequest> {
+  listByRun(runId: UUIDv7): Promise<UserInputRequest[]>;
+  listByWorkspace(workspaceId: UUIDv7): Promise<UserInputRequest[]>;
+  listPendingByRun(runId: UUIDv7): Promise<UserInputRequest[]>;
+}
+
+export interface BridgeJobRefRepository extends Repository<BridgeJobRef> {
+  listByRun(runId: UUIDv7): Promise<BridgeJobRef[]>;
+  listByWorkspace(workspaceId: UUIDv7): Promise<BridgeJobRef[]>;
+  listActiveByRun(runId: UUIDv7): Promise<BridgeJobRef[]>;
+  getByBridgeRunId(bridgeRunId: string): Promise<BridgeJobRef | undefined>;
+}
+
+export interface WorkspaceRunCheckpointRepository extends Repository<WorkspaceRunCheckpoint> {
+  listByRun(runId: UUIDv7): Promise<WorkspaceRunCheckpoint[]>;
+  getLatestByRun(runId: UUIDv7): Promise<WorkspaceRunCheckpoint | undefined>;
+}
+
+export interface WorkspaceRunEventRepository extends Repository<WorkspaceRunEvent> {
+  listByRun(runId: UUIDv7): Promise<WorkspaceRunEvent[]>;
+  listRecentByWorkspace(workspaceId: UUIDv7, limit?: number): Promise<WorkspaceRunEvent[]>;
 }
 
 export interface McpServerExposureConfig {

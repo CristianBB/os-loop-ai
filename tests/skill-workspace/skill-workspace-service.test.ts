@@ -187,6 +187,76 @@ describe('SkillWorkspaceService', () => {
     });
   });
 
+  describe('workspace lockVersion', () => {
+    it('create initializes lockVersion to 0', async () => {
+      const ws = await service.create({ skillId, name: 'versioned' });
+      expect(ws.lockVersion).toBe(0);
+    });
+
+    it('workspace persisted with lockVersion=1 after first save', async () => {
+      const ws = await service.create({ skillId, name: 'versioned' });
+      const loaded = await service.get(ws.id);
+      // put increments lockVersion from 0 to 1
+      expect(loaded!.lockVersion).toBe(1);
+    });
+  });
+
+  describe('artifact versioning fields', () => {
+    it('createArtifact sets default versioning fields', async () => {
+      const ws = await service.create({ skillId, name: 'art-ws' });
+      const artifact = await service.createArtifact({
+        workspaceId: ws.id,
+        skillId,
+        type: 'report',
+        title: 'Report',
+        content: { body: 'test' },
+      });
+      expect(artifact.parentArtifactId).toBeNull();
+      expect(artifact.version).toBe(1);
+      expect(artifact.createdByRunId).toBeNull();
+      expect(artifact.createdByRole).toBeNull();
+    });
+
+    it('createArtifact propagates provenance fields', async () => {
+      const ws = await service.create({ skillId, name: 'art-ws' });
+      const runId = makeId(50);
+      const artifact = await service.createArtifact({
+        workspaceId: ws.id,
+        skillId,
+        type: 'report',
+        title: 'Report',
+        content: { body: 'test' },
+        createdByRunId: runId,
+        createdByRole: 'analyst',
+      });
+      expect(artifact.createdByRunId).toBe(runId);
+      expect(artifact.createdByRole).toBe('analyst');
+    });
+
+    it('createArtifact with parentArtifactId auto-increments version', async () => {
+      const ws = await service.create({ skillId, name: 'art-ws' });
+      const v1 = await service.createArtifact({
+        workspaceId: ws.id,
+        skillId,
+        type: 'report',
+        title: 'Report v1',
+        content: { body: 'v1' },
+      });
+      expect(v1.version).toBe(1);
+
+      const v2 = await service.createArtifact({
+        workspaceId: ws.id,
+        skillId,
+        type: 'report',
+        title: 'Report v2',
+        content: { body: 'v2' },
+        parentArtifactId: v1.id,
+      });
+      expect(v2.version).toBe(2);
+      expect(v2.parentArtifactId).toBe(v1.id);
+    });
+  });
+
   describe('approval refs', () => {
     it('attachApprovalRef and listApprovalRefs', async () => {
       const ws = await service.create({ skillId, name: 'approval-ws' });

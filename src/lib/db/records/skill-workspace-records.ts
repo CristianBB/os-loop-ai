@@ -16,6 +16,7 @@ export interface SkillWorkspaceRecord {
   state: Record<string, unknown>;
   currentPhase: string | null;
   currentRole: string | null;
+  lockVersion: number;
   readonly createdAt: IsoDateString;
   readonly updatedAt: IsoDateString;
 }
@@ -29,6 +30,10 @@ export interface SkillWorkspaceArtifactRecord {
   title: string;
   status: 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'superseded';
   content: Record<string, unknown>;
+  parentArtifactId: UUIDv7 | null;
+  version: number;
+  createdByRunId: UUIDv7 | null;
+  createdByRole: string | null;
   readonly createdAt: IsoDateString;
   readonly updatedAt: IsoDateString;
 }

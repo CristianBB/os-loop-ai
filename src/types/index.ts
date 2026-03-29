@@ -487,6 +487,26 @@ export type {
   SkillWorkspaceOperations,
 } from './skill-workspace-operations';
 
+// Workspace Run
+export type {
+  WorkspaceRunStatus,
+  WorkspaceRun,
+  UserInputRequestStatus,
+  UserInputRequest,
+  BridgeJobStatus,
+  BridgeJobRef,
+  WorkspaceRunCheckpoint,
+  WorkspaceRunEvent,
+} from './workspace-run';
+
+// Inbox
+export type {
+  InboxItemKind,
+  InboxPriority,
+  InboxAction,
+  InboxItem,
+} from './inbox';
+
 // Filesystem
 export type {
   FileSystemHandleKind,

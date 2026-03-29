@@ -165,6 +165,15 @@ export type {
   BridgeRuntimeUpdatedPayload,
 } from './events';
 
+export type {
+  BridgeJobKind,
+  BridgeJobStatus,
+  BridgeJobSummaryInfo,
+  BridgeJobSummary,
+  BridgeJobDetail,
+  BridgeJobListResponse,
+} from './jobs';
+
 export { BRIDGE_ROUTES, resolveRoutePath } from './routes';
 export type { HttpMethod, RouteDefinition, BridgeRouteName } from './routes';
 

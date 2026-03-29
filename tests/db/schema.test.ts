@@ -7,8 +7,8 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has ten versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+  it('has twelve versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
   });
 
   it('version 10 adds skill workspace tables', () => {

@@ -190,6 +190,49 @@ describe('buildRuntimeCapabilitySnapshot', () => {
     expect(snapshot.activeWorkspaces).toEqual([]);
   });
 
+  it('includes activeWorkspaceRuns when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaceRuns: [
+          {
+            runId: 'run-1', workspaceId: 'ws-1', skillId: 's1', status: 'running',
+            currentPhase: 'build', currentStep: 'compile',
+            waitingFor: { kind: 'none', prompt: null },
+            recovery: { recoverable: false, dirty: false },
+          },
+        ],
+      }),
+    );
+    expect(snapshot.activeWorkspaceRuns).toHaveLength(1);
+    expect(snapshot.activeWorkspaceRuns[0].runId).toBe('run-1');
+    expect(snapshot.activeWorkspaceRuns[0].status).toBe('running');
+  });
+
+  it('defaults activeWorkspaceRuns to empty array', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.activeWorkspaceRuns).toEqual([]);
+  });
+
+  it('includes pendingUserInputRequestCount when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingUserInputRequestCount: 3 }));
+    expect(snapshot.pendingUserInputRequestCount).toBe(3);
+  });
+
+  it('defaults pendingUserInputRequestCount to 0', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.pendingUserInputRequestCount).toBe(0);
+  });
+
+  it('includes activeBridgeJobCount when provided', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ activeBridgeJobCount: 2 }));
+    expect(snapshot.activeBridgeJobCount).toBe(2);
+  });
+
+  it('defaults activeBridgeJobCount to 0', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    expect(snapshot.activeBridgeJobCount).toBe(0);
+  });
+
   it('includes onboardingStage from input', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ onboardingStage: 'environment_ready' }));
     expect(snapshot.onboardingStage).toBe('environment_ready');
@@ -464,6 +507,108 @@ describe('formatCapabilitySnapshotForPrompt', () => {
     const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
     const text = formatCapabilitySnapshotForPrompt(snapshot);
     expect(text).not.toContain('### Active Workspaces');
+  });
+
+  it('includes Active Workspace Runs section when runs exist', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaceRuns: [
+          {
+            runId: 'run-1', workspaceId: 'ws-1', skillId: 's1', status: 'running',
+            currentPhase: 'build', currentStep: 'compile',
+            waitingFor: { kind: 'none', prompt: null },
+            recovery: { recoverable: false, dirty: false },
+          },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('### Active Workspace Runs');
+    expect(text).toContain('run-1');
+    expect(text).toContain('[running]');
+    expect(text).toContain('phase:build');
+    expect(text).toContain('step:compile');
+  });
+
+  it('omits Active Workspace Runs section when no runs', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('### Active Workspace Runs');
+  });
+
+  it('shows distinct waiting states in run section', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaceRuns: [
+          {
+            runId: 'r1', workspaceId: 'ws-1', skillId: 's1', status: 'waiting_user_input',
+            currentPhase: null, currentStep: null,
+            waitingFor: { kind: 'user_input', prompt: 'Choose option' },
+            recovery: { recoverable: false, dirty: false },
+          },
+          {
+            runId: 'r2', workspaceId: 'ws-2', skillId: 's2', status: 'waiting_approval',
+            currentPhase: null, currentStep: null,
+            waitingFor: { kind: 'approval', prompt: null },
+            recovery: { recoverable: false, dirty: false },
+          },
+          {
+            runId: 'r3', workspaceId: 'ws-3', skillId: 's3', status: 'waiting_bridge_job',
+            currentPhase: null, currentStep: null,
+            waitingFor: { kind: 'bridge_job', prompt: null },
+            recovery: { recoverable: false, dirty: false },
+          },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('waiting:user_input');
+    expect(text).toContain('"Choose option"');
+    expect(text).toContain('waiting:approval');
+    expect(text).toContain('waiting:bridge_job');
+  });
+
+  it('shows recoverable and dirty indicators in run section', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(
+      makeInput({
+        activeWorkspaceRuns: [
+          {
+            runId: 'r1', workspaceId: 'ws-1', skillId: 's1', status: 'recovering',
+            currentPhase: null, currentStep: null,
+            waitingFor: { kind: 'none', prompt: null },
+            recovery: { recoverable: true, dirty: true },
+          },
+        ],
+      }),
+    );
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('(recoverable)');
+    expect(text).toContain('(dirty)');
+    expect(text).toContain('Recoverable Runs: 1');
+  });
+
+  it('includes pending user input request count when non-zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ pendingUserInputRequestCount: 2 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Pending User Input Requests: 2');
+  });
+
+  it('omits pending user input line when count is zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Pending User Input Requests');
+  });
+
+  it('includes active bridge job count when non-zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput({ activeBridgeJobCount: 4 }));
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).toContain('Active Bridge Jobs: 4');
+  });
+
+  it('omits active bridge jobs line when count is zero', () => {
+    const snapshot = buildRuntimeCapabilitySnapshot(makeInput());
+    const text = formatCapabilitySnapshotForPrompt(snapshot);
+    expect(text).not.toContain('Active Bridge Jobs');
   });
 
   it('includes workspace support indicator for skills', () => {

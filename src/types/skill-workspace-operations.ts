@@ -27,6 +27,9 @@ export interface CreateArtifactParams {
   type: string;
   title: string;
   content: Record<string, unknown>;
+  parentArtifactId?: UUIDv7 | null;
+  createdByRunId?: UUIDv7 | null;
+  createdByRole?: string | null;
 }
 
 export interface UpdateArtifactParams {

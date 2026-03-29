@@ -370,4 +370,45 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
       }
     }
   },
+
+  12: async (tx: Transaction) => {
+    // Backfill artifact versioning fields
+    const artifacts = await tx.table('skillWorkspaceArtifacts').toArray();
+    for (const artifact of artifacts) {
+      if (artifact.parentArtifactId === undefined) {
+        await tx.table('skillWorkspaceArtifacts').put({
+          ...artifact,
+          parentArtifactId: null,
+          version: 1,
+          createdByRunId: null,
+          createdByRole: null,
+        });
+      }
+    }
+
+    // Backfill workspace lockVersion
+    const workspaces = await tx.table('skillWorkspaces').toArray();
+    for (const ws of workspaces) {
+      if (ws.lockVersion === undefined) {
+        await tx.table('skillWorkspaces').put({
+          ...ws,
+          lockVersion: 0,
+        });
+      }
+    }
+
+    // Backfill workspace run reviewRequired
+    const runs = await tx.table('workspaceRuns').toArray();
+    for (const run of runs) {
+      if (run.recovery && run.recovery.reviewRequired === undefined) {
+        await tx.table('workspaceRuns').put({
+          ...run,
+          recovery: {
+            ...run.recovery,
+            reviewRequired: false,
+          },
+        });
+      }
+    }
+  },
 };

@@ -1,0 +1,142 @@
+import type { IsoDateString, UUIDv7 } from '@/types';
+import type { UserInputRequest } from '@/types/workspace-run';
+import type { WorkspaceRun } from '@/types/workspace-run';
+import type { ApprovalRequest } from '@/types/approvals';
+import type { InboxItem, InboxPriority, InboxAction } from '@/types/inbox';
+
+const PRIORITY_ORDER: Record<InboxPriority, number> = { high: 0, medium: 1, low: 2 };
+
+const BRIDGE_REJECTION_PATTERNS = [
+  'bridge command rejected',
+  'bridge execution rejected',
+  'not_whitelisted',
+  'bridge_rejection',
+];
+
+export interface DeriveInboxItemsParams {
+  readonly pendingInputs: readonly UserInputRequest[];
+  readonly pendingApprovals: readonly ApprovalRequest[];
+  readonly activeRuns: readonly WorkspaceRun[];
+  readonly recentlyCompletedRuns: readonly WorkspaceRun[];
+  readonly bridgeConnected: boolean;
+  readonly now: IsoDateString;
+}
+
+function isBridgeRejectionError(error: string | null): boolean {
+  if (!error) return false;
+  const lower = error.toLowerCase();
+  return BRIDGE_REJECTION_PATTERNS.some((p) => lower.includes(p));
+}
+
+export function deriveInboxItems(params: DeriveInboxItemsParams): InboxItem[] {
+  const { pendingInputs, pendingApprovals, activeRuns, recentlyCompletedRuns, bridgeConnected } = params;
+  const items: InboxItem[] = [];
+
+  for (const input of pendingInputs) {
+    items.push({
+      id: `inbox:user_input:${input.id}`,
+      kind: 'user_input',
+      priority: 'high',
+      createdAt: input.createdAt,
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      skillId: input.skillId,
+      title: input.title,
+      summary: input.message,
+      actions: ['answer', 'open_workspace'] as const,
+    });
+  }
+
+  for (const approval of pendingApprovals) {
+    items.push({
+      id: `inbox:approval:${approval.id}`,
+      kind: 'approval',
+      priority: 'high',
+      createdAt: approval.createdAt,
+      workspaceId: null,
+      runId: approval.runId,
+      skillId: null,
+      title: `Approval required: ${approval.action}`,
+      summary: approval.reason,
+      actions: ['review'] as const,
+    });
+  }
+
+  for (const run of activeRuns) {
+    if (run.status === 'failed') {
+      if (run.recovery.recoverable) {
+        items.push({
+          id: `inbox:recoverable_failure:${run.id}`,
+          kind: 'recoverable_failure',
+          priority: 'high',
+          createdAt: run.createdAt,
+          workspaceId: run.workspaceId,
+          runId: run.id,
+          skillId: run.skillId,
+          title: 'Run failed — recovery available',
+          summary: run.recovery.lastRecoveryError ?? 'Run failed and can be retried',
+          actions: ['retry', 'open_workspace'] as const,
+        });
+      } else if (isBridgeRejectionError(run.recovery.lastRecoveryError)) {
+        items.push({
+          id: `inbox:bridge_rejection:${run.id}`,
+          kind: 'bridge_rejection',
+          priority: 'medium',
+          createdAt: run.createdAt,
+          workspaceId: run.workspaceId,
+          runId: run.id,
+          skillId: run.skillId,
+          title: 'Bridge command rejected',
+          summary: run.recovery.lastRecoveryError ?? 'A bridge command was rejected',
+          actions: ['open_workspace'] as const,
+        });
+      }
+    }
+
+    if (run.status === 'waiting_bridge_job' && !bridgeConnected) {
+      items.push({
+        id: `inbox:bridge_unavailable:${run.id}`,
+        kind: 'bridge_unavailable',
+        priority: 'medium',
+        createdAt: run.createdAt,
+        workspaceId: run.workspaceId,
+        runId: run.id,
+        skillId: run.skillId,
+        title: 'Bridge unavailable',
+        summary: 'Run is waiting for a bridge job but the bridge is disconnected',
+        actions: ['connect_bridge', 'open_workspace'] as const,
+      });
+    }
+  }
+
+  for (const run of recentlyCompletedRuns) {
+    items.push({
+      id: `inbox:phase_completed:${run.id}`,
+      kind: 'phase_completed',
+      priority: 'low',
+      createdAt: run.createdAt,
+      workspaceId: run.workspaceId,
+      runId: run.id,
+      skillId: run.skillId,
+      title: run.currentPhase ? `Phase completed: ${run.currentPhase}` : 'Run completed',
+      summary: run.progress.message ?? 'A workspace run has completed',
+      actions: ['open_workspace', 'dismiss'] as const,
+    });
+  }
+
+  // Deduplicate by id
+  const seen = new Set<string>();
+  const deduped = items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+
+  deduped.sort((a, b) => {
+    const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+    if (pDiff !== 0) return pDiff;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+
+  return deduped;
+}

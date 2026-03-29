@@ -207,9 +207,9 @@ describe('Bridge routes', () => {
     expect(BRIDGE_ROUTES.AWAKE_RELEASE.path).toBe('/api/v1/awake/release');
   });
 
-  it('has exactly 36 route definitions', () => {
+  it('has exactly 37 route definitions', () => {
     const routeCount = Object.keys(BRIDGE_ROUTES).length;
-    expect(routeCount).toBe(35);
+    expect(routeCount).toBe(37);
   });
 
   it('does not have scheduler routes', () => {

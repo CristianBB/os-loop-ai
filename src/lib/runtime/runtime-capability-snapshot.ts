@@ -45,6 +45,18 @@ export interface RuntimeCapabilitySnapshot {
   tools: Array<{ name: string; description: string }>;
   skills: Array<{ name: string; description: string; capabilities: string[]; workspaceSupport: SkillWorkspaceSupport }>;
   activeWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }>;
+  activeWorkspaceRuns: Array<{
+    runId: string;
+    workspaceId: string;
+    skillId: string;
+    status: string;
+    currentPhase: string | null;
+    currentStep: string | null;
+    waitingFor: { kind: string; prompt: string | null };
+    recovery: { recoverable: boolean; dirty: boolean };
+  }>;
+  pendingUserInputRequestCount: number;
+  activeBridgeJobCount: number;
   mcpServers: McpServerSummaryEntry[];
   filesystemHandleCount: number;
   schedulerTaskCount: number;
@@ -66,6 +78,18 @@ export interface RuntimeCapabilitySnapshotInput {
     workspaceSupport?: SkillWorkspaceSupport;
   }>;
   activeWorkspaces?: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }>;
+  activeWorkspaceRuns?: Array<{
+    runId: string;
+    workspaceId: string;
+    skillId: string;
+    status: string;
+    currentPhase: string | null;
+    currentStep: string | null;
+    waitingFor: { kind: string; prompt: string | null };
+    recovery: { recoverable: boolean; dirty: boolean };
+  }>;
+  pendingUserInputRequestCount?: number;
+  activeBridgeJobCount?: number;
   memoryCount: number;
   hasApiKey: boolean;
   vaultHasSecrets: boolean;
@@ -337,6 +361,9 @@ export function buildRuntimeCapabilitySnapshot(
       workspaceSupport: s.workspaceSupport ?? 'none',
     })),
     activeWorkspaces: input.activeWorkspaces ?? [],
+    activeWorkspaceRuns: input.activeWorkspaceRuns ?? [],
+    pendingUserInputRequestCount: input.pendingUserInputRequestCount ?? 0,
+    activeBridgeJobCount: input.activeBridgeJobCount ?? 0,
     mcpServers: input.mcpServers ?? [],
     filesystemHandleCount: input.filesystemHandleCount ?? 0,
     schedulerTaskCount: input.schedulerTaskCount ?? 0,
@@ -451,6 +478,38 @@ export function formatCapabilitySnapshotForPrompt(
       .map((w) => `- ${w.name} (skill: ${w.skillName}) [${w.status}]${w.currentPhase ? ` phase: ${w.currentPhase}` : ''}`)
       .join('\n');
     sections.push(`\n### Active Workspaces\n${wsLines}`);
+  }
+
+  if (snapshot.activeWorkspaceRuns.length > 0) {
+    const runLines = snapshot.activeWorkspaceRuns
+      .map((r) => {
+        const parts = [`- ${r.runId} [${r.status}] workspace:${r.workspaceId}`];
+        if (r.currentPhase) parts.push(`phase:${r.currentPhase}`);
+        if (r.currentStep) parts.push(`step:${r.currentStep}`);
+        if (r.waitingFor.kind !== 'none') {
+          parts.push(`waiting:${r.waitingFor.kind}`);
+          if (r.waitingFor.prompt) parts.push(`"${r.waitingFor.prompt}"`);
+        }
+        if (r.recovery.recoverable) parts.push('(recoverable)');
+        if (r.recovery.dirty) parts.push('(dirty)');
+        return parts.join(' ');
+      })
+      .join('\n');
+    sections.push(`\n### Active Workspace Runs\n${runLines}`);
+
+    const recoverableCount = snapshot.activeWorkspaceRuns.filter(
+      (r) => r.recovery.recoverable || r.recovery.dirty,
+    ).length;
+    if (recoverableCount > 0) {
+      sections.push(`- Recoverable Runs: ${recoverableCount}`);
+    }
+  }
+
+  if (snapshot.pendingUserInputRequestCount > 0) {
+    sections.push(`- Pending User Input Requests: ${snapshot.pendingUserInputRequestCount}`);
+  }
+  if (snapshot.activeBridgeJobCount > 0) {
+    sections.push(`- Active Bridge Jobs: ${snapshot.activeBridgeJobCount}`);
   }
 
   return sections.join('\n');

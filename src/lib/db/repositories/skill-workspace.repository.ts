@@ -4,6 +4,7 @@ import type { SkillWorkspaceRecord } from '../records/skill-workspace-records';
 import { toSkillWorkspaceRecord, fromSkillWorkspaceRecord } from '../mappers/skill-workspace.mapper';
 import { DexieRepository } from './base.repository';
 import type { SkillWorkspaceRepository } from './interfaces';
+import { ConflictError } from '@/lib/workspace-run/errors';
 
 export class DexieSkillWorkspaceRepository
   extends DexieRepository<SkillWorkspaceRecord>
@@ -20,11 +21,26 @@ export class DexieSkillWorkspaceRepository
   }
 
   async put(entity: SkillWorkspace): Promise<string> {
-    return this.table.put(toSkillWorkspaceRecord(entity)) as Promise<string>;
+    const record = toSkillWorkspaceRecord(entity);
+
+    if (record.lockVersion > 0) {
+      const existing = await this.table.get(record.id);
+      if (existing && existing.lockVersion !== record.lockVersion) {
+        throw new ConflictError(record.id);
+      }
+    }
+
+    const updated = { ...record, lockVersion: record.lockVersion + 1 };
+    return this.table.put(updated) as Promise<string>;
   }
 
   async bulkPut(entities: SkillWorkspace[]): Promise<string[]> {
-    return this.table.bulkPut(entities.map(toSkillWorkspaceRecord), { allKeys: true }) as Promise<string[]>;
+    const results: string[] = [];
+    for (const entity of entities) {
+      const id = await this.put(entity);
+      results.push(id);
+    }
+    return results;
   }
 
   async getBySkillId(skillId: UUIDv7): Promise<SkillWorkspace[]> {

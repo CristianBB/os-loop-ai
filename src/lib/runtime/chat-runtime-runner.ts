@@ -125,6 +125,11 @@ import { createSystemGetCommandRunHandler } from '@/lib/tools/handlers/runtime/s
 import { createSystemTerminateCommandRunHandler } from '@/lib/tools/handlers/runtime/system-terminate-command-run';
 import { createSystemListInstallRecipesHandler } from '@/lib/tools/handlers/runtime/system-list-install-recipes';
 import { createSystemResolveInstallRecipeHandler } from '@/lib/tools/handlers/runtime/system-resolve-install-recipe';
+import { createRunManageHandler } from '@/lib/tools/handlers/runtime/run-manage';
+import { createUserInputManageHandler } from '@/lib/tools/handlers/runtime/user-input-manage';
+import { createBridgeJobManageHandler } from '@/lib/tools/handlers/runtime/bridge-job-manage';
+import { createWorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace-run-lifecycle.service';
+import { isActiveStatus } from '@/lib/workspace-run/workspace-run-state-machine';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -191,6 +196,11 @@ export interface ChatRuntimeRunnerDeps {
   skillWorkspaceArtifactRepo?: SkillWorkspaceArtifactRepository;
   skillWorkspaceApprovalRefRepo?: SkillWorkspaceApprovalRefRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
+  workspaceRunRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunRepository;
+  userInputRequestRepo?: import('@/lib/db/repositories/interfaces').UserInputRequestRepository;
+  bridgeJobRefRepo?: import('@/lib/db/repositories/interfaces').BridgeJobRefRepository;
+  workspaceRunCheckpointRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunCheckpointRepository;
+  workspaceRunEventRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunEventRepository;
   bridgeStore?: import('@/stores/bridge-store').BridgeStore;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
@@ -905,6 +915,41 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         }
       }
 
+      // Query active workspace runs, pending inputs, and bridge jobs for the snapshot
+      const activeWorkspaceRuns: Array<{
+        runId: string; workspaceId: string; skillId: string; status: string;
+        currentPhase: string | null; currentStep: string | null;
+        waitingFor: { kind: string; prompt: string | null };
+        recovery: { recoverable: boolean; dirty: boolean };
+      }> = [];
+      let pendingUserInputRequestCount = 0;
+      let activeBridgeJobCount = 0;
+      if (deps.workspaceRunRepo) {
+        const allRuns = await deps.workspaceRunRepo.getAll();
+        for (const run of allRuns) {
+          if (isActiveStatus(run.status)) {
+            activeWorkspaceRuns.push({
+              runId: run.id,
+              workspaceId: run.workspaceId,
+              skillId: run.skillId,
+              status: run.status,
+              currentPhase: run.currentPhase,
+              currentStep: run.currentStep,
+              waitingFor: { kind: run.waitingFor.kind, prompt: run.waitingFor.prompt },
+              recovery: { recoverable: run.recovery.recoverable, dirty: run.recovery.dirty },
+            });
+          }
+        }
+      }
+      if (deps.userInputRequestRepo) {
+        const allInputs = await deps.userInputRequestRepo.getAll();
+        pendingUserInputRequestCount = allInputs.filter((r) => r.status === 'pending').length;
+      }
+      if (deps.bridgeJobRefRepo) {
+        const allJobs = await deps.bridgeJobRefRepo.getAll();
+        activeBridgeJobCount = allJobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+      }
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -921,6 +966,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
         activeWorkspaces,
+        activeWorkspaceRuns,
+        pendingUserInputRequestCount,
+        activeBridgeJobCount,
         bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
@@ -1436,6 +1484,37 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         }
       }
 
+      // Query active workspace runs, pending inputs, and bridge jobs for the resume snapshot
+      const resumeActiveRuns: Array<{
+        runId: string; workspaceId: string; skillId: string; status: string;
+        currentPhase: string | null; currentStep: string | null;
+        waitingFor: { kind: string; prompt: string | null };
+        recovery: { recoverable: boolean; dirty: boolean };
+      }> = [];
+      let resumePendingInputCount = 0;
+      let resumeActiveBridgeJobCount = 0;
+      if (deps.workspaceRunRepo) {
+        const allRuns = await deps.workspaceRunRepo.getAll();
+        for (const run of allRuns) {
+          if (isActiveStatus(run.status)) {
+            resumeActiveRuns.push({
+              runId: run.id, workspaceId: run.workspaceId, skillId: run.skillId,
+              status: run.status, currentPhase: run.currentPhase, currentStep: run.currentStep,
+              waitingFor: { kind: run.waitingFor.kind, prompt: run.waitingFor.prompt },
+              recovery: { recoverable: run.recovery.recoverable, dirty: run.recovery.dirty },
+            });
+          }
+        }
+      }
+      if (deps.userInputRequestRepo) {
+        const allInputs = await deps.userInputRequestRepo.getAll();
+        resumePendingInputCount = allInputs.filter((r) => r.status === 'pending').length;
+      }
+      if (deps.bridgeJobRefRepo) {
+        const allJobs = await deps.bridgeJobRefRepo.getAll();
+        resumeActiveBridgeJobCount = allJobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+      }
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -1452,6 +1531,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
         activeWorkspaces: resumeActiveWorkspaces,
+        activeWorkspaceRuns: resumeActiveRuns,
+        pendingUserInputRequestCount: resumePendingInputCount,
+        activeBridgeJobCount: resumeActiveBridgeJobCount,
         bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
         bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
         bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
@@ -1626,6 +1708,34 @@ function registerDefaultTools(
       deps.skillWorkspaceApprovalRefRepo,
     );
     toolRegistry.register(createWorkspaceManageHandler({ workspaceService }));
+  }
+
+  // Workspace run management tools
+  if (deps.workspaceRunRepo && deps.userInputRequestRepo && deps.bridgeJobRefRepo
+      && deps.workspaceRunCheckpointRepo && deps.workspaceRunEventRepo) {
+    const lifecycleService = createWorkspaceRunLifecycleService({
+      runRepo: deps.workspaceRunRepo,
+      checkpointRepo: deps.workspaceRunCheckpointRepo,
+      eventRepo: deps.workspaceRunEventRepo,
+      inputRepo: deps.userInputRequestRepo,
+      bridgeJobRepo: deps.bridgeJobRefRepo,
+      generateId: deps.idGen,
+      now: deps.tsGen,
+    });
+
+    toolRegistry.register(createRunManageHandler({
+      lifecycleService,
+      runRepo: deps.workspaceRunRepo,
+    }));
+
+    toolRegistry.register(createUserInputManageHandler({
+      lifecycleService,
+      inputRepo: deps.userInputRequestRepo,
+    }));
+
+    toolRegistry.register(createBridgeJobManageHandler({
+      bridgeJobRepo: deps.bridgeJobRefRepo,
+    }));
   }
 }
 

@@ -41,4 +41,49 @@ export class DexieSkillWorkspaceArtifactRepository
     const records = await this.table.where('skillId').equals(skillId).toArray();
     return records.map(fromSkillWorkspaceArtifactRecord);
   }
+
+  async getVersionChain(artifactId: UUIDv7): Promise<SkillWorkspaceArtifact[]> {
+    const chain: SkillWorkspaceArtifact[] = [];
+    let currentId: UUIDv7 | null = artifactId;
+
+    while (currentId) {
+      const record = await this.table.get(currentId);
+      if (!record) break;
+      const artifact = fromSkillWorkspaceArtifactRecord(record);
+      chain.push(artifact);
+      currentId = artifact.parentArtifactId;
+    }
+
+    return chain.reverse(); // oldest-first
+  }
+
+  async getLatestVersion(workspaceId: UUIDv7, type: string): Promise<SkillWorkspaceArtifact | undefined> {
+    const records = await this.table.where('workspaceId').equals(workspaceId).toArray();
+    const matching = records
+      .filter(r => r.type === type && r.status !== 'superseded')
+      .map(fromSkillWorkspaceArtifactRecord)
+      .sort((a, b) => b.version - a.version);
+    return matching[0];
+  }
+
+  async supersede(currentId: UUIDv7, newArtifact: SkillWorkspaceArtifact): Promise<SkillWorkspaceArtifact> {
+    const currentRecord = await this.table.get(currentId);
+    if (!currentRecord) {
+      throw new Error(`Artifact not found: ${currentId}`);
+    }
+    if (currentRecord.status === 'superseded') {
+      throw new Error(`Artifact ${currentId} is already superseded`);
+    }
+
+    const current = fromSkillWorkspaceArtifactRecord(currentRecord);
+    const superseded: SkillWorkspaceArtifact = { ...current, status: 'superseded' };
+    const created: SkillWorkspaceArtifact = {
+      ...newArtifact,
+      parentArtifactId: currentId,
+      version: current.version + 1,
+    };
+
+    await this.bulkPut([superseded, created]);
+    return created;
+  }
 }

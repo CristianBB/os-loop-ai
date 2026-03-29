@@ -66,6 +66,10 @@ export const BRIDGE_ROUTES = {
   SYSTEM_PERMISSIONS_COMMAND_DELETE: { method: 'DELETE',  path: '/api/v1/system/permissions/commands/:ruleId' },
   SYSTEM_PERMISSIONS_PROMPT_RESOLVE: { method: 'POST',   path: '/api/v1/system/permissions/prompts/:requestId/resolve' },
 
+  // System Jobs
+  SYSTEM_JOBS_LIST:                  { method: 'GET',    path: '/api/v1/system/jobs' },
+  SYSTEM_JOB_DETAIL:                 { method: 'GET',    path: '/api/v1/system/jobs/:jobId' },
+
   // Bridge Runtime
   BRIDGE_RUNTIME:                    { method: 'GET',    path: '/api/v1/bridge/runtime' },
 } as const satisfies Record<string, RouteDefinition>;
