@@ -97,7 +97,6 @@ export type {
   BridgeToolRecipeResolveFailureCode,
   BridgeToolRecipeResolveFailure,
   BridgeToolRecipeResolveResponse,
-  ToolInstallStrategy,
   BridgeRequestContextSource,
   BridgeRequestContext,
   BridgeInstallDecision,

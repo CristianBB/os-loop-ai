@@ -21,8 +21,8 @@ export type BridgePackageManagerName =
 
 export type BridgeSystemToolStatus = 'installed' | 'not_installed' | 'unknown';
 export type BridgeSystemToolSource = 'path' | 'package_manager' | 'manual' | 'unknown';
-export type BridgeCommandRunKind = 'install' | 'command';
-export type BridgeCommandRunStatus = 'running' | 'completed' | 'failed' | 'terminated';
+export type BridgeCommandRunKind = 'install' | 'command' | 'tool_run';
+export type BridgeCommandRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'terminated' | 'recovering' | 'unknown';
 export type BridgeInstallMethodKind = 'package_manager' | 'shell_command';
 
 // --- GET /api/v1/system/info ---
@@ -332,9 +332,3 @@ export type BridgeToolRecipeResolveResponse =
   | BridgeToolRecipeResolveSuccess
   | BridgeToolRecipeResolveFailure;
 
-// --- Tool install strategy ---
-
-export type ToolInstallStrategy =
-  | 'recipe_required'
-  | 'prefer_recipe_fallback_custom'
-  | 'custom_only';

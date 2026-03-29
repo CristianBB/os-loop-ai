@@ -39,10 +39,19 @@ Discovers, installs, and manages local developer tools. This is the most privile
 | `/api/v1/system/tools` | GET | List all discovered tools |
 | `/api/v1/system/tools/locate` | POST | Locate specific tools by name |
 | `/api/v1/system/tools/install` | POST | Install a tool (approval-gated) |
+| `/api/v1/system/tools/recipes` | GET | List install recipe catalog |
+| `/api/v1/system/tools/recipes/resolve` | POST | Resolve best recipe for platform |
 | `/api/v1/system/commands/execute` | POST | Execute a command (approval-gated) |
 | `/api/v1/system/commands/runs` | GET | List command/install runs |
 | `/api/v1/system/commands/runs/:runId` | GET | Get run details with stdout/stderr |
 | `/api/v1/system/commands/runs/:runId/terminate` | POST | Terminate a running command |
+| `/api/v1/system/permissions/commands` | GET | List whitelist rules |
+| `/api/v1/system/permissions/commands/:ruleId` | GET | Get whitelist rule detail |
+| `/api/v1/system/permissions/commands/:ruleId` | DELETE | Revoke a whitelist rule |
+| `/api/v1/system/permissions/prompts/:requestId/resolve` | POST | Resolve a pending permission prompt |
+| `/api/v1/system/jobs` | GET | List all persisted jobs (across restarts) |
+| `/api/v1/system/jobs/:jobId` | GET | Get job detail with recovery hints |
+| `/api/v1/bridge/runtime` | GET | Get bridge runtime config (port, tray, timeout) |
 
 **Without bridge:** All system tool operations are unavailable. UI shows "Bridge required" messaging.
 
@@ -82,7 +91,7 @@ For recipe installs, the approval detail panel shows a "Verified Recipe" indicat
 | Install decision logic | Web | `src/lib/tools/install-decision.ts` |
 | Approval UI with source differentiation | Web | `approval-card.tsx`, `approval-detail-panel.tsx` |
 | Agent recipe awareness | Web | `core-agent-prompt.ts`, `bridge-explanation.ts` |
-| Recipe catalog browsing UI | Web | `recipe-catalog-panel.tsx` in bridge settings |
+| Recipe catalog browsing | Bridge | Bridge desktop UI displays available recipes |
 
 ### Why Recipes Are Safer
 
@@ -142,6 +151,17 @@ The bridge emits real-time events for system operations:
 | `system.command.completed` | Command finished |
 | `system.command.failed` | Command failed |
 | `system.command.terminated` | Command was terminated |
+| `system.command.permission.prompted` | Permission prompt shown to user |
+| `system.command.permission.allowed_once` | User allowed command once |
+| `system.command.permission.allowed_and_whitelisted` | User allowed and whitelisted |
+| `system.command.permission.rejected` | User rejected command |
+| `system.command.whitelist.updated` | Whitelist rule added/removed |
+| `bridge.runtime.updated` | Bridge runtime state changed |
+| `bridge.job.created` | Bridge job created |
+| `bridge.job.updated` | Bridge job status changed |
+| `bridge.job.recovering` | Bridge job entering recovery |
+| `bridge.job.recovered` | Bridge job recovered |
+| `bridge.job.unrecoverable` | Bridge job cannot be recovered |
 
 Events are relayed from the bridge WebSocket to the internal `RuntimeEventBus` via `BridgeEventRelay`.
 
@@ -149,9 +169,8 @@ Events are relayed from the bridge WebSocket to the internal `RuntimeEventBus` v
 
 | Component | File | Purpose |
 |-----------|------|---------|
-| `SystemToolsPanel` | `src/components/bridge/system-tools-panel.tsx` | Lists discovered tools with status badges |
-| `RecipeCatalogPanel` | `src/components/bridge/recipe-catalog-panel.tsx` | Lists available install recipes from the bridge catalog |
-| `CommandRunsPanel` | `src/components/bridge/command-runs-panel.tsx` | Shows command/install execution history |
+| `BridgeSettingsSection` | `src/components/settings/bridge-settings-section.tsx` | Bridge status, capabilities, port config, actions, command whitelist |
+| `BridgeCta` | `src/components/bridge/bridge-cta.tsx` | Agent-triggered bridge CTA banner in chat |
 | `ApprovalCard` | `src/components/approvals/approval-card.tsx` | Renders human-readable approval titles for system operations |
 | `ApprovalDetailPanel` | `src/components/approvals/approval-detail-panel.tsx` | Shows structured install/execute details |
 | `approval-summary.ts` | `src/components/approvals/approval-summary.ts` | Pure functions to parse and format approval summaries |

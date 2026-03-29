@@ -35,6 +35,8 @@ import type {
   BridgeCommandPermissionRejectedPayload,
   BridgeCommandWhitelistUpdatedPayload,
   BridgeRuntimeUpdatedPayload,
+  BridgeJobUpdatedPayload,
+  BridgeJobUnrecoverablePayload,
 } from '../contracts';
 
 // --- Interface ---
@@ -474,11 +476,41 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
       }),
     );
 
+    // Bridge job events — relayed for real-time workspace run reconciliation
+    unsubscribers.push(
+      deps.eventSource.onEvent('bridge.job.updated', (data: BridgeJobUpdatedPayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'bridge.job.updated',
+          payload: {
+            jobId: data.jobId,
+            status: data.status,
+          },
+        });
+      }),
+    );
+
+    unsubscribers.push(
+      deps.eventSource.onEvent('bridge.job.unrecoverable', (data: BridgeJobUnrecoverablePayload) => {
+        deps.runtimeEventBus.emit({
+          eventId: deps.idGen(),
+          runId: syntheticRunId(),
+          timestamp: deps.tsGen(),
+          type: 'bridge.job.unrecoverable',
+          payload: {
+            jobId: data.jobId,
+            reason: data.reason,
+          },
+        });
+      }),
+    );
+
     // bridge.ready, bridge.session.expiring, bridge.session.expired,
     // mcp.call.progress — NOT relayed (bridge-internal lifecycle events)
-    // bridge.job.created, bridge.job.updated, bridge.job.recovering,
-    // bridge.job.recovered, bridge.job.unrecoverable — NOT relayed
-    // (consumed by bridge store for job state tracking, not mapped to RuntimeEventType)
+    // bridge.job.created, bridge.job.recovering, bridge.job.recovered
+    // — NOT relayed (consumed by bridge store for job state tracking)
   }
 
   function stop(): void {

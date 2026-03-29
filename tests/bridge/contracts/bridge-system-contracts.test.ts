@@ -6,6 +6,8 @@ import {
 } from '@/lib/bridge/contracts';
 import type {
   BridgeCapabilityName,
+  BridgeCommandRunKind,
+  BridgeCommandRunStatus,
   BridgeSystemInfoResponse,
   BridgeSystemToolEntry,
   BridgeSystemLocateRequest,
@@ -20,7 +22,6 @@ import type {
   BridgeToolRecipeResolveSuccess,
   BridgeToolRecipeResolveFailure,
   BridgeToolRecipeResolveResponse,
-  ToolInstallStrategy,
 } from '@/lib/bridge/contracts';
 import {
   makeBridgeSystemInfoResponse,
@@ -33,11 +34,12 @@ import {
 // --- Capability list ---
 
 describe('BridgeCapabilityName includes system capabilities', () => {
-  it('covers all 7 capability names', () => {
+  it('covers all 10 capability names', () => {
     const allCapabilities: BridgeCapabilityName[] = [
-      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools', 'tool_install_recipes', 'health', 'version',
+      'mcp_proxy', 'filesystem', 'awake', 'system_info', 'system_tools',
+      'tool_install_recipes', 'health', 'version', 'command_permissions', 'tray_mode',
     ];
-    expect(allCapabilities).toHaveLength(8);
+    expect(allCapabilities).toHaveLength(10);
   });
 });
 
@@ -321,12 +323,20 @@ describe('Tool install recipe contract shapes', () => {
     }
   });
 
-  it('install strategy covers all modes', () => {
-    const strategies: ToolInstallStrategy[] = [
-      'recipe_required',
-      'prefer_recipe_fallback_custom',
-      'custom_only',
+});
+
+// --- RunKind and RunStatus completeness ---
+
+describe('BridgeCommandRunKind and BridgeCommandRunStatus', () => {
+  it('RunKind covers all 3 variants matching porto', () => {
+    const kinds: BridgeCommandRunKind[] = ['install', 'command', 'tool_run'];
+    expect(kinds).toHaveLength(3);
+  });
+
+  it('RunStatus covers all 7 variants matching porto', () => {
+    const statuses: BridgeCommandRunStatus[] = [
+      'queued', 'running', 'completed', 'failed', 'terminated', 'recovering', 'unknown',
     ];
-    expect(strategies).toHaveLength(3);
+    expect(statuses).toHaveLength(7);
   });
 });

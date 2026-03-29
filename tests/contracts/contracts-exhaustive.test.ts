@@ -124,6 +124,8 @@ function handleRuntimeEvent(e: RuntimeEvent): string {
     case 'system.command.permission.rejected': return 'system.command.permission.rejected';
     case 'system.command.whitelist.updated': return 'system.command.whitelist.updated';
     case 'bridge.runtime.updated': return 'bridge.runtime.updated';
+    case 'bridge.job.updated': return 'bridge.job.updated';
+    case 'bridge.job.unrecoverable': return 'bridge.job.unrecoverable';
     default: return assertNever(e);
   }
 }
@@ -246,10 +248,12 @@ describe('Exhaustive runtime event handling', () => {
     makeEvent('system.command.permission.rejected', { requestId: '', code: '', message: '' }),
     makeEvent('system.command.whitelist.updated', { action: 'added', ruleId: '' }),
     makeEvent('bridge.runtime.updated', { trayModeEnabled: false, commandWhitelistCount: 0 }),
+    makeEvent('bridge.job.updated', { jobId: '', status: '', updatedAt: '' }),
+    makeEvent('bridge.job.unrecoverable', { jobId: '', reason: '' }),
   ];
 
-  it('handles all 90 event types without throwing', () => {
-    expect(events).toHaveLength(90);
+  it('handles all 92 event types without throwing', () => {
+    expect(events).toHaveLength(92);
     for (const e of events) {
       expect(() => handleRuntimeEvent(e)).not.toThrow();
     }

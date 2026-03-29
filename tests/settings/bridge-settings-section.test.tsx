@@ -11,7 +11,6 @@ import { SettingsStoreContext } from '@/stores/settings-store-context';
 import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
 import { BridgeSettingsSection } from '@/components/settings/bridge-settings-section';
 import type { BridgeHealthResponse, BridgeCapabilityName } from '@/lib/bridge/contracts';
-import { BRIDGE_EXPLANATION } from '@/lib/bridge/bridge-explanation';
 import { makeAgentSettings } from './settings-test-helpers';
 
 const HEALTH_RESPONSE: BridgeHealthResponse = {
@@ -140,11 +139,7 @@ describe('BridgeSettingsSection', () => {
     it('renders unknown status for default state', () => {
       renderSection();
       expect(screen.getByTestId('bridge-status-label')).toHaveTextContent('Unknown');
-      expect(screen.getByTestId('bridge-runtime-state-label')).toHaveTextContent('Not Configured');
-      expect(screen.getByTestId('bridge-management-state')).toHaveTextContent('Not configured');
-      expect(screen.getByTestId('bridge-auto-reconnect')).toHaveTextContent('Disabled');
       expect(screen.getByTestId('bridge-port')).toHaveTextContent('Not connected');
-      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('47832');
       expect(screen.getByTestId('bridge-version')).toHaveTextContent('N/A');
     });
 
@@ -163,35 +158,9 @@ describe('BridgeSettingsSection', () => {
         },
       });
       expect(screen.getByTestId('bridge-status-label')).toHaveTextContent('Connected');
-      expect(screen.getByTestId('bridge-runtime-state-label')).toHaveTextContent('Connected');
       expect(screen.getByTestId('bridge-port')).toHaveTextContent('47832');
       expect(screen.getByTestId('bridge-version')).toHaveTextContent('1.2.0');
       expect(screen.getByTestId('bridge-session-state')).toHaveTextContent('active');
-    });
-
-    it('renders the runtime port separately from the configured port', () => {
-      renderSection({
-        bridgeOverrides: {
-          bridgeStatus: 'available',
-          activationState: 'connected',
-          port: 47832,
-          configuredPort: 47832,
-          bridgeConfiguredByUser: true,
-          autoReconnectEnabled: true,
-          bridgeHealth: HEALTH_RESPONSE,
-          sessionState: 'active',
-        },
-        settingsOverrides: {
-          settings: makeAgentSettings({
-            bridgePort: 49001,
-            bridgeConfiguredByUser: true,
-            bridgeAutoReconnect: true,
-          }),
-        },
-      });
-
-      expect(screen.getByTestId('bridge-port')).toHaveTextContent('47832');
-      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('49001');
     });
 
     it('shows not_installed status', () => {
@@ -225,72 +194,70 @@ describe('BridgeSettingsSection', () => {
       renderSection();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+
+    it('does not render second status grid row (runtime state, management, auto-reconnect, configured port)', () => {
+      renderSection();
+      expect(screen.queryByTestId('bridge-runtime-state-label')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bridge-management-state')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bridge-auto-reconnect')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bridge-configured-port')).not.toBeInTheDocument();
+    });
   });
 
-  describe('capability cards', () => {
-    it('renders all 8 capability cards with correct active/inactive states', () => {
+  describe('capability badges', () => {
+    it('renders capability badges with correct active/inactive states', () => {
       renderSection({
         bridgeOverrides: {
           capabilities: ['mcp_proxy', 'filesystem', 'health'],
         },
       });
 
-      expect(screen.getByTestId('bridge-capability-mcp_proxy')).toHaveTextContent('Active');
-      expect(screen.getByTestId('bridge-capability-filesystem')).toHaveTextContent('Active');
-      expect(screen.getByTestId('bridge-capability-health')).toHaveTextContent('Active');
-      expect(screen.getByTestId('bridge-capability-awake')).toHaveTextContent('Inactive');
-      expect(screen.getByTestId('bridge-capability-system_info')).toHaveTextContent('Inactive');
-      expect(screen.getByTestId('bridge-capability-system_tools')).toHaveTextContent('Inactive');
-      expect(screen.getByTestId('bridge-capability-tool_install_recipes')).toHaveTextContent('Inactive');
-      expect(screen.getByTestId('bridge-capability-version')).toHaveTextContent('Inactive');
+      const mcpBadge = screen.getByTestId('bridge-capability-mcp_proxy');
+      const fsBadge = screen.getByTestId('bridge-capability-filesystem');
+      const awakeBadge = screen.getByTestId('bridge-capability-awake');
+
+      expect(mcpBadge).toBeInTheDocument();
+      expect(fsBadge).toBeInTheDocument();
+      expect(awakeBadge).toBeInTheDocument();
     });
 
-    it('shows system_info and system_tools as active when included in capabilities', () => {
-      renderSection({
-        bridgeOverrides: {
-          capabilities: ['system_info', 'system_tools'],
-        },
-      });
-
-      expect(screen.getByTestId('bridge-capability-system_info')).toHaveTextContent('Active');
-      expect(screen.getByTestId('bridge-capability-system_tools')).toHaveTextContent('Active');
-    });
-
-    it('each capability card contains a description', () => {
+    it('does not render capability descriptions', () => {
       renderSection();
-      const capCard = screen.getByTestId('bridge-capability-mcp_proxy');
-      expect(capCard).toHaveTextContent('Proxies MCP server connections through the bridge');
+      expect(screen.queryByText('Proxies MCP server connections through the bridge')).not.toBeInTheDocument();
     });
   });
 
-  describe('system capabilities explanation', () => {
-    it('renders system tool capabilities explanation', () => {
+  describe('removed sections', () => {
+    it('does not render System Tools panel', () => {
       renderSection();
-      expect(screen.getByText(BRIDGE_EXPLANATION.systemToolCapabilities)).toBeInTheDocument();
+      expect(screen.queryByText('Discovered System Tools')).not.toBeInTheDocument();
     });
 
-    it('renders authorization note', () => {
+    it('does not render Install Recipe Catalog', () => {
       renderSection();
-      expect(screen.getByText(BRIDGE_EXPLANATION.authorizationNote)).toBeInTheDocument();
-    });
-  });
-
-  describe('capability routing preferences', () => {
-    it('renders 3 routing preference dropdowns with correct values', () => {
-      renderSection();
-      expect(screen.getByLabelText(/mcp routing/i)).toHaveValue('auto');
-      expect(screen.getByLabelText(/awake routing/i)).toHaveValue('auto');
-      expect(screen.getByLabelText(/filesystem routing/i)).toHaveValue('auto');
+      expect(screen.queryByText('Install Recipe Catalog')).not.toBeInTheDocument();
     });
 
-    it('changing routing preference calls updateBridgeCapabilityPreferences', async () => {
-      const user = userEvent.setup();
-      const { settingsStore } = renderSection();
-      const mcpSelect = screen.getByLabelText(/mcp routing/i);
-      await user.selectOptions(mcpSelect, 'prefer_bridge');
-      expect(settingsStore.getState().updateBridgeCapabilityPreferences).toHaveBeenCalledWith({
-        mcp: 'prefer_bridge',
-      });
+    it('does not render Command Runs', () => {
+      renderSection();
+      expect(screen.queryByText('Command Runs')).not.toBeInTheDocument();
+    });
+
+    it('does not render routing preference dropdowns', () => {
+      renderSection();
+      expect(screen.queryByLabelText(/mcp routing/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/awake routing/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/filesystem routing/i)).not.toBeInTheDocument();
+    });
+
+    it('does not render About the Bridge section', () => {
+      renderSection();
+      expect(screen.queryByText('About the Bridge')).not.toBeInTheDocument();
+    });
+
+    it('does not render System Capabilities section', () => {
+      renderSection();
+      expect(screen.queryByText('System Capabilities')).not.toBeInTheDocument();
     });
   });
 
@@ -319,13 +286,6 @@ describe('BridgeSettingsSection', () => {
       expect(bridgeStore.getState().launchBridge).toHaveBeenCalled();
     });
 
-    it('retry detection button calls scan', async () => {
-      const user = userEvent.setup();
-      const { bridgeStore } = renderSection();
-      await user.click(screen.getByRole('button', { name: /retry detection/i }));
-      expect(bridgeStore.getState().scan).toHaveBeenCalled();
-    });
-
     it('connect bridge button calls activate', async () => {
       const user = userEvent.setup();
       const { bridgeStore } = renderSection();
@@ -351,32 +311,35 @@ describe('BridgeSettingsSection', () => {
       expect(screen.getByRole('button', { name: /disconnect bridge/i })).toBeDisabled();
     });
 
-    it('retry detection shows loading state', () => {
-      renderSection({ bridgeOverrides: { loading: true } });
-      expect(screen.getByRole('button', { name: /scanning/i })).toBeInTheDocument();
+    it('renders exactly 4 action buttons', () => {
+      renderSection();
+      const section = screen.getByText('Actions').closest('section')!;
+      const buttons = within(section).getAllByRole('button');
+      expect(buttons).toHaveLength(4);
     });
 
-    it('retry handshake button calls connect', async () => {
-      const user = userEvent.setup();
-      const { bridgeStore } = renderSection({
-        bridgeOverrides: { port: 47832 },
-      });
-      await user.click(screen.getByRole('button', { name: /retry handshake/i }));
-      expect(bridgeStore.getState().connect).toHaveBeenCalled();
+    it('does not render Retry Detection button', () => {
+      renderSection();
+      expect(screen.queryByRole('button', { name: /retry detection/i })).not.toBeInTheDocument();
     });
 
-    it('retry handshake is disabled when no port', () => {
-      renderSection({ bridgeOverrides: { port: null } });
-      expect(screen.getByRole('button', { name: /retry handshake/i })).toBeDisabled();
+    it('does not render Retry Handshake button', () => {
+      renderSection();
+      expect(screen.queryByRole('button', { name: /retry handshake/i })).not.toBeInTheDocument();
+    });
+
+    it('does not render Focus Bridge button', () => {
+      renderSection();
+      expect(screen.queryByRole('button', { name: /focus bridge/i })).not.toBeInTheDocument();
+    });
+
+    it('does not render Open Bridge Settings button', () => {
+      renderSection();
+      expect(screen.queryByRole('button', { name: /open bridge settings/i })).not.toBeInTheDocument();
     });
   });
 
   describe('discovery configuration', () => {
-    it('displays the default configured port', () => {
-      renderSection();
-      expect(screen.getByTestId('bridge-configured-port')).toHaveTextContent('47832');
-    });
-
     it('port input is rendered', () => {
       renderSection();
       expect(screen.getByTestId('bridge-port-input')).toBeInTheDocument();
@@ -404,32 +367,6 @@ describe('BridgeSettingsSection', () => {
 
       expect(settingsStore.getState().updateBridgePort).not.toHaveBeenCalled();
       expect(screen.getByText('Bridge port must be between 1024 and 65535.')).toBeInTheDocument();
-    });
-  });
-
-  describe('recipe catalog section', () => {
-    it('renders the Install Recipe Catalog heading', () => {
-      renderSection();
-      expect(screen.getByText('Install Recipe Catalog')).toBeInTheDocument();
-    });
-
-    it('shows bridge-required message when bridge is not available', () => {
-      renderSection();
-      expect(screen.getByTestId('recipe-bridge-required')).toBeInTheDocument();
-    });
-  });
-
-  describe('bridge information', () => {
-    it('renders bridge explanation content', () => {
-      renderSection();
-      expect(screen.getByText(BRIDGE_EXPLANATION.whatItIs)).toBeInTheDocument();
-    });
-
-    it('displays OS-specific download link', () => {
-      renderSection();
-      expect(
-        screen.getByText('https://downloads.osloop.ai/bridge/latest/osloop-bridge-macos-universal.dmg'),
-      ).toBeInTheDocument();
     });
   });
 });

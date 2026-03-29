@@ -86,6 +86,8 @@ import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
 import { resumeRun, resumeRunFromCheckpoint } from '@/lib/runtime/run-resume-service';
 import { createCheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
+import { createPageUnloadHandler } from '@/lib/runtime/page-unload-handler';
+import { recoverOrphanedWorkspaceRuns } from '@/lib/workspace-run/workspace-run-recovery';
 import { createWakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-manager';
 import {
   DexieMcpServerConfigRepository,
@@ -345,6 +347,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         createBridgeEventSource({
           wsUrl,
           onDisconnect: callbacks?.onDisconnect,
+          onReconnected: () => workspaceRunReconciler.reconcile().catch(() => {}),
           reconnect: { enabled: true, maxRetries: 5, baseDelayMs: 1000 },
         }),
       createEventRelay: (eventSource) =>
@@ -441,6 +444,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const checkpointGc = createCheckpointGarbageCollector({
       runRepo,
       checkpointRepo: runCheckpointRepo,
+      tsGen: generateTimestamp,
+    });
+
+    const pageUnloadHandler = createPageUnloadHandler({
+      runManager: runRuntimeManager,
+      runRepo,
       tsGen: generateTimestamp,
     });
 
@@ -680,6 +689,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventBus: bus,
       runRuntimeManager,
       checkpointGc,
+      pageUnloadHandler,
       workspaceRunReconciler,
       messageRepo,
       runRepo,
@@ -687,6 +697,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       approvalRequestRepo,
       approvalDecisionRepo,
       wakeLockManager,
+      workspaceRunRepo,
+      userInputRequestRepo,
+      workspaceRunCheckpointRepo,
+      workspaceRunLifecycle,
     };
   }, []);
 
@@ -697,9 +711,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, bridgeStore, commandWhitelistStore,
     inboxStore, workspaceRunStore,
     eventBus,
-    runRuntimeManager, checkpointGc, workspaceRunReconciler,
+    runRuntimeManager, checkpointGc, pageUnloadHandler, workspaceRunReconciler,
     messageRepo, runRepo, runCheckpointRepo,
     approvalRequestRepo, approvalDecisionRepo, wakeLockManager,
+    workspaceRunRepo, userInputRequestRepo, workspaceRunCheckpointRepo, workspaceRunLifecycle,
   } = stores;
 
   // Auto-release wake lock when a run reaches a terminal state
@@ -781,6 +796,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
         // GC stale checkpoints from previously interrupted runs (>24h old)
         await checkpointGc.collectStaleCheckpoints();
 
+        // Recover orphaned workspace runs (running/waiting after page reload)
+        await recoverOrphanedWorkspaceRuns({
+          runRepo: workspaceRunRepo,
+          inputRepo: userInputRequestRepo,
+          checkpointRepo: workspaceRunCheckpointRepo,
+          lifecycle: workspaceRunLifecycle,
+          now: generateTimestamp,
+        }).catch(() => {/* non-fatal */});
+
         chatStore.getState().loadSessions();
         skillStore.getState().loadPackages();
         skillStore.getState().loadInstalledRecords();
@@ -792,6 +816,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
         approvalStore.getState().loadPendingApprovals();
         schedulerStore.getState().loadTasks();
         schedulerStore.getState().startReconciler();
+        // Install page unload handler for last-ditch interrupted state persistence
+        pageUnloadHandler.install();
+
         // Start workspace-run reconciler (periodic bridge job sync + stale run detection)
         workspaceRunReconciler.reconcile().catch(() => {/* ignore initial errors */});
         memoryStore.getState().loadEntries();
@@ -825,9 +852,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return () => {
       unsub();
       schedulerStore.getState().stopReconciler();
+      pageUnloadHandler.uninstall();
       clearInterval(wsReconcilerInterval);
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, commandWhitelistStore, inboxStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus, workspaceRunReconciler]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, commandWhitelistStore, inboxStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus, workspaceRunReconciler, pageUnloadHandler, workspaceRunRepo, userInputRequestRepo, workspaceRunCheckpointRepo, workspaceRunLifecycle]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>

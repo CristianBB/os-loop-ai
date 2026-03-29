@@ -122,6 +122,8 @@ function narrowRuntimeEvent(e: RuntimeEvent): string {
     case 'system.command.permission.rejected': return `perm-rejected:${e.payload.code}`;
     case 'system.command.whitelist.updated': return `wl-updated:${e.payload.action}`;
     case 'bridge.runtime.updated': return `bridge-rt:${e.payload.trayModeEnabled}`;
+    case 'bridge.job.updated': return `bridge-job:${e.payload.jobId}`;
+    case 'bridge.job.unrecoverable': return `bridge-unrecoverable:${e.payload.jobId}`;
   }
 }
 
@@ -244,10 +246,12 @@ describe('RuntimeEvent discrimination', () => {
     makeEvent('system.command.permission.rejected', { requestId: id, code: 'rejected_by_user', message: 'no' }),
     makeEvent('system.command.whitelist.updated', { action: 'added', ruleId: 'r1' }),
     makeEvent('bridge.runtime.updated', { trayModeEnabled: false, commandWhitelistCount: 3 }),
+    makeEvent('bridge.job.updated', { jobId: '', status: '', updatedAt: '' }),
+    makeEvent('bridge.job.unrecoverable', { jobId: '', reason: '' }),
   ];
 
-  it('covers all 90 event types', () => {
-    expect(events).toHaveLength(90);
+  it('covers all 92 event types', () => {
+    expect(events).toHaveLength(92);
   });
 
   it.each(events.map((e) => [e.type, e] as const))('narrows %s', (_type, event) => {

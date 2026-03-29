@@ -93,7 +93,9 @@ export type RuntimeEventType =
   | 'system.command.permission.allowed_and_whitelisted'
   | 'system.command.permission.rejected'
   | 'system.command.whitelist.updated'
-  | 'bridge.runtime.updated';
+  | 'bridge.runtime.updated'
+  | 'bridge.job.updated'
+  | 'bridge.job.unrecoverable';
 
 // --- Payload interfaces for each event type ---
 
@@ -661,6 +663,16 @@ export interface BridgeRuntimeUpdatedPayload {
   commandWhitelistCount: number;
 }
 
+export interface BridgeJobUpdatedPayload {
+  jobId: string;
+  status: string;
+}
+
+export interface BridgeJobUnrecoverablePayload {
+  jobId: string;
+  reason: string;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -754,6 +766,8 @@ export interface RuntimeEventPayloadMap {
   'system.command.permission.rejected': SystemCommandPermissionRejectedPayload;
   'system.command.whitelist.updated': SystemCommandWhitelistUpdatedPayload;
   'bridge.runtime.updated': BridgeRuntimeUpdatedPayload;
+  'bridge.job.updated': BridgeJobUpdatedPayload;
+  'bridge.job.unrecoverable': BridgeJobUnrecoverablePayload;
 }
 
 // --- Generic typed event envelope ---
@@ -864,3 +878,5 @@ export type SystemCommandPermissionAllowedAndWhitelistedEvent = RuntimeEventOf<'
 export type SystemCommandPermissionRejectedEvent = RuntimeEventOf<'system.command.permission.rejected'>;
 export type SystemCommandWhitelistUpdatedEvent = RuntimeEventOf<'system.command.whitelist.updated'>;
 export type BridgeRuntimeUpdatedEvent = RuntimeEventOf<'bridge.runtime.updated'>;
+export type BridgeJobUpdatedEvent = RuntimeEventOf<'bridge.job.updated'>;
+export type BridgeJobUnrecoverableEvent = RuntimeEventOf<'bridge.job.unrecoverable'>;

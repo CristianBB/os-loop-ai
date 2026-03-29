@@ -36,6 +36,9 @@ export async function executeFlowSkill(
   const lifecycle = deps.lifecycleService;
   const workspaceId = deps.workspaceId;
 
+  // Flow execution always requires a workspace because its value proposition is
+  // lifecycle tracking via WorkspaceRun. The manifest's workspaceSupport: "optional"
+  // describes the skill's preference, but the flow engine inherently needs run tracking.
   if (!workspaceId) {
     return {
       executionId: definition.executionId,
@@ -85,7 +88,8 @@ export async function executeFlowSkill(
   }
 
   // Build the host.run API wired to the lifecycle service
-  const hostRun = createFlowHostRun(lifecycle, runId);
+  const stepState = { count: 0 };
+  const hostRun = createFlowHostRun(lifecycle, runId, stepState);
 
   // Inject host.run into the package's host capabilities by passing through executeSkillModule
   // with an enriched deps that includes a hostRunOverride
@@ -133,6 +137,11 @@ export async function executeFlowSkill(
     }
 
     const errorMsg = err instanceof Error ? err.message : String(err);
+    // Checkpoint before marking failed if steps were executed
+    if (stepState.count > 0) {
+      await lifecycle.createCheckpoint(runId).catch(() => {});
+      await lifecycle.markRecoverable(runId, { dirty: true }).catch(() => {});
+    }
     await lifecycle.markFailed(runId, errorMsg).catch(() => {});
     return {
       executionId: definition.executionId,
@@ -150,6 +159,7 @@ export async function executeFlowSkill(
 function createFlowHostRun(
   lifecycle: WorkspaceRunLifecycleService,
   runId: UUIDv7,
+  stepState: { count: number },
 ): SkillHostRun {
   return {
     async pause(reason: string): Promise<void> {
@@ -171,12 +181,12 @@ function createFlowHostRun(
     },
 
     reportStep(label: string, _role?: string): void {
-      // Fire-and-forget progress update for flow skills
+      stepState.count++;
       lifecycle.updateProgress(runId, { step: label }).catch(() => {});
     },
 
     getStepCount(): number {
-      return 0; // Flow skills don't track step counts
+      return stepState.count;
     },
 
     getStepBudget(): number | null {

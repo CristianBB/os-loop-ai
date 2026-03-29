@@ -708,4 +708,52 @@ describe('WorkspaceRunReconciler', () => {
     const updatedRun = await runRepo.get(run.id);
     expect(updatedRun!.recovery.dirty).toBe(true);
   });
+
+  it('stale waiting_approval run is marked recoverable', async () => {
+    const oldTime = '2026-03-26T10:00:00.000Z' as IsoDateString;
+    const oldLifecycle = createWorkspaceRunLifecycleService({
+      runRepo, checkpointRepo, eventRepo, inputRepo, bridgeJobRepo,
+      generateId: nextId,
+      now: () => oldTime,
+    });
+
+    const run = await oldLifecycle.startRun(workspaceId, skillId);
+    await oldLifecycle.transitionTo(run.id, 'running');
+    await oldLifecycle.transitionTo(run.id, 'waiting_approval', 'needs approval');
+
+    const reconciler = createWorkspaceRunReconciler({
+      runRepo, bridgeJobRepo, inputRepo, checkpointRepo, lifecycle,
+      bridgeClient: null,
+      now: () => FIXED_NOW,
+    });
+    const result = await reconciler.reconcile(workspaceId);
+
+    expect(result.markedRecoverable).toContain(run.id);
+    const updatedRun = await runRepo.get(run.id);
+    expect(updatedRun!.status).toBe('recovering');
+  });
+
+  it('recent waiting_approval run is not marked recoverable', async () => {
+    const recentTime = '2026-03-28T11:50:00.000Z' as IsoDateString;
+    const recentLifecycle = createWorkspaceRunLifecycleService({
+      runRepo, checkpointRepo, eventRepo, inputRepo, bridgeJobRepo,
+      generateId: nextId,
+      now: () => recentTime,
+    });
+
+    const run = await recentLifecycle.startRun(workspaceId, skillId);
+    await recentLifecycle.transitionTo(run.id, 'running');
+    await recentLifecycle.transitionTo(run.id, 'waiting_approval', 'needs approval');
+
+    const reconciler = createWorkspaceRunReconciler({
+      runRepo, bridgeJobRepo, inputRepo, checkpointRepo, lifecycle,
+      bridgeClient: null,
+      now: () => FIXED_NOW,
+    });
+    const result = await reconciler.reconcile(workspaceId);
+
+    expect(result.markedRecoverable).toHaveLength(0);
+    const updatedRun = await runRepo.get(run.id);
+    expect(updatedRun!.status).toBe('waiting_approval');
+  });
 });

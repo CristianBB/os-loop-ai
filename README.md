@@ -92,7 +92,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [SKILLS_AND_MARKETPLACE.md](./docs/architecture/SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy. |
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
-| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 90 runtime event types, UI state machine, thinking safety rules. |
+| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 92 runtime event types, UI state machine, thinking safety rules. |
 | [SKILL_WORKSPACE.md](./docs/architecture/SKILL_WORKSPACE.md) | Skill workspace model, lifecycle, persistence, and tool integration. |
 | [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info, system_tools, and install recipe capabilities, approval flow, recipe resolution, OS detection fallback. |
 | [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
@@ -191,14 +191,17 @@ The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps ever
 │                │                                      │
 │  [New Chat]    │  / → ChatView + InspectorPanel       │
 │  ConvList      │  /skills → SkillsLayout              │
-│   ConvItem     │  /settings → SettingsView (tabs)     │
+│   ConvItem     │  /settings → SettingsView (10 tabs)  │
 │   ...          │  /memory → MemoryView (filter/search)│
 │  ─────────     │  /vault → VaultView (CRUD + edit)    │
-│  Skills        │  /approvals → ApprovalsPage          │
-│  Approvals     │  /history → HistoryView              │
-│  Memory        │  /scheduler → SchedulerView          │
+│  Inbox         │  /approvals → ApprovalsPage          │
+│  Skills        │  /history → HistoryView              │
+│  Workspaces    │  /scheduler → SchedulerView          │
+│  Approvals     │                                      │
+│  Memory        │                                      │
 │  Vault         │                                      │
 │  History       │                                      │
+│  Scheduler     │                                      │
 │  Settings      │                                      │
 └────────────────┴──────────────────────────────────────┘
 ```
@@ -251,7 +254,7 @@ os-loop-ai/
 │       ├── agent.ts          # 8 agent persistent document types
 │       ├── conversation.ts   # Session, message, content blocks, compaction
 │       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
-│       ├── events.ts         # 90 runtime event types (discriminated union)
+│       ├── events.ts         # 92 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
 │       ├── skill.ts          # SkillPackage, SkillManifest, lifecycle
 │       ├── memory.ts         # MemoryEntry, search, extraction
@@ -310,7 +313,7 @@ import type { AgentRun } from '@/types/runtime';
 | Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
 | Events | `events.ts` | 90 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
-| Skills | `skill.ts` | Package, SkillManifest, module source, lifecycle states |
+| Skills | `skill.ts`, `skill-manifest.ts`, `skill-version.ts` | SkillDefinition, SkillVersion, SkillInstance, SkillPackage (legacy), SkillManifest v2.0 (execution-model fields required-explicit) |
 | Memory | `memory.ts` | Entry, search, extraction |
 | Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
@@ -1062,28 +1065,27 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 | `src/lib/settings/provider-config-service.ts` | Provider API key management via vault |
 | `src/stores/settings-store.ts` | Zustand vanilla store for settings state |
 | `src/stores/settings-store-context.ts` | React context + hooks |
-| `src/components/settings/settings-view.tsx` | Tabbed settings UI |
+| `src/components/settings/settings-view.tsx` | Tabbed settings UI (10 tabs) |
+| `src/components/settings/memory-compaction-section.tsx` | Combined Memory & Compaction settings |
 | `src/app/settings/page.tsx` | Next.js route |
 | `src/components/settings/bridge-settings-section.tsx` | Bridge settings tab section |
 | `src/components/bridge/bridge-cta.tsx` | Agent-triggered bridge CTA banner |
-| `src/components/bridge/system-tools-panel.tsx` | Discovered system tools panel (bridge-backed) |
-| `src/components/bridge/command-runs-panel.tsx` | Command/install runs panel (bridge-backed) |
 | `src/components/approvals/approval-summary.ts` | Approval summary parser for system tool operations |
 | `src/lib/bridge/bridge-status-display.ts` | Pure functions mapping BridgeStatus to UI display values |
+
+### Settings Tabs
+
+The settings UI has 10 tabs: General, Agent Documents, MCP Servers, Local MCP Server, File Access, Long-Running Tasks, Bridge, Memory & Compaction, Sync & Marketplace, Danger Zone.
 
 ### Bridge Settings Tab
 
 The **Bridge** tab in Settings displays:
 
-- **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), discovery port, bridge version, session state, and error details.
-- **Capabilities**: Grid of 8 capability cards (mcp_proxy, filesystem, awake, system_info, system_tools, tool_install_recipes, health, version) showing active/inactive status with per-capability descriptions.
-- **Discovered System Tools**: Panel showing tools discovered by the bridge (name, status, version, path, source). Shows "Bridge required" when bridge is not connected.
-- **Command Runs**: Panel showing command/install execution history with kind badges, status badges (running/completed/failed/terminated), and timestamps. Shows "Bridge required" when bridge is not connected.
-- **Routing Preferences**: Per-domain dropdowns (MCP, Awake, Filesystem) with options: Auto, Prefer Bridge, Prefer Browser.
-- **Bridge Port Configuration**: Displays and persists a single configured localhost bridge port. The default port is `47832`, and the port can be changed in both the bridge UI and the web Settings UI.
-- **Actions**: Download Bridge (OS-specific URL), Open Bridge, Focus Bridge, Open Bridge Settings, Retry Detection, Retry Handshake.
-- **About**: Bridge explanation copy and OS-specific download link.
-- **System Capabilities**: Explanation of bridge-only system tool capabilities (discovery, installation, command execution) and authorization requirements.
+- **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), port, bridge version, and session state.
+- **Capabilities**: Compact badge row of 10 capabilities (mcp_proxy, filesystem, awake, system_info, system_tools, tool_install_recipes, command_permissions, tray_mode, health, version) showing active/inactive state.
+- **Bridge Port Configuration**: Displays and persists a single configured localhost bridge port. The default port is `47832`.
+- **Actions**: Download Bridge (OS-specific URL), Open Bridge, Connect/Reconnect Bridge, Disconnect Bridge.
+- **Command Whitelist**: Manage whitelisted commands for bridge execution.
 
 ### Bridge CTA (Agent-Triggered)
 
@@ -1833,11 +1835,11 @@ Skills declare an `executionMode` in their manifest that determines runtime orch
 | `flow` | `executeFlowSkill()` | Step-driven with WorkspaceRun lifecycle: pause, checkpoint, user input |
 | `agentic` | `executeAgenticSkill()` | Supervised sub-run: step budgets, auto-checkpoints, role tracking |
 
-The `routeSkillExecution()` function dispatches to the appropriate engine based on `manifest.executionMode`. Flow and agentic skills receive `host.run` with lifecycle methods (pause, requestInput, checkpoint, reportStep). Agentic skills are bounded by `agenticConfig.maxStepsPerRun` (hard limit) and `agenticConfig.defaultStepBudget` (auto-checkpoint at boundary). The main runtime always remains the top-level supervisor.
+The `routeSkillExecution()` function dispatches to the appropriate engine based on `manifest.executionMode`. Flow and agentic skills receive `host.run` with lifecycle methods (pause, requestInput, checkpoint, reportStep). Agentic skills are bounded by `agenticConfig.maxStepsPerRun` (hard limit) and `agenticConfig.defaultStepBudget` (auto-checkpoint at boundary). When `maxStepsPerRun` is `null`, the runtime applies a hard ceiling of 1000 steps (`RUNTIME_MAX_STEPS_CEILING`) to prevent runaway execution. The main runtime always remains the top-level supervisor.
 
 Agentic skills integrate with runtime primitives through the expanded `host.workspace` API: `createArtifact` (with `createdByRole`, `parentArtifactId`, auto-populated `createdByRunId`), `updateArtifact`, `listArtifacts`, `setRole`, `setPhase`, and `attachApprovalRef`. The `WorkspaceRun` record carries `supportsBackgroundExecution` from `agenticConfig` so the scheduler and UI can make background execution decisions. Role transitions emit dedicated `run.role_changed` events alongside standard progress events for explicit auditability.
 
-The core agent prompt (`src/lib/runtime/core-agent-prompt.ts`) includes a **Skill Execution Modes** section that teaches the main agent about all three modes, the ownership model, agentic skill supervision, user communication patterns, and safe operation framing. The `SkillRegistry.summaries()` method exposes `executionMode`, `supportsBackgroundExecution`, `supportsRoleBasedExecution`, and `bridgeRequirement` so the agent can reason about installed skills at runtime.
+The core agent prompt (`src/lib/runtime/core-agent-prompt.ts`) includes a **Skill Execution Modes** section that teaches the main agent about all three modes, the ownership model, agentic skill supervision, user communication patterns, safe operation framing, result state handling (budget_exceeded, paused, waiting_input, timeout, failed with recovery), workspace/run semantics, timeout awareness, role-based behavior framing, and secret placeholder rules for skill bindings. The `SkillRegistry.summaries()` method exposes `executionMode`, `supportsBackgroundExecution`, `supportsRoleBasedExecution`, and `bridgeRequirement` so the agent can reason about installed skills at runtime.
 
 ### Services
 

@@ -119,6 +119,18 @@ describe('executeFlowSkill', () => {
     expect(result.error).toContain('lifecycle');
   });
 
+  it('requires workspace even when manifest workspaceSupport is optional', async () => {
+    const lifecycle = makeMockLifecycle();
+    const deps = makeMinimalDeps({
+      lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      workspaceId: undefined,
+    });
+    const pkg = makeFlowPkg({ workspaceSupport: 'optional' });
+    const result = await executeFlowSkill(deps, makeDefinition(), pkg);
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('workspace');
+  });
+
   it('fails when no workspace is bound', async () => {
     const lifecycle = makeMockLifecycle();
     const deps = makeMinimalDeps({

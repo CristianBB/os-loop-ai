@@ -6,6 +6,12 @@ import { executeSkillModule } from './skill-module-executor';
 import { SkillPausedSignal, SkillWaitingInputSignal, SkillBudgetExceededSignal } from './execution-signals';
 
 /**
+ * Runtime-level hard ceiling for agentic step count when the manifest does not
+ * declare maxStepsPerRun. Prevents runaway execution even within the sandbox timeout.
+ */
+export const RUNTIME_MAX_STEPS_CEILING = 1000;
+
+/**
  * Executes an agentic skill: supervised sub-run with step budgets, checkpoints, pause/resume.
  *
  * Agentic skills:
@@ -75,7 +81,7 @@ export async function executeAgenticSkill(
       skillId: definition.skillId,
       status: 'failed',
       result: null,
-      error: `Agentic skill "${pkg.skillName}" requires an active workspace for run tracking.`,
+      error: `Agentic skill "${pkg.skillName}" needs a workspace for run tracking even when requiresWorkspace is false. Bind a workspace before launching agentic skills.`,
       totalDuration: performance.now() - start,
       llmCallCount: 0,
       toolCallCount: 0,
@@ -226,7 +232,7 @@ function createAgenticHostRun(
   config: SkillAgenticConfig,
   stepState: { count: number },
 ): SkillHostRun {
-  const maxSteps = config.maxStepsPerRun;
+  const maxSteps = config.maxStepsPerRun ?? RUNTIME_MAX_STEPS_CEILING;
   const softBudget = config.defaultStepBudget;
 
   return {
@@ -261,8 +267,8 @@ function createAgenticHostRun(
       }
       lifecycle.updateProgress(runId, progressOpts).catch(() => {});
 
-      // Hard limit: if maxStepsPerRun is set and exceeded, halt
-      if (maxSteps !== null && stepState.count >= maxSteps) {
+      // Hard limit: halt when step count reaches maxStepsPerRun (or runtime ceiling)
+      if (stepState.count >= maxSteps) {
         // Create checkpoint synchronously in the throw path won't work,
         // so we initiate it and throw immediately. The engine's catch block
         // will also attempt a checkpoint.

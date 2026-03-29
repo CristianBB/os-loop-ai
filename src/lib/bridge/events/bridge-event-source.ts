@@ -24,6 +24,7 @@ export interface BridgeEventSource {
 export interface BridgeEventSourceDeps {
   readonly wsUrl: string;
   readonly onDisconnect?: (reason: string) => void;
+  readonly onReconnected?: () => void;
   readonly reconnect?: {
     readonly enabled: boolean;
     readonly maxRetries: number;
@@ -60,7 +61,11 @@ export function createBridgeEventSource(deps: BridgeEventSourceDeps): BridgeEven
 
     ws.onmessage = (event: MessageEvent) => {
       // Receiving a message means the connection is stable — safe to reset retry count
+      const wasReconnecting = retryCount > 0;
       retryCount = 0;
+      if (wasReconnecting) {
+        deps.onReconnected?.();
+      }
       try {
         const envelope = JSON.parse(event.data as string) as BridgeWsEventEnvelope;
         dispatch(envelope);

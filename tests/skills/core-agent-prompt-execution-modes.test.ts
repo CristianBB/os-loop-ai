@@ -71,4 +71,72 @@ describe('Core Agent Prompt — Skill Execution Modes', () => {
     const subsystemsSection = prompt.slice(subsystemsIdx, nextSectionIdx);
     expect(subsystemsSection).toContain('executionMode');
   });
+
+  describe('Skill Execution Result States guidance', () => {
+    it('contains guidance for budget_exceeded result state', () => {
+      expect(prompt).toContain('budget_exceeded');
+    });
+
+    it('contains guidance for paused result state', () => {
+      // Must mention paused in the context of skill result communication
+      expect(prompt).toMatch(/paused.*checkpoint|checkpoint.*paused/is);
+    });
+
+    it('contains guidance for waiting_input result state', () => {
+      expect(prompt).toContain('waiting_input');
+    });
+
+    it('contains guidance for failed with dirty/recovery state', () => {
+      expect(prompt).toMatch(/failed.*recovery|recovery.*failed|dirty.*checkpoint/is);
+    });
+
+    it('contains guidance for timeout result state', () => {
+      expect(prompt).toMatch(/timeout.*execution|execution.*timeout/is);
+    });
+  });
+
+  describe('Workspace and Run Semantics guidance', () => {
+    it('explains workspace as persistent state container', () => {
+      expect(prompt).toMatch(/workspace.*persistent.*state|persistent.*state.*container/is);
+    });
+
+    it('explains WorkspaceRun as single execution attempt', () => {
+      expect(prompt).toMatch(/WorkspaceRun.*execution.*attempt|run.*single.*execution/is);
+    });
+
+    it('mentions checkpoint-based resume creates new run', () => {
+      expect(prompt).toMatch(/checkpoint.*new run|retry.*checkpoint.*new/is);
+    });
+  });
+
+  describe('Timeout Awareness guidance', () => {
+    it('mentions sandbox maxExecutionMs timeout for skills', () => {
+      expect(prompt).toContain('maxExecutionMs');
+    });
+
+    it('cross-references bridge command timeouts', () => {
+      expect(prompt).toMatch(/timeout.*bridge|bridge.*timeout/is);
+    });
+  });
+
+  describe('Role-Based Agentic Skill Behavior guidance', () => {
+    it('explains roles as internal phases not separate agents', () => {
+      expect(prompt).toMatch(/roles.*not.*separate.*agents|roles.*internal.*phases/is);
+    });
+
+    it('mentions supportsRoleBasedExecution flag', () => {
+      expect(prompt).toContain('supportsRoleBasedExecution');
+    });
+  });
+
+  describe('Secret Placeholder Rules in Skill Context', () => {
+    it('mentions __OSL_SECRET placeholder for skill bindings', () => {
+      // The skill context section should reference the placeholder syntax
+      expect(prompt).toMatch(/skill.*__OSL_SECRET|requiredBindings.*vault/is);
+    });
+
+    it('mentions missing binding guidance', () => {
+      expect(prompt).toMatch(/missing.*binding.*vault|binding.*fails.*vault/is);
+    });
+  });
 });

@@ -1,3 +1,6 @@
+// See also: workspace-run-recovery.ts for WorkspaceRun equivalent,
+// run-resume-service.ts for approval-based run resumption.
+
 import type {
   IsoDateString,
   UUIDv7,
@@ -321,6 +324,20 @@ export async function recoverOrphanedState(
 
     summary.interruptedRuns.push(
       await buildInterruptedDetail(run.id, run.sessionId, 'waiting_approval', run.toolCallsExecuted),
+    );
+  }
+
+  // Recover queued runs — mark as failed (they never started execution)
+  const queuedRuns = await runRepo.getByStatus('queued');
+  for (const run of queuedRuns) {
+    await runRepo.put({
+      ...run,
+      status: 'failed',
+      error: 'Run interrupted before execution started',
+      completedAt: now,
+    });
+    summary.interruptedRuns.push(
+      await buildInterruptedDetail(run.id, run.sessionId, 'queued', 0),
     );
   }
 

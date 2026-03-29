@@ -42,7 +42,7 @@ export function ScheduledTaskCard({ task, selected, onSelect }: ScheduledTaskCar
       } ${isPaused ? 'opacity-60' : ''}`}
     >
       <div className="flex items-center justify-between mb-2">
-        <h3 className={`font-medium ${isPaused ? 'text-gray-500' : 'text-gray-900'}`}>
+        <h3 className={`font-medium ${isPaused ? 'text-muted-foreground' : 'text-foreground'}`}>
           {task.name}
         </h3>
         <div className="flex items-center gap-2">

@@ -7,7 +7,7 @@ import type { RuntimeEventType } from '@/types';
  * static lists that must be updated when contracts change.
  */
 
-// All RuntimeEventType values (must match the 90 members of the union)
+// All RuntimeEventType values (must match the 92 members of the union)
 const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'run.created',
   'run.status',
@@ -99,6 +99,8 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'system.command.permission.rejected',
   'system.command.whitelist.updated',
   'bridge.runtime.updated',
+  'bridge.job.updated',
+  'bridge.job.unrecoverable',
 ];
 
 // All tool capability type values (runtime actions the agent can invoke)
@@ -149,8 +151,8 @@ const CONTRACT_FILES = [
 ] as const;
 
 describe('Contract completeness', () => {
-  it('has exactly 90 runtime event types', () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(90);
+  it('has exactly 92 runtime event types', () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(92);
   });
 
   it('has no duplicate event types', () => {

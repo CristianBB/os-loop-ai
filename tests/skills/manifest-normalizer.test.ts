@@ -106,4 +106,68 @@ describe('normalizeManifest', () => {
     const result2 = normalizeManifest(baseManifestFields);
     expect(result1.agenticConfig).not.toBe(result2.agenticConfig);
   });
+
+  it('does not share sandbox reference between calls', () => {
+    const result1 = normalizeManifest({});
+    const result2 = normalizeManifest({});
+    expect(result1.sandbox).not.toBe(result2.sandbox);
+  });
+
+  it('fills all fields from a completely empty partial', () => {
+    const result = normalizeManifest({});
+
+    expect(result.schemaVersion).toBe('2.0');
+    expect(result.capabilities).toEqual([]);
+    expect(result.requiredBindings).toEqual([]);
+    expect(result.permissions).toEqual([]);
+    expect(result.inputSchema).toEqual({ type: 'object', properties: {}, required: [] });
+    expect(result.outputSchema).toEqual({ type: 'object', properties: {}, required: [] });
+    expect(result.compatibilityRequirements).toEqual([]);
+    expect(result.oauth).toEqual([]);
+    expect(result.llmUsage).toEqual([]);
+    expect(result.wasm).toEqual([]);
+    expect(result.views).toEqual([]);
+    expect(result.tools).toEqual([]);
+    expect(result.lifecycleHooks).toEqual([]);
+    expect(result.sandbox).toEqual({
+      isolation: 'standard',
+      maxExecutionMs: 30000,
+      maxMemoryMB: 64,
+      allowedGlobals: [],
+      networkRules: [],
+    });
+    expect(result.supportedPlatforms).toEqual([]);
+    expect(result.bridgeRequirement).toBe('never');
+    expect(result.workspaceSupport).toBe('none');
+    expect(result.workspaceSchemaVersion).toBeNull();
+    expect(result.longRunningSupport).toBe('none');
+    expect(result.userInputSupport).toBe(false);
+    expect(result.artifactVersioningSupport).toBe(false);
+    expect(result.executionMode).toBe('declarative');
+    expect(result.agenticConfig).toEqual({
+      enabled: false,
+      requiresWorkspace: false,
+      supportsBackgroundExecution: false,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: null,
+      defaultStepBudget: null,
+    });
+    expect(result.requiredMcpServers).toBeUndefined();
+    expect(result.requiredMcpTools).toBeUndefined();
+  });
+
+  it('preserves existing array and object fields when provided', () => {
+    const custom = {
+      capabilities: ['custom-cap'],
+      oauth: [{ providerId: 'test', displayName: 'Test', grantType: 'authorization_code' as const, authorizationUrl: 'https://a', tokenUrl: 'https://t', scopes: ['s'], pkceRequired: false, clientIdBinding: 'CID', redirectPath: '/cb' }],
+      sandbox: { isolation: 'strict' as const, maxExecutionMs: 5000, maxMemoryMB: 16, allowedGlobals: ['Math'], networkRules: [] },
+    };
+    const result = normalizeManifest(custom);
+    expect(result.capabilities).toEqual(['custom-cap']);
+    expect(result.oauth).toHaveLength(1);
+    expect(result.oauth[0].providerId).toBe('test');
+    expect(result.sandbox.isolation).toBe('strict');
+    expect(result.sandbox.maxExecutionMs).toBe(5000);
+    expect(result.sandbox.allowedGlobals).toEqual(['Math']);
+  });
 });

@@ -563,4 +563,32 @@ describe('recovery-service', () => {
     expect(detail.toolCallsExecuted).toBe(3);
     expect(detail.interruptedAt).toBe(ts2);
   });
+
+  it('recovers queued AgentRun as failed with appropriate error', async () => {
+    const runId = idGen();
+    const run: AgentRun = {
+      id: runId,
+      sessionId: makeId(200),
+      trigger: 'user_message',
+      status: 'queued',
+      startedAt: ts,
+      completedAt: null,
+      toolCallsExecuted: 0,
+      error: null,
+      predecessorRunId: null,
+      retriedFromRunId: null,
+    };
+    await runRepo.put(run);
+
+    const summary = await recoverOrphanedState(messageRepo, runRepo, tsGen2);
+
+    expect(summary.interruptedRuns).toHaveLength(1);
+    expect(summary.interruptedRuns[0].runId).toBe(runId);
+    expect(summary.interruptedRuns[0].originalStatus).toBe('queued');
+
+    const recovered = await runRepo.get(runId);
+    expect(recovered!.status).toBe('failed');
+    expect(recovered!.error).toBe('Run interrupted before execution started');
+    expect(recovered!.completedAt).toBe(ts2);
+  });
 });

@@ -1,3 +1,6 @@
+// See also: recovery-service.ts for AgentRun post-reload recovery,
+// workspace-run-recovery.ts for WorkspaceRun post-reload recovery.
+
 import type {
   UUIDv7,
   IsoDateString,

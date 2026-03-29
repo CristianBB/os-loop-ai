@@ -356,6 +356,82 @@ describe('executeAgenticSkill', () => {
     });
   });
 
+  describe('runtime step ceiling', () => {
+    it('applies runtime ceiling when maxStepsPerRun is null', async () => {
+      const lifecycle = makeMockLifecycle();
+      const config = { ...defaultAgenticConfig, maxStepsPerRun: null, defaultStepBudget: null };
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = makeAgenticPkg(config);
+      // Module that reports more steps than the runtime ceiling (1000)
+      // We can't realistically report 1001 steps, but we test the mechanism
+      // by checking that the effective max is applied
+      pkg.moduleSource = `
+        exports.execute = async (args, host) => {
+          if (host.run) {
+            // The runtime ceiling should stop us before we get to 1001
+            for (let i = 0; i < 1001; i++) {
+              host.run.reportStep('step-' + i);
+            }
+          }
+          return { ok: true };
+        };
+      `;
+      const result = await executeAgenticSkill(
+        deps,
+        makeDefinition({ agenticConfig: config }),
+        pkg,
+      );
+      expect(result.status).toBe('budget_exceeded');
+    });
+
+    it('respects manifest maxStepsPerRun when lower than runtime ceiling', async () => {
+      const lifecycle = makeMockLifecycle();
+      const config = { ...defaultAgenticConfig, maxStepsPerRun: 5, defaultStepBudget: null };
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = makeAgenticPkg(config);
+      pkg.moduleSource = `
+        exports.execute = async (args, host) => {
+          if (host.run) {
+            for (let i = 0; i < 10; i++) {
+              host.run.reportStep('step-' + i);
+            }
+          }
+          return { ok: true };
+        };
+      `;
+      const result = await executeAgenticSkill(
+        deps,
+        makeDefinition({ agenticConfig: config }),
+        pkg,
+      );
+      expect(result.status).toBe('budget_exceeded');
+      expect(result.error).toContain('5');
+    });
+  });
+
+  describe('improved error messages', () => {
+    it('gives clear error when requiresWorkspace=false but no workspace bound', async () => {
+      const lifecycle = makeMockLifecycle();
+      const config = { ...defaultAgenticConfig, requiresWorkspace: false };
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+        workspaceId: undefined,
+      });
+      const result = await executeAgenticSkill(
+        deps,
+        makeDefinition({ agenticConfig: config }),
+        makeAgenticPkg(config),
+      );
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('run tracking');
+      expect(result.error).toContain('even when requiresWorkspace is false');
+    });
+  });
+
   describe('result shape', () => {
     it('returns executionId and skillId from definition', async () => {
       const lifecycle = makeMockLifecycle();

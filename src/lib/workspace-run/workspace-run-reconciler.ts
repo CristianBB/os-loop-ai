@@ -43,11 +43,12 @@ export interface WorkspaceRunReconciler {
   reconcile(workspaceId?: UUIDv7): Promise<ReconcileResult>;
 }
 
-function mapBridgeStatusToLocal(bridgeStatus: string): 'completed' | 'failed' | 'terminated' | 'unknown' {
+function mapBridgeStatusToLocal(bridgeStatus: string): 'completed' | 'failed' | 'terminated' | 'recovering' | 'unknown' {
   switch (bridgeStatus) {
     case 'completed': return 'completed';
     case 'failed': return 'failed';
     case 'terminated': return 'terminated';
+    case 'recovering': return 'recovering';
     default: return 'unknown';
   }
 }
@@ -156,6 +157,14 @@ export function createWorkspaceRunReconciler(deps: ReconcileDeps): WorkspaceRunR
           }
 
           if (pendingInputs.length === 0 || allExpired) {
+            needsRecovery = true;
+          }
+        }
+
+        // --- Approval reconciliation ---
+        if (run.status === 'waiting_approval') {
+          const approvalAge = new Date(now()).getTime() - new Date(run.updatedAt).getTime();
+          if (approvalAge > INPUT_EXPIRY_MS) {
             needsRecovery = true;
           }
         }

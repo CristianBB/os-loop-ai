@@ -259,6 +259,104 @@ describe('execution mode integration', () => {
     });
   });
 
+  describe('agentic result state propagation through router', () => {
+    const agenticConfig = {
+      enabled: true,
+      requiresWorkspace: true,
+      supportsBackgroundExecution: false,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: 3,
+      defaultStepBudget: null,
+    };
+
+    it('paused propagates through router', async () => {
+      const lifecycle = makeMockLifecycle();
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = {
+        manifest: makeManifest('agentic', { agenticConfig, workspaceSupport: 'required' }),
+        moduleSource: `
+          exports.execute = async (args, host) => {
+            if (host.run) await host.run.pause('need review');
+            return {};
+          };
+        `,
+        compiledModule: null,
+        skillName: 'agentic-pause-test',
+      };
+      const result = await routeSkillExecution(
+        deps,
+        makeDefinition({ executionMode: 'agentic', agenticConfig }),
+        pkg,
+      );
+      expect(result.status).toBe('paused');
+    });
+
+    it('waiting_input propagates through router', async () => {
+      const lifecycle = makeMockLifecycle();
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = {
+        manifest: makeManifest('agentic', { agenticConfig, workspaceSupport: 'required' }),
+        moduleSource: `
+          exports.execute = async (args, host) => {
+            if (host.run) {
+              await host.run.requestInput({
+                title: 'Review',
+                message: 'Please review',
+                inputSchema: { type: 'object' },
+              });
+            }
+            return {};
+          };
+        `,
+        compiledModule: null,
+        skillName: 'agentic-input-test',
+      };
+      const result = await routeSkillExecution(
+        deps,
+        makeDefinition({ executionMode: 'agentic', agenticConfig }),
+        pkg,
+      );
+      expect(result.status).toBe('waiting_input');
+    });
+
+    it('budget_exceeded propagates through router with runtime ceiling', async () => {
+      const lifecycle = makeMockLifecycle();
+      const configNullBudget = {
+        ...agenticConfig,
+        maxStepsPerRun: null,
+        defaultStepBudget: null,
+      };
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = {
+        manifest: makeManifest('agentic', { agenticConfig: configNullBudget, workspaceSupport: 'required' }),
+        moduleSource: `
+          exports.execute = async (args, host) => {
+            if (host.run) {
+              for (let i = 0; i < 1001; i++) {
+                host.run.reportStep('step-' + i);
+              }
+            }
+            return {};
+          };
+        `,
+        compiledModule: null,
+        skillName: 'agentic-ceiling-test',
+      };
+      const result = await routeSkillExecution(
+        deps,
+        makeDefinition({ executionMode: 'agentic', agenticConfig: configNullBudget }),
+        pkg,
+      );
+      expect(result.status).toBe('budget_exceeded');
+    });
+  });
+
   describe('unknown mode through router', () => {
     it('returns failed with descriptive error', async () => {
       const deps = makeMinimalDeps();

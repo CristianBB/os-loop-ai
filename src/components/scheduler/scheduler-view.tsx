@@ -33,7 +33,7 @@ export function SchedulerView() {
   return (
     <div className="max-w-4xl mx-auto p-6">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Scheduler</h1>
+        <h1 className="text-2xl font-bold text-foreground">Scheduler</h1>
         <button
           onClick={() => { setShowForm(true); setEditMode(false); selectTask(null); }}
           className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
@@ -56,14 +56,14 @@ export function SchedulerView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div>
-          <h2 className="text-lg font-medium text-gray-900 mb-3">Tasks</h2>
+          <h2 className="text-lg font-medium text-foreground mb-3">Tasks</h2>
           <ScheduledTaskList />
         </div>
 
         {selectedTask && (
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-medium text-gray-900">{selectedTask.name}</h2>
+              <h2 className="text-lg font-medium text-foreground">{selectedTask.name}</h2>
               <div className="flex gap-2">
                 <button
                   onClick={() => toggleEnabled(selectedTask.id)}
