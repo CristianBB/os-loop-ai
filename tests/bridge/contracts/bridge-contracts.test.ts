@@ -240,14 +240,22 @@ describe('Bridge routes', () => {
 // --- WebSocket event names ---
 
 describe('Bridge WebSocket event types', () => {
-  it('has exactly 28 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(28);
+  it('has exactly 33 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(33);
   });
 
   it('includes all bridge lifecycle events', () => {
     expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.ready');
     expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.session.expiring');
     expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.session.expired');
+  });
+
+  it('includes all bridge job events', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.created');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.updated');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.recovering');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.recovered');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.unrecoverable');
   });
 
   it('includes all MCP events', () => {
@@ -315,6 +323,11 @@ describe('Bridge WebSocket event types', () => {
         'system.command.permission.rejected': true,
         'system.command.whitelist.updated': true,
         'bridge.runtime.updated': true,
+        'bridge.job.created': true,
+        'bridge.job.updated': true,
+        'bridge.job.recovering': true,
+        'bridge.job.recovered': true,
+        'bridge.job.unrecoverable': true,
       };
       return checks[type];
     };

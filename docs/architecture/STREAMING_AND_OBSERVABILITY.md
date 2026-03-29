@@ -24,7 +24,7 @@ interface RuntimeEvent {
   eventId: string;           // UUIDv7 — unique event identifier
   runId: string;             // Groups all events from a single runtime loop execution
   timestamp: string;         // ISO 8601 — when the event was emitted
-  type: RuntimeEventType;    // One of 28 named event types
+  type: RuntimeEventType;    // One of 90 named event types
   payload: EventPayload;     // Type-specific payload (see catalog below)
 }
 ```

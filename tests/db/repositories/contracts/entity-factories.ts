@@ -27,6 +27,22 @@ export const fullManifest: SkillManifest = {
     allowedGlobals: [],
     networkRules: [],
   },
+  supportedPlatforms: [],
+  bridgeRequirement: 'never',
+  workspaceSupport: 'none',
+  workspaceSchemaVersion: null,
+  longRunningSupport: 'none',
+  userInputSupport: false,
+  artifactVersioningSupport: false,
+  executionMode: 'declarative',
+  agenticConfig: {
+    enabled: false,
+    requiresWorkspace: false,
+    supportsBackgroundExecution: false,
+    supportsRoleBasedExecution: false,
+    maxStepsPerRun: null,
+    defaultStepBudget: null,
+  },
 };
 
 export function makeDef(

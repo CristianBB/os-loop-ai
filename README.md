@@ -92,7 +92,7 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | [SKILLS_AND_MARKETPLACE.md](./docs/architecture/SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy. |
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
-| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
+| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 90 runtime event types, UI state machine, thinking safety rules. |
 | [SKILL_WORKSPACE.md](./docs/architecture/SKILL_WORKSPACE.md) | Skill workspace model, lifecycle, persistence, and tool integration. |
 | [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info, system_tools, and install recipe capabilities, approval flow, recipe resolution, OS detection fallback. |
 | [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
@@ -251,7 +251,7 @@ os-loop-ai/
 │       ├── agent.ts          # 8 agent persistent document types
 │       ├── conversation.ts   # Session, message, content blocks, compaction
 │       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
-│       ├── events.ts         # 29 runtime event types (discriminated union)
+│       ├── events.ts         # 90 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
 │       ├── skill.ts          # SkillPackage, SkillManifest, lifecycle
 │       ├── memory.ts         # MemoryEntry, search, extraction
@@ -308,7 +308,7 @@ import type { AgentRun } from '@/types/runtime';
 | Agent | `agent.ts` | 8 agent documents + `AgentDocument` union |
 | Conversations | `conversation.ts` | Session, Message, ContentBlock (6 variants), Checkpoint |
 | Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
-| Events | `events.ts` | 29 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
+| Events | `events.ts` | 90 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
 | Skills | `skill.ts` | Package, SkillManifest, module source, lifecycle states |
 | Memory | `memory.ts` | Entry, search, extraction |
@@ -1329,7 +1329,7 @@ The unified engine is injected as an optional dependency into each subsystem. Wh
 
 ### Runtime Event Model
 
-The runtime emits structured events through an internal event bus. All 28 event types are defined in `src/types/events.ts`.
+The runtime emits structured events through an internal event bus. All 90 event types are defined in `src/types/events.ts`.
 
 | Category | Events |
 |----------|--------|
@@ -1823,6 +1823,22 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 4. **Timeout**: Execution is race'd against a configurable timeout
 5. **Dispose**: Sandbox is cleaned up after execution
 
+#### Execution Mode Routing
+
+Skills declare an `executionMode` in their manifest that determines runtime orchestration:
+
+| Mode | Router Path | Description |
+|------|-------------|-------------|
+| `declarative` (default) | `executeSkillModule()` | Single invocation, no loop, no `host.run` |
+| `flow` | `executeFlowSkill()` | Step-driven with WorkspaceRun lifecycle: pause, checkpoint, user input |
+| `agentic` | `executeAgenticSkill()` | Supervised sub-run: step budgets, auto-checkpoints, role tracking |
+
+The `routeSkillExecution()` function dispatches to the appropriate engine based on `manifest.executionMode`. Flow and agentic skills receive `host.run` with lifecycle methods (pause, requestInput, checkpoint, reportStep). Agentic skills are bounded by `agenticConfig.maxStepsPerRun` (hard limit) and `agenticConfig.defaultStepBudget` (auto-checkpoint at boundary). The main runtime always remains the top-level supervisor.
+
+Agentic skills integrate with runtime primitives through the expanded `host.workspace` API: `createArtifact` (with `createdByRole`, `parentArtifactId`, auto-populated `createdByRunId`), `updateArtifact`, `listArtifacts`, `setRole`, `setPhase`, and `attachApprovalRef`. The `WorkspaceRun` record carries `supportsBackgroundExecution` from `agenticConfig` so the scheduler and UI can make background execution decisions. Role transitions emit dedicated `run.role_changed` events alongside standard progress events for explicit auditability.
+
+The core agent prompt (`src/lib/runtime/core-agent-prompt.ts`) includes a **Skill Execution Modes** section that teaches the main agent about all three modes, the ownership model, agentic skill supervision, user communication patterns, and safe operation framing. The `SkillRegistry.summaries()` method exposes `executionMode`, `supportsBackgroundExecution`, `supportsRoleBasedExecution`, and `bridgeRequirement` so the agent can reason about installed skills at runtime.
+
 ### Services
 
 | Service | File | Purpose |
@@ -1831,6 +1847,10 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 | `SkillAuthoringService` | `src/lib/skills/skill-authoring-service.ts` | Create, edit, version, mark authorship, delete drafts |
 | `SkillRegistry` | `src/lib/skills/skill-registry.ts` | Register/resolve active skills by ID, name, capability |
 | `SkillModuleExecutor` | `src/lib/skills/skill-module-executor.ts` | Execute skill modules in sandbox with host capabilities |
+| `ExecutionModeRouter` | `src/lib/skills/execution-mode-router.ts` | Route skill execution by manifest executionMode (declarative/flow/agentic) |
+| `FlowExecutionEngine` | `src/lib/skills/flow-execution-engine.ts` | Step-driven flow execution with WorkspaceRun lifecycle integration |
+| `AgenticExecutionEngine` | `src/lib/skills/agentic-execution-engine.ts` | Supervised agentic sub-run with step budgets, checkpoints, role tracking |
+| `ExecutionSignals` | `src/lib/skills/execution-signals.ts` | Sentinel errors for pause/input/budget control flow in flow/agentic engines |
 | `SkillLifecycleService` | `src/lib/skills/skill-lifecycle-service.ts` | Activate, disable, enable skills |
 | `SkillImportExportService` | `src/lib/skills/skill-import-export-service.ts` | Export/import JSON packages |
 | `SkillCompatibilityService` | `src/lib/skills/skill-compatibility-service.ts` | Check environment compatibility |
@@ -2562,7 +2582,7 @@ Web App (browser)
 - **Discovery**: Single health probe at `http://127.0.0.1:{configuredPort}/api/v1/health` using the persisted configured port (`47832` by default). There is no port scanning.
 - **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
 - **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
-- **WebSocket**: 22 event types for MCP, awake, filesystem, system tools, system commands, and session lifecycle
+- **WebSocket**: 33 event types for MCP, awake, filesystem, system tools, system commands, bridge jobs, and session lifecycle
 - **Origins**: `localhost`/`127.0.0.1` in dev; `https://osloop.ai` and `https://www.osloop.ai` in prod
 
 ### Modules
@@ -2872,7 +2892,7 @@ The agent can programmatically manage scheduled tasks via the `scheduler_manage`
 
 ### Observability Model
 
-All runtime activity is captured as structured events (32 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
+All runtime activity is captured as structured events (90 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
 
 Event categories:
 - **Run lifecycle**: `run.created`, `run.status`, `run.completed`, `run.failed`, `run.paused`, `run.resumed`

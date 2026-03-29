@@ -39,6 +39,22 @@ export function makeSkillManifest(overrides: Partial<SkillManifest> = {}): Skill
     tools: [],
     lifecycleHooks: [],
     sandbox: { isolation: 'standard' as const, maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+    supportedPlatforms: [],
+    bridgeRequirement: 'never',
+    workspaceSupport: 'none',
+    workspaceSchemaVersion: null,
+    longRunningSupport: 'none',
+    userInputSupport: false,
+    artifactVersioningSupport: false,
+    executionMode: 'declarative',
+    agenticConfig: {
+      enabled: false,
+      requiresWorkspace: false,
+      supportsBackgroundExecution: false,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: null,
+      defaultStepBudget: null,
+    },
     ...overrides,
   };
 }

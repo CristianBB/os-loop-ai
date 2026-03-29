@@ -546,6 +546,38 @@ describe('WorkspaceRunReconciler', () => {
     expect(result.markedRecoverable).not.toContain(run2Id);
   });
 
+  it('bridge job with recovering status is treated as non-terminal/non-active (no-op)', async () => {
+    const run = await lifecycle.startRun(workspaceId, skillId);
+    await lifecycle.transitionTo(run.id, 'running');
+    await lifecycle.trackBridgeJob(run.id, {
+      bridgeRunId: 'br-recovering',
+      kind: 'command',
+      requestId: 'req-rec',
+      command: 'npm build',
+    });
+
+    const client = makeFakeBridgeClient({
+      'br-recovering': makeBridgeJobDetail({
+        jobId: 'br-recovering',
+        status: 'recovering',
+        finishedAt: null,
+      }),
+    });
+
+    const reconciler = createWorkspaceRunReconciler({
+      runRepo, bridgeJobRepo, inputRepo, checkpointRepo, lifecycle,
+      bridgeClient: client,
+      now: () => FIXED_NOW,
+    });
+    const result = await reconciler.reconcile(workspaceId);
+
+    // 'recovering' is neither terminal nor active — reconciler should not act on it
+    expect(result.markedRecoverable).toHaveLength(0);
+    expect(result.updatedBridgeJobs).toHaveLength(0);
+    const updatedRun = await runRepo.get(run.id);
+    expect(updatedRun!.status).toBe('waiting_bridge_job');
+  });
+
   it('failed bridge job with bridge_restart hint marks run as dirty/recoverable', async () => {
     const run = await lifecycle.startRun(workspaceId, skillId);
     await lifecycle.transitionTo(run.id, 'running');

@@ -1,6 +1,7 @@
 import type {
   SkillModuleExecutionResult,
   SkillExecutionDefinition,
+  SkillHostRun,
   LlmProvider,
   UUIDv7,
   IsoDateString,
@@ -17,6 +18,7 @@ import { compileSkillModule } from './sandbox/skill-compiler';
 import { createSkillSandbox } from './sandbox/skill-sandbox';
 import { createHostCapabilities } from './host';
 import { normalizeArgsToSchema } from './skill-args-normalizer';
+import { isSkillSignal } from './execution-signals';
 
 export interface SkillModuleExecutorDeps {
   toolRegistry: ToolRegistry;
@@ -38,6 +40,8 @@ export interface SkillModuleExecutorDeps {
   fetchFn: typeof fetch;
   workspaceService?: SkillWorkspaceOperations;
   workspaceId?: UUIDv7;
+  /** Run lifecycle API injected by flow/agentic engines — passed through to host capabilities. */
+  _hostRunOverride?: SkillHostRun;
 }
 
 export interface SkillModulePackage {
@@ -170,6 +174,7 @@ export async function executeSkillModule(
       workspaceId: deps.workspaceId,
       onLlmCall: () => { llmCallCount++; },
       onToolCall: () => { toolCallCount++; },
+      hostRun: deps._hostRunOverride,
     });
 
     // Step 3: Create sandbox
@@ -211,6 +216,11 @@ export async function executeSkillModule(
       toolCallCount,
     };
   } catch (err) {
+    // Re-throw skill execution signals so calling engines (flow/agentic) can handle them
+    if (isSkillSignal(err)) {
+      throw err;
+    }
+
     const duration = performance.now() - start;
     const errorMsg = err instanceof Error ? err.message : String(err);
 

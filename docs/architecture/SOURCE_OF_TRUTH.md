@@ -63,7 +63,7 @@ The following decisions are final. See [DECISIONS.md](./DECISIONS.md) for ration
 - **State management**: Zustand stores for all client-side state.
 - **UI framework**: Tailwind CSS and shadcn/ui component library.
 - **Testing**: Vitest for unit and integration tests. React Testing Library for component tests. MSW for API mocking. Playwright for end-to-end tests.
-- **Streaming**: Internal structured event bus in the browser. 28 named event types. No SSE or WebSocket for the agent runtime loop.
+- **Streaming**: Internal structured event bus in the browser. 90 named event types. No SSE or WebSocket for the agent runtime loop.
 - **Remote services**: Next.js API routes and Supabase. Optional only. Activated when user creates an account and enables sync.
 - **Conversation compaction**: Threshold-based with configurable turn count and token budget. Checkpoints are additive and auditable.
 - **Memory**: Four categories — episodic, semantic, user, checkpoint. All stored locally with embeddings.

@@ -4,6 +4,7 @@ import type { SkillVersion } from '@/types/skill-version';
 import type { SkillInstance } from '@/types/skill-instance';
 import type { SecretBinding, SecretRequirementDefinition } from '@/types/secret-binding';
 import type { IsoDateString, UUIDv7 } from '@/types';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 /** Simple migration-scoped ID generator using timestamp + counter. */
 function createMigrationIdGenerator(): () => UUIDv7 {
@@ -208,7 +209,7 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
           skillDefinitionId: defId,
           version: verStr,
           status: mapLifecycleToVersionStatus(pkg.lifecycleState as LifecycleState),
-          manifest: {
+          manifest: normalizeManifest({
             schemaVersion: manifest.schemaVersion ?? '2.0',
             capabilities: manifest.capabilities ?? [],
             requiredBindings: requiredBindings,
@@ -229,7 +230,8 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
               allowedGlobals: [],
               networkRules: [],
             },
-          },
+            ...manifest,
+          }),
           moduleSource: pkg.moduleSource ?? '',
           compiledModule: pkg.compiledModule ?? null,
           configSchema: pkg.configSchema ?? null,

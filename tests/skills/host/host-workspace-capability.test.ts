@@ -65,12 +65,16 @@ describe('createHostWorkspace', () => {
     service = createMockService();
   });
 
-  it('returns an object with getState, setState, createArtifact, and setPhase', () => {
+  it('returns an object with all host workspace methods', () => {
     const host = createHostWorkspace({ service, workspaceId: WORKSPACE_ID, skillId: SKILL_ID });
     expect(typeof host.getState).toBe('function');
     expect(typeof host.setState).toBe('function');
     expect(typeof host.createArtifact).toBe('function');
+    expect(typeof host.updateArtifact).toBe('function');
+    expect(typeof host.listArtifacts).toBe('function');
     expect(typeof host.setPhase).toBe('function');
+    expect(typeof host.setRole).toBe('function');
+    expect(typeof host.attachApprovalRef).toBe('function');
   });
 
   describe('getState', () => {
@@ -125,6 +129,9 @@ describe('createHostWorkspace', () => {
         type: 'report',
         title: 'Test Artifact',
         content: { body: 'hello' },
+        parentArtifactId: null,
+        createdByRole: null,
+        createdByRunId: null,
       });
       expect(result).toEqual({ id: artifact.id });
     });

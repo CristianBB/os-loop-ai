@@ -4,6 +4,7 @@ import type {
   SkillValidationIssue,
   SkillValidationSection,
   SkillValidationSeverity,
+  SkillManifest,
 } from '@/types';
 import type { SkillVersion } from '@/types/skill-version';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
@@ -13,6 +14,101 @@ export interface SkillValidationDeps {
 }
 
 const VALID_SEMVER = /^\d+\.\d+\.\d+$/;
+const VALID_EXECUTION_MODES = ['declarative', 'flow', 'agentic'] as const;
+
+type PushIssueFn = (path: string, section: SkillValidationSection, severity: SkillValidationSeverity, message: string) => void;
+
+function warnMissingExplicitFields(manifest: Partial<SkillManifest>, pushIssue: PushIssueFn): void {
+  const fields: Array<{ key: keyof SkillManifest; label: string }> = [
+    { key: 'executionMode', label: 'executionMode' },
+    { key: 'agenticConfig', label: 'agenticConfig' },
+    { key: 'workspaceSupport', label: 'workspaceSupport' },
+    { key: 'workspaceSchemaVersion', label: 'workspaceSchemaVersion' },
+    { key: 'longRunningSupport', label: 'longRunningSupport' },
+    { key: 'userInputSupport', label: 'userInputSupport' },
+    { key: 'artifactVersioningSupport', label: 'artifactVersioningSupport' },
+    { key: 'supportedPlatforms', label: 'supportedPlatforms' },
+    { key: 'bridgeRequirement', label: 'bridgeRequirement' },
+  ];
+
+  for (const { key, label } of fields) {
+    if (manifest[key] === undefined) {
+      pushIssue(`manifest.${label}`, 'manifest', 'warning', `manifest.${label} is not explicitly declared; implicit defaults will be applied`);
+    }
+  }
+}
+
+function validateExecutionModeAndAgenticConfig(manifest: Partial<SkillManifest>, pushIssue: PushIssueFn): void {
+  const mode = manifest.executionMode;
+  const config = manifest.agenticConfig;
+
+  if (mode !== undefined) {
+    if (!(VALID_EXECUTION_MODES as readonly string[]).includes(mode)) {
+      pushIssue('manifest.executionMode', 'manifest', 'error', `manifest.executionMode must be one of: ${VALID_EXECUTION_MODES.join(', ')}`);
+      return;
+    }
+  }
+
+  if (config !== undefined) {
+    if (typeof config.enabled !== 'boolean') {
+      pushIssue('manifest.agenticConfig.enabled', 'manifest', 'error', 'agenticConfig.enabled must be a boolean');
+    }
+    if (typeof config.requiresWorkspace !== 'boolean') {
+      pushIssue('manifest.agenticConfig.requiresWorkspace', 'manifest', 'error', 'agenticConfig.requiresWorkspace must be a boolean');
+    }
+    if (typeof config.supportsBackgroundExecution !== 'boolean') {
+      pushIssue('manifest.agenticConfig.supportsBackgroundExecution', 'manifest', 'error', 'agenticConfig.supportsBackgroundExecution must be a boolean');
+    }
+    if (typeof config.supportsRoleBasedExecution !== 'boolean') {
+      pushIssue('manifest.agenticConfig.supportsRoleBasedExecution', 'manifest', 'error', 'agenticConfig.supportsRoleBasedExecution must be a boolean');
+    }
+    if (config.maxStepsPerRun !== null && typeof config.maxStepsPerRun !== 'number') {
+      pushIssue('manifest.agenticConfig.maxStepsPerRun', 'manifest', 'error', 'agenticConfig.maxStepsPerRun must be a number or null');
+    }
+    if (config.defaultStepBudget !== null && typeof config.defaultStepBudget !== 'number') {
+      pushIssue('manifest.agenticConfig.defaultStepBudget', 'manifest', 'error', 'agenticConfig.defaultStepBudget must be a number or null');
+    }
+  }
+
+  const effectiveMode = mode ?? 'declarative';
+
+  if (effectiveMode === 'declarative' && config?.enabled === true) {
+    pushIssue('manifest.agenticConfig', 'manifest', 'error', 'declarative skills must not have agenticConfig.enabled = true');
+  }
+
+  if (effectiveMode === 'flow' && config?.enabled === true) {
+    pushIssue('manifest.agenticConfig', 'manifest', 'error', 'flow skills must not have agenticConfig.enabled = true');
+  }
+
+  if (effectiveMode === 'flow') {
+    const ws = manifest.workspaceSupport ?? 'none';
+    if (ws === 'none') {
+      pushIssue('manifest.workspaceSupport', 'manifest', 'warning', 'flow skills typically require workspaceSupport to be "optional" or "required"');
+    }
+  }
+
+  if (effectiveMode === 'agentic') {
+    if (!config) {
+      pushIssue('manifest.agenticConfig', 'manifest', 'error', 'agentic skills must declare agenticConfig');
+    } else if (config.enabled !== true) {
+      pushIssue('manifest.agenticConfig.enabled', 'manifest', 'error', 'agentic skills must have agenticConfig.enabled = true');
+    }
+
+    if (config?.requiresWorkspace === true && manifest.workspaceSupport !== 'required') {
+      pushIssue('manifest.agenticConfig.requiresWorkspace', 'manifest', 'error', 'agenticConfig.requiresWorkspace is true but workspaceSupport is not "required"');
+    }
+
+    const ws = manifest.workspaceSupport ?? 'none';
+    if (ws === 'none') {
+      pushIssue('manifest.workspaceSupport', 'manifest', 'warning', 'agentic skills typically require workspaceSupport to be "optional" or "required"');
+    }
+
+    const lrs = manifest.longRunningSupport ?? 'none';
+    if (lrs === 'none') {
+      pushIssue('manifest.longRunningSupport', 'manifest', 'warning', 'agentic skills typically require longRunningSupport to be "optional" or "required"');
+    }
+  }
+}
 
 /**
  * Validates a SkillVersion entity (new domain model).
@@ -133,6 +229,9 @@ export function validateSkillVersion(
         }
       }
     }
+
+    warnMissingExplicitFields(manifest, pushIssue);
+    validateExecutionModeAndAgenticConfig(manifest, pushIssue);
   }
 
   // Required tools check
@@ -281,6 +380,9 @@ export function validateSkillDraft(
         }
       }
     }
+
+    warnMissingExplicitFields(manifest, pushIssue);
+    validateExecutionModeAndAgenticConfig(manifest, pushIssue);
   }
 
   // Required tools check

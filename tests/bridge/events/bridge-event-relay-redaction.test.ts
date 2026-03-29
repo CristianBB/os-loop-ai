@@ -280,6 +280,87 @@ describe('bridge-event-relay permission.prompted redaction', () => {
   });
 });
 
+describe('bridge-event-relay concurrent redaction isolation', () => {
+  let eventSource: ReturnType<typeof makeMockEventSource>;
+  let eventBus: RuntimeEventBus;
+  let emittedEvents: RuntimeEvent[];
+  let tracker: ExecutionSecretTracker;
+
+  beforeEach(() => {
+    idCounter = 0;
+    eventSource = makeMockEventSource();
+    eventBus = createRuntimeEventBus({ idGen: makeIdGen(), tsGen: makeTsGen() });
+    emittedEvents = [];
+    eventBus.subscribeAll((event) => {
+      emittedEvents.push(event);
+    });
+    tracker = createExecutionSecretTracker();
+  });
+
+  function createAndStartRelay() {
+    const relay = createBridgeEventRelay({
+      eventSource,
+      runtimeEventBus: eventBus,
+      idGen: makeIdGen(),
+      tsGen: makeTsGen(),
+      executionSecretTracker: tracker,
+    });
+    relay.start();
+    return relay;
+  }
+
+  it('does not cross-contaminate secrets between concurrent runs', () => {
+    tracker.registerSecrets('run-A', new Map([['keyA', 'secret-A']]));
+    tracker.registerSecrets('run-B', new Map([['keyB', 'secret-B']]));
+    createAndStartRelay();
+
+    // run-A stdout contains run-B's secret — should NOT be redacted (wrong runId context)
+    eventSource.trigger('system.command.stdout', { runId: 'run-A', chunk: 'output: secret-B here' });
+
+    const payloadA = emittedEvents[0].payload as { chunk: string };
+    expect(payloadA.chunk).toBe('output: secret-B here');
+
+    // run-B stdout contains run-A's secret — should NOT be redacted
+    eventSource.trigger('system.command.stdout', { runId: 'run-B', chunk: 'output: secret-A here' });
+
+    const payloadB = emittedEvents[1].payload as { chunk: string };
+    expect(payloadB.chunk).toBe('output: secret-A here');
+  });
+
+  it('redacts each run only with its own secrets', () => {
+    tracker.registerSecrets('run-A', new Map([['keyA', 'secret-A']]));
+    tracker.registerSecrets('run-B', new Map([['keyB', 'secret-B']]));
+    createAndStartRelay();
+
+    eventSource.trigger('system.command.stdout', { runId: 'run-A', chunk: 'val=secret-A' });
+    eventSource.trigger('system.command.stdout', { runId: 'run-B', chunk: 'val=secret-B' });
+
+    const payloadA = emittedEvents[0].payload as { chunk: string };
+    expect(payloadA.chunk).toBe('val=__OSL_SECRET[keyA]__');
+
+    const payloadB = emittedEvents[1].payload as { chunk: string };
+    expect(payloadB.chunk).toBe('val=__OSL_SECRET[keyB]__');
+  });
+
+  it('cleanup of one run does not affect other run redaction', () => {
+    tracker.registerSecrets('run-A', new Map([['keyA', 'secret-A']]));
+    tracker.registerSecrets('run-B', new Map([['keyB', 'secret-B']]));
+    createAndStartRelay();
+
+    // Complete run-A
+    eventSource.trigger('system.command.completed', { runId: 'run-A', exitCode: 0 });
+
+    // run-B should still redact its own secret
+    eventSource.trigger('system.command.stdout', { runId: 'run-B', chunk: 'val=secret-B' });
+
+    const stdoutEvent = emittedEvents.find(
+      (e) => e.type === 'system.command.stdout' && (e.payload as { runId: string }).runId === 'run-B',
+    );
+    expect(stdoutEvent).toBeDefined();
+    expect((stdoutEvent!.payload as { chunk: string }).chunk).toBe('val=__OSL_SECRET[keyB]__');
+  });
+});
+
 describe('bridge-event-relay without tracker', () => {
   it('passes through events unchanged when no tracker provided', () => {
     idCounter = 0;

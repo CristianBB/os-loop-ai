@@ -19,6 +19,7 @@ import { publishSkillVersion } from './skill-version-service';
 import { createSkillInstance } from './skill-instance-service';
 import type { SecretBindingRepository } from '@/lib/db/repositories/interfaces';
 import { enrichOAuthDefinition, buildOAuthQuestions } from './oauth-provider-resolution-service';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 export interface SkillGenerationDeps {
   llmProvider: LlmProvider;
@@ -497,7 +498,7 @@ function enrichParsedOAuth(parsed: ParsedSkillOutput): OAuthEnrichResult {
   };
 }
 
-export function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<SkillManifest> {
+export function buildManifestFromParsed(parsed: ParsedSkillOutput): SkillManifest {
   const manifest: Partial<SkillManifest> = {
     schemaVersion: '2.0',
     capabilities: parsed.capabilities,
@@ -562,7 +563,7 @@ export function buildManifestFromParsed(parsed: ParsedSkillOutput): Partial<Skil
     }
   }
 
-  return manifest;
+  return normalizeManifest(manifest);
 }
 
 async function createAndActivateSkill(
@@ -608,7 +609,7 @@ export async function createAndActivateSkillV2(
 ): Promise<SkillGenerationResult> {
   validateGeneratedModule(parsed.moduleSource);
 
-  const manifest = buildManifestFromParsed(parsed) as SkillManifest;
+  const manifest = buildManifestFromParsed(parsed);
 
   const { definition, version, instance } = await createSkillDefinition(
     {

@@ -7,7 +7,7 @@ import type { RuntimeEventType } from '@/types';
  * static lists that must be updated when contracts change.
  */
 
-// All RuntimeEventType values (must match the 42 members of the union)
+// All RuntimeEventType values (must match the 90 members of the union)
 const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'run.created',
   'run.status',
@@ -15,6 +15,9 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'run.failed',
   'run.paused',
   'run.resumed',
+  'run.interrupted',
+  'run.cancelled',
+  'run.checkpoint',
   'thinking.started',
   'thinking.updated',
   'thinking.completed',
@@ -52,6 +55,50 @@ const ALL_EVENT_TYPES: RuntimeEventType[] = [
   'memory.persisted',
   'conversation.compacted',
   'voice.state.changed',
+  'filesystem.permission_required',
+  'filesystem.handle_missing',
+  'filesystem.handle_opened',
+  'filesystem.handle_revoked',
+  'wake_lock.acquired',
+  'wake_lock.released',
+  'wake_lock.rejected',
+  'wake_lock.reacquired',
+  'scheduler.task_triggered',
+  'scheduler.task_catchup_executed',
+  'scheduler.task_created',
+  'scheduler.task_updated',
+  'scheduler.task_deleted',
+  'mcp.server.connected',
+  'mcp.server.disconnected',
+  'mcp.server.error',
+  'mcp.tool.called',
+  'mcp.capabilities.discovered',
+  'mcp-server.started',
+  'mcp-server.stopped',
+  'mcp-server.tool.called',
+  'mcp-server.tool.denied',
+  'mcp-server.resource.read',
+  'mcp-server.resource.denied',
+  'mcp.server_addition_requested',
+  'policy.evaluated',
+  'environment.state.refreshed',
+  'system.tool.inventory.updated',
+  'system.tool.install.started',
+  'system.tool.install.progress',
+  'system.tool.install.completed',
+  'system.tool.install.failed',
+  'system.command.started',
+  'system.command.stdout',
+  'system.command.stderr',
+  'system.command.completed',
+  'system.command.failed',
+  'system.command.terminated',
+  'system.command.permission.prompted',
+  'system.command.permission.allowed_once',
+  'system.command.permission.allowed_and_whitelisted',
+  'system.command.permission.rejected',
+  'system.command.whitelist.updated',
+  'bridge.runtime.updated',
 ];
 
 // All tool capability type values (runtime actions the agent can invoke)
@@ -102,8 +149,8 @@ const CONTRACT_FILES = [
 ] as const;
 
 describe('Contract completeness', () => {
-  it('has exactly 42 runtime event types', () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(43);
+  it('has exactly 90 runtime event types', () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(90);
   });
 
   it('has no duplicate event types', () => {
@@ -142,15 +189,17 @@ describe('Contract completeness', () => {
 describe('Event type naming conventions', () => {
   it('all event types use dot-separated namespacing', () => {
     for (const type of ALL_EVENT_TYPES) {
-      expect(type).toMatch(/^[a-z]+(\.[a-z][a-z_]*)+$/);
+      expect(type).toMatch(/^[a-z][a-z_-]*(\.[a-z][a-z_]*)+$/);
     }
   });
 
   it('event types are grouped by namespace', () => {
     const namespaces = ALL_EVENT_TYPES.map((t) => t.split('.')[0]);
     const uniqueNamespaces = new Set(namespaces);
-    // Expected namespaces: run, thinking, tool, skill, marketplace, approval, assistant, memory, conversation, voice, document
-    expect(uniqueNamespaces.size).toBeGreaterThanOrEqual(8);
+    // Expected namespaces: run, thinking, tool, skill, marketplace, approval, assistant,
+    // memory, conversation, voice, document, filesystem, wake_lock, scheduler, mcp,
+    // mcp-server, policy, environment, system, bridge
+    expect(uniqueNamespaces.size).toBeGreaterThanOrEqual(15);
   });
 });
 

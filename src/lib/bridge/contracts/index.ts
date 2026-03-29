@@ -163,6 +163,11 @@ export type {
   BridgeCommandPermissionRejectedPayload,
   BridgeCommandWhitelistUpdatedPayload,
   BridgeRuntimeUpdatedPayload,
+  BridgeJobCreatedPayload,
+  BridgeJobUpdatedPayload,
+  BridgeJobRecoveringPayload,
+  BridgeJobRecoveredPayload,
+  BridgeJobUnrecoverablePayload,
 } from './events';
 
 export type {

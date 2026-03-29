@@ -1,5 +1,5 @@
 import type { IsoDateString, UUIDv7, Timestamped } from './common';
-import type { SkillManifest } from './skill-manifest';
+import type { SkillManifest, SkillExecutionMode, SkillAgenticConfig } from './skill-manifest';
 
 export type SkillSourceType = 'builtin' | 'marketplace' | 'local' | 'generated' | 'private';
 
@@ -80,6 +80,10 @@ export interface SkillExecutionDefinition {
   readonly runId: UUIDv7;
   args: Record<string, unknown>;
   timeout: number;
+  /** Execution mode from the skill manifest (defaults to 'declarative' when absent). */
+  executionMode?: SkillExecutionMode;
+  /** Agentic configuration from the skill manifest (present only for agentic skills). */
+  agenticConfig?: SkillAgenticConfig;
 }
 
 export interface SkillValidationResult {
@@ -136,7 +140,7 @@ export interface SkillExecutionContext {
 export interface SkillExecutionResult {
   readonly executionId: UUIDv7;
   readonly skillId: UUIDv7;
-  status: 'completed' | 'failed' | 'timeout';
+  status: 'completed' | 'failed' | 'timeout' | 'paused' | 'waiting_input' | 'budget_exceeded';
   result: unknown;
   error: string | null;
   totalDuration: number;

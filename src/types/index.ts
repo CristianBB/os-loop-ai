@@ -230,6 +230,8 @@ export type {
   SkillRequiredMcpTool,
   BridgeRequirement,
   SkillWorkspaceSupport,
+  SkillExecutionMode,
+  SkillAgenticConfig,
 } from './skill-manifest';
 
 // Skill module
@@ -250,6 +252,7 @@ export type {
   SkillHostLog,
   SkillHostFilesystem,
   SkillHostWorkspace,
+  SkillHostRun,
   SkillHostCapabilities,
   SkillModuleExports,
   SkillModuleExecutionResult,

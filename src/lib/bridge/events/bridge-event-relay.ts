@@ -475,7 +475,10 @@ export function createBridgeEventRelay(deps: BridgeEventRelayDeps): BridgeEventR
     );
 
     // bridge.ready, bridge.session.expiring, bridge.session.expired,
-    // mcp.call.progress — NOT relayed
+    // mcp.call.progress — NOT relayed (bridge-internal lifecycle events)
+    // bridge.job.created, bridge.job.updated, bridge.job.recovering,
+    // bridge.job.recovered, bridge.job.unrecoverable — NOT relayed
+    // (consumed by bridge store for job state tracking, not mapped to RuntimeEventType)
   }
 
   function stop(): void {

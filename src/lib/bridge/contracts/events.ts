@@ -35,7 +35,12 @@ export type BridgeWsEventType =
   | 'system.command.permission.allowed_and_whitelisted'
   | 'system.command.permission.rejected'
   | 'system.command.whitelist.updated'
-  | 'bridge.runtime.updated';
+  | 'bridge.runtime.updated'
+  | 'bridge.job.created'
+  | 'bridge.job.updated'
+  | 'bridge.job.recovering'
+  | 'bridge.job.recovered'
+  | 'bridge.job.unrecoverable';
 
 // --- Individual payload interfaces ---
 
@@ -197,6 +202,33 @@ export interface BridgeRuntimeUpdatedPayload {
   readonly commandWhitelistCount: number;
 }
 
+// --- Bridge job event payloads ---
+
+export interface BridgeJobCreatedPayload {
+  readonly jobId: string;
+  readonly status: string;
+}
+
+export interface BridgeJobUpdatedPayload {
+  readonly jobId: string;
+  readonly status: string;
+}
+
+export interface BridgeJobRecoveringPayload {
+  readonly jobId: string;
+  readonly previousStatus: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface BridgeJobRecoveredPayload {
+  readonly jobId: string;
+}
+
+export interface BridgeJobUnrecoverablePayload {
+  readonly jobId: string;
+  readonly reason: string;
+}
+
 // --- Payload map ---
 
 export interface BridgeWsEventPayloadMap {
@@ -228,6 +260,11 @@ export interface BridgeWsEventPayloadMap {
   'system.command.permission.rejected': BridgeCommandPermissionRejectedPayload;
   'system.command.whitelist.updated': BridgeCommandWhitelistUpdatedPayload;
   'bridge.runtime.updated': BridgeRuntimeUpdatedPayload;
+  'bridge.job.created': BridgeJobCreatedPayload;
+  'bridge.job.updated': BridgeJobUpdatedPayload;
+  'bridge.job.recovering': BridgeJobRecoveringPayload;
+  'bridge.job.recovered': BridgeJobRecoveredPayload;
+  'bridge.job.unrecoverable': BridgeJobUnrecoverablePayload;
 }
 
 // --- Generic event envelope ---
@@ -269,4 +306,9 @@ export const BRIDGE_WS_EVENT_TYPES: readonly BridgeWsEventType[] = [
   'system.command.permission.rejected',
   'system.command.whitelist.updated',
   'bridge.runtime.updated',
+  'bridge.job.created',
+  'bridge.job.updated',
+  'bridge.job.recovering',
+  'bridge.job.recovered',
+  'bridge.job.unrecoverable',
 ] as const;

@@ -8,6 +8,7 @@ import type {
 import type { SkillPackageRepository, TransactionRunner } from '@/lib/db/repositories/interfaces';
 import type { SkillDefinitionRepository, SkillVersionRepository, SkillInstanceRepository } from '@/lib/db/repositories/interfaces';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 import { createSkillDefinition } from './skill-definition-service';
 import { createSkillVersion } from './skill-version-service';
 
@@ -279,7 +280,7 @@ function toKebabCase(s: string): string {
 }
 
 function buildFullManifest(partial?: Partial<SkillManifest>): SkillManifest {
-  return {
+  return normalizeManifest({
     schemaVersion: '2.0',
     capabilities: [],
     requiredBindings: [],
@@ -295,5 +296,5 @@ function buildFullManifest(partial?: Partial<SkillManifest>): SkillManifest {
     lifecycleHooks: [],
     sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
     ...(partial ?? {}),
-  } as SkillManifest;
+  });
 }

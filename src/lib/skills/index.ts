@@ -28,6 +28,14 @@ export type { SkillUpdateDeps, SkillUpdateResult } from './skill-update-service'
 export { executeSkillModule } from './skill-module-executor';
 export type { SkillModuleExecutorDeps, SkillModulePackage } from './skill-module-executor';
 
+export { routeSkillExecution } from './execution-mode-router';
+export type { ExecutionModeRouterDeps } from './execution-mode-router';
+
+export { executeFlowSkill } from './flow-execution-engine';
+export { executeAgenticSkill } from './agentic-execution-engine';
+
+export { SkillPausedSignal, SkillWaitingInputSignal, SkillBudgetExceededSignal, isSkillSignal } from './execution-signals';
+
 export {
   createInMemorySkillStorage,
   createInMemoryOAuthTokenStore,

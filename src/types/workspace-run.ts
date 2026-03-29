@@ -1,4 +1,5 @@
 import type { IsoDateString, UUIDv7, Timestamped } from './common';
+import type { SkillExecutionMode } from './skill-manifest';
 
 export type WorkspaceRunStatus =
   | 'queued'
@@ -39,6 +40,14 @@ export interface WorkspaceRun extends Timestamped {
     reviewRequired: boolean;
     lastRecoveryError: string | null;
   };
+  /** Execution mode for this run (set at run creation, mirrors manifest). */
+  executionMode?: SkillExecutionMode;
+  /** Agentic step counter — incremented each time the skill reports a step. */
+  stepCount?: number;
+  /** Step budget from agenticConfig.defaultStepBudget (null = unlimited). */
+  stepBudget?: number | null;
+  /** Whether this run is eligible for background execution (from agenticConfig). */
+  supportsBackgroundExecution?: boolean;
 }
 
 export type UserInputRequestStatus =

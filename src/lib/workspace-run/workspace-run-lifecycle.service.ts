@@ -166,6 +166,7 @@ export function createWorkspaceRunLifecycleService(
 
     async updateProgress(runId, opts) {
       const run = await getRun(runId);
+      const previousRole = run.currentRole;
       const m = mut(run);
       if (opts.phase !== undefined) m.currentPhase = opts.phase;
       if (opts.role !== undefined) m.currentRole = opts.role;
@@ -175,6 +176,11 @@ export function createWorkspaceRunLifecycleService(
       m.updatedAt = now();
       await runRepo.put(m);
       await logEvent(runId, m, 'run.progress', { ...opts });
+
+      // Emit dedicated role-change event when the role actually changes
+      if (opts.role !== undefined && opts.role !== previousRole) {
+        await logEvent(runId, m, 'run.role_changed', { from: previousRole, to: opts.role });
+      }
     },
 
     async createCheckpoint(runId) {

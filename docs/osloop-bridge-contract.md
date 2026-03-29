@@ -100,6 +100,53 @@ All routes rooted at `/api/v1`.
 | POST | `/api/v1/filesystem/read` |
 | POST | `/api/v1/filesystem/write` |
 
+### System Info
+
+| Method | Path |
+|--------|------|
+| GET | `/api/v1/system/info` |
+
+### System Tools
+
+| Method | Path |
+|--------|------|
+| GET | `/api/v1/system/tools` |
+| POST | `/api/v1/system/tools/locate` |
+| POST | `/api/v1/system/tools/install` |
+| GET | `/api/v1/system/tools/recipes` |
+| POST | `/api/v1/system/tools/recipes/resolve` |
+
+### System Commands
+
+| Method | Path |
+|--------|------|
+| POST | `/api/v1/system/commands/execute` |
+| GET | `/api/v1/system/commands/runs` |
+| GET | `/api/v1/system/commands/runs/:runId` |
+| POST | `/api/v1/system/commands/runs/:runId/terminate` |
+
+### Permissions / Whitelist
+
+| Method | Path |
+|--------|------|
+| GET | `/api/v1/system/permissions/commands` |
+| GET | `/api/v1/system/permissions/commands/:ruleId` |
+| DELETE | `/api/v1/system/permissions/commands/:ruleId` |
+| POST | `/api/v1/system/permissions/prompts/:requestId/resolve` |
+
+### Jobs
+
+| Method | Path |
+|--------|------|
+| GET | `/api/v1/system/jobs` |
+| GET | `/api/v1/system/jobs/:jobId` |
+
+### Bridge Runtime
+
+| Method | Path |
+|--------|------|
+| GET | `/api/v1/bridge/runtime` |
+
 ---
 
 ## 5. Health Response
@@ -111,7 +158,7 @@ All routes rooted at `/api/v1`.
   "status": "available",
   "instanceId": "string",
   "discoveryPort": 47832,
-  "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
+  "capabilities": ["mcp_proxy", "filesystem", "awake", "system_info", "system_tools", "tool_install_recipes", "health", "version", "command_permissions", "tray_mode"],
   "os": {
     "platform": "macos | windows | linux",
     "arch": "string"
@@ -151,7 +198,7 @@ All routes rooted at `/api/v1`.
     "wsUrl": "ws://127.0.0.1:47832/ws/v1/events?sessionToken=...",
     "httpBaseUrl": "http://127.0.0.1:47832/api/v1"
   },
-  "capabilities": ["mcp_proxy", "filesystem", "awake", "health", "version"],
+  "capabilities": ["mcp_proxy", "filesystem", "awake", "system_info", "system_tools", "tool_install_recipes", "health", "version", "command_permissions", "tray_mode"],
   "os": {
     "platform": "macos | windows | linux",
     "arch": "string"
@@ -183,7 +230,7 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 }
 ```
 
-### Event Types (22 total)
+### Event Types (33 total)
 
 | Event | Payload | Description |
 |-------|---------|-------------|
@@ -209,6 +256,17 @@ The web app opens the socket. The bridge never initiates arbitrary callbacks.
 | `system.command.completed` | `{runId, exitCode}` | Command completed successfully |
 | `system.command.failed` | `{runId, error, exitCode}` | Command failed |
 | `system.command.terminated` | `{runId}` | Command terminated |
+| `system.command.permission.prompted` | `{requestId, command, args, reason}` | Permission prompt shown to user |
+| `system.command.permission.allowed_once` | `{requestId, runId}` | User allowed command once |
+| `system.command.permission.allowed_and_whitelisted` | `{requestId, runId, ruleId}` | User allowed and whitelisted command |
+| `system.command.permission.rejected` | `{requestId, code, message}` | Command rejected |
+| `system.command.whitelist.updated` | `{action, ruleId}` | Whitelist rule added or removed |
+| `bridge.runtime.updated` | `{trayModeEnabled, commandWhitelistCount}` | Bridge runtime config changed |
+| `bridge.job.created` | `{jobId, status}` | New job created (queued or running) |
+| `bridge.job.updated` | `{jobId, status}` | Job status changed |
+| `bridge.job.recovering` | `{jobId, previousStatus}` | Job entering recovery after bridge restart |
+| `bridge.job.recovered` | `{jobId}` | Job successfully recovered |
+| `bridge.job.unrecoverable` | `{jobId, reason}` | Job failed recovery — marked as failed |
 
 ---
 
@@ -244,7 +302,7 @@ All canonical types are in `src/lib/bridge/contracts/`:
 | `awake.ts` | Awake status/acquire/release types |
 | `filesystem.ts` | Filesystem target/select/read/write types |
 | `system.ts` | System info, tools, commands, and recipe types |
-| `events.ts` | WebSocket event type union and payload map (22 events) |
+| `events.ts` | WebSocket event type union and payload map (33 events) |
 | `routes.ts` | All HTTP route path constants |
 | `errors.ts` | `BridgeError` class and error codes |
 | `index.ts` | Barrel export |

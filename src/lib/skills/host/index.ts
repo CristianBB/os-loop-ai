@@ -1,4 +1,4 @@
-import type { SkillHostCapabilities, LlmProvider, UUIDv7, IsoDateString, FileSystemCapabilityProvider } from '@/types';
+import type { SkillHostCapabilities, SkillHostRun, LlmProvider, UUIDv7, IsoDateString, FileSystemCapabilityProvider } from '@/types';
 import type { SkillWorkspaceOperations } from '@/types/skill-workspace-operations';
 import type { SkillManifest } from '@/types/skill-manifest';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
@@ -54,6 +54,8 @@ export interface HostCapabilityFactoryDeps {
   // Counters
   onLlmCall: () => void;
   onToolCall: () => void;
+  // Run lifecycle API (present for flow/agentic skills)
+  hostRun?: SkillHostRun;
 }
 
 export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHostCapabilities {
@@ -133,9 +135,11 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
             service: deps.workspaceService,
             workspaceId: deps.workspaceId,
             skillId: deps.skillId,
+            runId: deps.runId,
           }),
         }
       : {}),
+    ...(deps.hostRun ? { run: deps.hostRun } : {}),
     skillId: deps.skillId,
     executionId: deps.executionId,
     runId: deps.runId,

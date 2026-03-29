@@ -34,6 +34,7 @@ import { exportSkill } from '@/lib/skills/skill-import-export-service';
 import type { MarketplaceRepositoryAdapter } from './marketplace-repository-adapter';
 import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
 import type { BridgeRequirement } from '@/types/skill-manifest';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 export interface MarketplaceServiceDeps {
   repositoryAdapter: MarketplaceRepositoryAdapter;
@@ -92,30 +93,11 @@ function evaluateCompatibilityFromEntry(
   deps: MarketplaceServiceDeps,
   entry: RepositorySkillEntry,
 ): MarketplaceCompatibilityReport {
-  const minimalManifest: SkillManifest = {
-    schemaVersion: '2.0',
-    capabilities: [],
-    requiredBindings: [],
-    permissions: [],
-    inputSchema: {},
-    outputSchema: {},
+  const minimalManifest: SkillManifest = normalizeManifest({
     compatibilityRequirements: entry.compatibilityRequirements ?? [],
-    oauth: [],
-    llmUsage: [],
-    wasm: [],
-    views: [],
-    tools: [],
-    lifecycleHooks: [],
-    sandbox: {
-      isolation: 'standard',
-      maxExecutionMs: 30_000,
-      maxMemoryMB: 128,
-      allowedGlobals: [],
-      networkRules: [],
-    },
     supportedPlatforms: (entry.supportedPlatforms ?? []) as BridgePlatform[],
     bridgeRequirement: (entry.bridgeRequirement as BridgeRequirement) ?? undefined,
-  };
+  });
   return evaluateCompatibility(deps, minimalManifest, entry.compatibilityRequirements ?? []);
 }
 
@@ -635,16 +617,18 @@ export async function exportAsRepositoryArtifact(
 
   return {
     manifest: {
+      ...normalizeManifest({
+        capabilities: pkg.manifest.capabilities,
+        requiredBindings: pkg.manifest.requiredBindings,
+        permissions: pkg.manifest.permissions,
+        inputSchema: pkg.manifest.inputSchema,
+        outputSchema: pkg.manifest.outputSchema,
+        compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+      }),
       name: pkg.name,
       description: pkg.description,
       version: pkg.version,
       author: pkg.author,
-      capabilities: pkg.manifest.capabilities,
-      requiredBindings: pkg.manifest.requiredBindings,
-      permissions: pkg.manifest.permissions,
-      inputSchema: pkg.manifest.inputSchema,
-      outputSchema: pkg.manifest.outputSchema,
-      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
     },
     execution: executionDef,
     executionDefinition: executionDef,
@@ -671,16 +655,18 @@ export async function preparePublicationPayload(
     slug,
     version: pkg.version,
     manifest: {
+      ...normalizeManifest({
+        capabilities: pkg.manifest.capabilities,
+        requiredBindings: pkg.manifest.requiredBindings,
+        permissions: pkg.manifest.permissions,
+        inputSchema: pkg.manifest.inputSchema,
+        outputSchema: pkg.manifest.outputSchema,
+        compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+      }),
       name: pkg.name,
       description: pkg.description,
       version: pkg.version,
       author: pkg.author,
-      capabilities: pkg.manifest.capabilities,
-      requiredBindings: pkg.manifest.requiredBindings,
-      permissions: pkg.manifest.permissions,
-      inputSchema: pkg.manifest.inputSchema,
-      outputSchema: pkg.manifest.outputSchema,
-      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
     },
     executionDefinition: { moduleSource: pkg.moduleSource },
     docs: pkg.docs,

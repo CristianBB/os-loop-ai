@@ -100,7 +100,7 @@
 - **Date**: 2026-03-22
 - **Status**: LOCKED
 - **Context**: The runtime loop produces events (thinking, tool execution, skill execution, streaming responses, etc.) that must be reflected in the UI and optionally logged for observability.
-- **Decision**: Internal structured event bus implemented in the browser. Synchronous publish/subscribe. 28 named event types covering the full runtime lifecycle. Events are plain TypeScript objects, not a network protocol.
+- **Decision**: Internal structured event bus implemented in the browser. Synchronous publish/subscribe. 90 named event types covering the full runtime lifecycle. Events are plain TypeScript objects, not a network protocol.
 - **Consequences**: No SSE. No WebSocket for the agent loop (WebSocket is reserved for optional realtime voice). UI components subscribe to the event bus via Zustand store updates. Events can be logged to IndexedDB for replay and debugging. See [STREAMING_AND_OBSERVABILITY.md](./STREAMING_AND_OBSERVABILITY.md) for the complete event catalog.
 
 ---
@@ -172,3 +172,13 @@
 - **Context**: Skills that manage structured, persistent state (project tracking, note organization, multi-phase workflows) need a storage model beyond chat history and memory retrieval. Options included: (a) relying on `host.storage` key-value pairs, (b) embedding state in conversation messages, (c) a dedicated workspace primitive owned by the runtime.
 - **Decision**: Introduce SkillWorkspace as a runtime-owned primitive. Three entities: `SkillWorkspace` (stateful instance), `SkillWorkspaceArtifact` (structured output with approval lifecycle), `SkillWorkspaceApprovalRef` (links workspace to approval requests). All persisted in IndexedDB via three tables. Managed via `SkillWorkspaceOperations` interface. Exposed to the agent via the `workspace_manage` tool. Skills declare workspace support in their manifest (`workspaceSupport: 'none' | 'optional' | 'required'`). The runtime — not the skill, not the bridge — owns workspace lifecycle.
 - **Consequences**: Skills with structured state needs use workspaces instead of ad-hoc storage. The user can inspect, pause, resume, and archive any workspace. Workspace state is distinct from memory (operational vs. retrieval). The bridge explicitly does not manage workspaces (bridge contract section 23). Not all skills need workspaces — the default is `workspaceSupport: 'none'`. See [SKILL_WORKSPACE.md](./SKILL_WORKSPACE.md) for the full specification.
+
+---
+
+## ADR-018: Single-Tab-First Architecture (Multi-Tab Known Limitation)
+
+- **Date**: 2026-03-29
+- **Status**: LOCKED
+- **Context**: The application uses IndexedDB via Dexie for all local persistence. IndexedDB itself supports cross-tab access, but there is no built-in write-locking mechanism to prevent concurrent mutations from multiple tabs. Potential race conditions include: duplicate reconciler runs, conflicting bridge session handshakes, and concurrent workspace state updates.
+- **Decision**: OS Loop AI v1 is designed as a single-tab-first application. Multi-tab operation is not actively prevented but is not guaranteed safe. No `navigator.locks` or equivalent cross-tab coordination is used in v1. The reconciler, bridge session manager, and workspace lifecycle service all assume single-tab operation.
+- **Consequences**: Users who open multiple tabs may experience inconsistent state in edge cases (e.g., two tabs running reconciliation simultaneously). A future version may add `navigator.locks` around critical sections: reconciler execution, bridge session handshake, and IndexedDB write batches. The `lockVersion` field on `SkillWorkspace` provides optimistic concurrency for workspace mutations but does not guard against cross-tab conflicts at the IndexedDB transaction level.

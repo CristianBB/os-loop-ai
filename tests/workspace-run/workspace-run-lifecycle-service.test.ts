@@ -129,6 +129,57 @@ describe('WorkspaceRunLifecycleService', () => {
     });
   });
 
+  describe('role change events', () => {
+    it('emits run.role_changed event when role transitions', async () => {
+      const run = await service.startRun(workspaceId, skillId);
+      await service.transitionTo(run.id, 'running');
+
+      await service.updateProgress(run.id, { role: 'researcher' });
+
+      const events = await eventRepo.listByRun(run.id);
+      const roleEvent = events.find(e => e.event === 'run.role_changed');
+      expect(roleEvent).toBeDefined();
+      expect(roleEvent!.data).toEqual({ from: null, to: 'researcher' });
+    });
+
+    it('emits run.role_changed when role changes from one to another', async () => {
+      const run = await service.startRun(workspaceId, skillId);
+      await service.transitionTo(run.id, 'running');
+
+      await service.updateProgress(run.id, { role: 'researcher' });
+      await service.updateProgress(run.id, { role: 'writer' });
+
+      const events = await eventRepo.listByRun(run.id);
+      const roleEvents = events.filter(e => e.event === 'run.role_changed');
+      expect(roleEvents).toHaveLength(2);
+      expect(roleEvents[0].data).toEqual({ from: null, to: 'researcher' });
+      expect(roleEvents[1].data).toEqual({ from: 'researcher', to: 'writer' });
+    });
+
+    it('does not emit run.role_changed when role is unchanged', async () => {
+      const run = await service.startRun(workspaceId, skillId);
+      await service.transitionTo(run.id, 'running');
+
+      await service.updateProgress(run.id, { role: 'researcher' });
+      await service.updateProgress(run.id, { role: 'researcher' });
+
+      const events = await eventRepo.listByRun(run.id);
+      const roleEvents = events.filter(e => e.event === 'run.role_changed');
+      expect(roleEvents).toHaveLength(1);
+    });
+
+    it('does not emit run.role_changed when progress update has no role', async () => {
+      const run = await service.startRun(workspaceId, skillId);
+      await service.transitionTo(run.id, 'running');
+
+      await service.updateProgress(run.id, { step: 'step-1', percent: 50 });
+
+      const events = await eventRepo.listByRun(run.id);
+      const roleEvents = events.filter(e => e.event === 'run.role_changed');
+      expect(roleEvents).toHaveLength(0);
+    });
+  });
+
   describe('createCheckpoint', () => {
     it('creates a checkpoint and logs event', async () => {
       const run = await service.startRun(workspaceId, skillId, 'build');

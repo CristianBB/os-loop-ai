@@ -2,6 +2,7 @@ import type { SkillManifest } from '@/types';
 import type { RepositorySkillArtifacts } from '@/types/marketplace-repository';
 import type { GitHubHttpClient } from './github-http-client';
 import type { GitHubRepoCoordinates } from './github-url-parser';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 export interface ManifestResolverDeps {
   httpClient: GitHubHttpClient;
@@ -26,7 +27,7 @@ export async function resolveSkillManifest(
   const url = rawUrl(coords, skillSlug, 'manifest.json');
   const data = await deps.httpClient.fetchJson<ManifestFile>(url);
 
-  return {
+  return normalizeManifest({
     schemaVersion: data.schemaVersion ?? '2.0',
     capabilities: data.capabilities,
     requiredBindings: data.requiredBindings,
@@ -47,7 +48,7 @@ export async function resolveSkillManifest(
       allowedGlobals: [],
       networkRules: [],
     },
-  };
+  });
 }
 
 export async function resolveSkillModuleSource(
@@ -102,7 +103,7 @@ export async function resolveSkillArtifacts(
     resolveConfigSchema(deps, coords, skillSlug),
   ]);
 
-  const manifest: SkillManifest = {
+  const manifest: SkillManifest = normalizeManifest({
     schemaVersion: fullManifest.schemaVersion ?? '2.0',
     capabilities: fullManifest.capabilities,
     requiredBindings: fullManifest.requiredBindings,
@@ -123,7 +124,7 @@ export async function resolveSkillArtifacts(
       allowedGlobals: [],
       networkRules: [],
     },
-  };
+  });
 
   return {
     manifest,

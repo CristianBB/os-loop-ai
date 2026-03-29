@@ -92,8 +92,44 @@ export interface SkillHostFilesystem {
 export interface SkillHostWorkspace {
   getState(): Promise<Record<string, unknown>>;
   setState(state: Record<string, unknown>): Promise<void>;
-  createArtifact(artifact: { type: string; title: string; content: Record<string, unknown> }): Promise<{ id: string }>;
+  createArtifact(artifact: {
+    type: string;
+    title: string;
+    content: Record<string, unknown>;
+    parentArtifactId?: string;
+    createdByRole?: string;
+  }): Promise<{ id: string }>;
+  updateArtifact(artifactId: string, params: {
+    title?: string;
+    status?: string;
+    content?: Record<string, unknown>;
+  }): Promise<void>;
+  listArtifacts(): Promise<Array<{
+    id: string;
+    type: string;
+    title: string;
+    status: string;
+    version: number;
+  }>>;
   setPhase(phase: string): Promise<void>;
+  setRole(role: string): Promise<void>;
+  attachApprovalRef(approvalId: string, kind: string): Promise<void>;
+}
+
+/** Run lifecycle API — present in flow and agentic skill executions. */
+export interface SkillHostRun {
+  /** Pause the current run. The module should return/yield after calling this. */
+  pause(reason: string): Promise<void>;
+  /** Request user input. Returns the user's response when answered. */
+  requestInput(opts: { title: string; message: string; inputSchema: Record<string, unknown> }): Promise<Record<string, unknown>>;
+  /** Create a checkpoint of the current workspace + run state. */
+  checkpoint(): Promise<void>;
+  /** Report a step in a flow/agentic execution. For agentic skills, this increments the step counter. */
+  reportStep(label: string, role?: string): void;
+  /** Get the current agentic step count (0 for flow skills). */
+  getStepCount(): number;
+  /** Get the step budget (null = unlimited). */
+  getStepBudget(): number | null;
 }
 
 /** Complete host API surface injected into every skill module */
@@ -109,6 +145,8 @@ export interface SkillHostCapabilities {
   log: SkillHostLog;
   filesystem?: SkillHostFilesystem;
   workspace?: SkillHostWorkspace;
+  /** Run lifecycle API — present for flow and agentic skill executions. */
+  run?: SkillHostRun;
   skillId: UUIDv7;
   executionId: UUIDv7;
   runId: UUIDv7;
@@ -132,7 +170,7 @@ export interface SkillModuleExports {
 export interface SkillModuleExecutionResult {
   readonly executionId: UUIDv7;
   readonly skillId: UUIDv7;
-  status: 'completed' | 'failed' | 'timeout';
+  status: 'completed' | 'failed' | 'timeout' | 'paused' | 'waiting_input' | 'budget_exceeded';
   result: unknown;
   error: string | null;
   totalDuration: number;

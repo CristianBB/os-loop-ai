@@ -86,8 +86,16 @@ describe('Bridge system routes', () => {
 // --- WebSocket event types ---
 
 describe('Bridge system WebSocket event types', () => {
-  it('has exactly 28 event types', () => {
-    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(28);
+  it('has exactly 33 event types', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toHaveLength(33);
+  });
+
+  it('includes all bridge job events', () => {
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.created');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.updated');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.recovering');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.recovered');
+    expect(BRIDGE_WS_EVENT_TYPES).toContain('bridge.job.unrecoverable');
   });
 
   it('includes all system tool events', () => {
