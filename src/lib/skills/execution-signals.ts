@@ -31,10 +31,19 @@ export class SkillBudgetExceededSignal extends Error {
   }
 }
 
-export function isSkillSignal(err: unknown): err is SkillPausedSignal | SkillWaitingInputSignal | SkillBudgetExceededSignal {
+export class SkillWaitingBridgeJobSignal extends Error {
+  readonly __signal = 'waiting_bridge_job' as const;
+  constructor(public readonly bridgeRunId: string) {
+    super(`Skill waiting for bridge job: ${bridgeRunId}`);
+    this.name = 'SkillWaitingBridgeJobSignal';
+  }
+}
+
+export function isSkillSignal(err: unknown): err is SkillPausedSignal | SkillWaitingInputSignal | SkillBudgetExceededSignal | SkillWaitingBridgeJobSignal {
   return (
     err instanceof SkillPausedSignal ||
     err instanceof SkillWaitingInputSignal ||
-    err instanceof SkillBudgetExceededSignal
+    err instanceof SkillBudgetExceededSignal ||
+    err instanceof SkillWaitingBridgeJobSignal
   );
 }

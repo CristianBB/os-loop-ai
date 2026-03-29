@@ -3,7 +3,7 @@ import type { WorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace
 import type { SkillModulePackage } from './skill-module-executor';
 import type { ExecutionModeRouterDeps } from './execution-mode-router';
 import { executeSkillModule } from './skill-module-executor';
-import { SkillPausedSignal, SkillWaitingInputSignal, SkillBudgetExceededSignal } from './execution-signals';
+import { SkillPausedSignal, SkillWaitingInputSignal, SkillBudgetExceededSignal, SkillWaitingBridgeJobSignal } from './execution-signals';
 
 /**
  * Runtime-level hard ceiling for agentic step count when the manifest does not
@@ -196,6 +196,19 @@ export async function executeAgenticSkill(
         executionId: definition.executionId,
         skillId: definition.skillId,
         status: 'waiting_input',
+        result: null,
+        error: null,
+        totalDuration: performance.now() - start,
+        llmCallCount: 0,
+        toolCallCount: 0,
+      };
+    }
+
+    if (err instanceof SkillWaitingBridgeJobSignal) {
+      return {
+        executionId: definition.executionId,
+        skillId: definition.skillId,
+        status: 'waiting_bridge_job',
         result: null,
         error: null,
         totalDuration: performance.now() - start,

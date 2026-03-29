@@ -195,9 +195,10 @@ The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps ever
 │   ...          │  /memory → MemoryView (filter/search)│
 │  ─────────     │  /vault → VaultView (CRUD + edit)    │
 │  Inbox         │  /approvals → ApprovalsPage          │
-│  Skills        │  /history → HistoryView              │
-│  Workspaces    │  /scheduler → SchedulerView          │
-│  Approvals     │                                      │
+│  Studio        │  /studio → StudioListPage            │
+│  Skills        │  /studio/[id] → StudioDetailPage     │
+│  Workspaces    │  /history → HistoryView              │
+│  Approvals     │  /scheduler → SchedulerView          │
 │  Memory        │                                      │
 │  Vault         │                                      │
 │  History       │                                      │
@@ -219,13 +220,14 @@ os-loop-ai/
 │   └── run-recovery.spec.ts  # Run runtime & recovery E2E (navigation, reload, retry, resume)
 ├── public/                   # Static assets
 ├── src/
-│   ├── app/                  # Next.js App Router (layout, /, /skills, /settings, /memory, /vault, /approvals, /history, /scheduler)
+│   ├── app/                  # Next.js App Router (layout, /, /skills, /studio, /settings, /memory, /vault, /approvals, /history, /scheduler)
 │   ├── components/
 │   │   ├── chat/             # Chat product UI (sidebar, messages, composer, activity)
 │   │   ├── layout/           # App layout, sidebar, workspace, inspector, providers
 │   │   ├── memory/           # Memory browser UI (view, card, list)
 │   │   ├── vault/            # Vault management UI (secrets CRUD, bindings, add/edit dialogs)
 │   │   ├── primitives/       # Loading, empty state, error boundary
+│   │   ├── studio/            # Dedicated Product Studio UI (phase timeline, gate decisions, artifacts, run sidebar)
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
 │   ├── hooks/                # React hooks (useRuntimeEvents)
@@ -1571,6 +1573,94 @@ Terminal states: `consumed`, `resume_failed`. The `approved`/`denied`/`cancelled
 - **Resume failure recovery**: when checkpoint validation fails (missing or wrong phase), both the run and approval transition to terminal states (`failed` / `resume_failed`). Failed runs with `resume_failed` approvals are surfaced during recovery as `retryable` (if a last user message exists), giving the user a Retry button instead of a dead-end.
 - **Error clearing**: the approval store clears stale errors at the start of each new action (approve/deny/cancel), preventing confusing leftover error messages.
 - Edge cases handled: double approval, missing checkpoint, wrong checkpoint phase, concurrent submissions, resume failure after approval, auto-resume on reload
+
+---
+
+## Product Studio (`/studio`)
+
+Dedicated web UI for the `startup-product-studio` agentic skill. Provides a purpose-built control surface for multi-phase product development instead of relying on generic chat or workspace views.
+
+### Features
+
+- **Studio list** — `/studio` lists all product studio workspaces with project/phase info
+- **Create dialog** — studio name, first project, code projects (name/type/tech stack)
+- **Phase timeline** — vertical timeline of 8 phases (discovery → release-readiness) with completed/active/upcoming indicators, role badges, roadmap milestones, and gate decision history
+- **Schema-aware gate decisions** — detects `approve/reject/revise/pause/cancel` input schemas and renders structured buttons with feedback textarea instead of freeform text
+- **Artifact panel** — filtered by active project, grouped by type, expandable content; roadmap artifacts render a structured view (product summary, scope, project topology, phases with risk/complexity badges, milestones, assumptions, open questions) instead of raw JSON, with automatic fallback for legacy artifacts
+- **Active run sidebar** — run status/progress, step budget counter, pause/cancel/continue/retry controls, bridge job waiting indicator
+- **Project selector** — dropdown for multi-project studios
+- **Role badges** — color-coded per role (CEO, PM, UX/UI, Architect, Developer, QA)
+- **Bridge required banner** — amber notification when implementation/QA phases need the bridge for code execution
+- **Bootstrap progress panel** — per-code-project bootstrap status (pending → git_initialized → claude_configured → ready)
+- **Roadmap phase progress** — per-roadmap-phase sub-progress within implementation (planning → implementing → QA → PM review → user review) with artifact indicators
+- **Redirection controls** — user direction buttons (Redefine Roadmap, Reorder Phases, Reduce/Expand Scope, Change Priorities, Pivot, Pause, Stop) contextually shown based on project state
+- **Roadmap version indicator** — shows version count when multiple roadmap versions exist
+
+### Roadmap-First Workflow
+
+After discovery phase approval, roadmap generation is automatically triggered:
+
+1. Discovery steps execute → summary → user approval
+2. If approved → roadmap auto-generated → roadmap approval gate
+3. Approved roadmaps are stored as versioned `RoadmapVersion` entries
+4. Revisions create new versions, preserving history
+
+### Canonical Roadmap Artifact
+
+Roadmap artifacts use a canonical structured schema (`RoadmapArtifactContent`) with 7 sections:
+
+1. **productSummary** — description, target users, core value proposition
+2. **productScope** — included features and explicitly excluded items
+3. **projectTopology** — technical projects (web, backend, mobile, etc.) with purpose and tech considerations
+4. **phases** — each with id, name, description, goals, deliverables, involvedProjects, dependencies, riskLevel (low/medium/high), estimatedComplexity (low/medium/high), and validationCriteria
+5. **milestones** — meaningful checkpoints across phases with success criteria
+6. **assumptions** — explicit assumptions made during generation
+7. **openQuestions** — items needing user clarification
+
+The structured roadmap renderer (`roadmap-artifact-renderer.tsx`) provides a rich visual display with expandable phase cards, risk/complexity badges, scope included/excluded columns, and milestone phase references. Non-canonical (legacy) artifacts fall back to raw JSON rendering.
+
+### Per-Implementation-Phase Validation Cycle
+
+During implementation, work is broken into sub-phases aligned with roadmap entries. Each sub-phase follows:
+
+1. Plan → User approves plan → Code execution → Implementation report → QA validation → PM alignment → User gate decision
+
+Sub-phase statuses: `not_started` → `planning` → `plan_approved` → `implementing` → `qa_validating` → `pm_reviewing` → `user_reviewing` → `completed`/`failed`
+
+### User Redirection
+
+Users can redirect development at any point via the `redirect` action: `redefine-roadmap`, `redefine-phase`, `reorder-phases`, `reduce-scope`, `expand-scope`, `pivot`, `change-priorities`, `pause`, `continue`, `stop`.
+
+### Bridge-Backed Implementation
+
+When the OS Loop Bridge is connected, the implementation phase goes beyond planning to execute code:
+
+1. **Repository bootstrap** — `git init`, `.gitignore`, `README.md`, initial commit per code project
+2. **`.claude` configuration** — generates and writes `.claude/` directory with coding standards, architecture context, testing expectations, TDD guidance, quality gates, agent prompts, and command templates
+3. **Claude Code execution** — phase-oriented invocations of `claude --print` with explicit goals, tracked as bridge jobs
+4. **Approval gates** — user approval between each execution phase
+
+Without the bridge, the implementation phase produces planning-only artifacts.
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/types/studio.ts` | Domain types (PhaseId, RoleId, StudioState, ProjectRecord, RoadmapVersion, ImplementationPhaseRecord, UserRedirectionAction, RoadmapArtifactContent, isRoadmapArtifactContent, etc.) |
+| `src/types/skill-module.ts` | SkillHostBridge capability interface and bridge result types |
+| `src/hooks/use-studio-state.ts` | Typed selector hooks over SkillWorkspace.state with bootstrap field normalization |
+| `src/app/studio/page.tsx` | Studio list page |
+| `src/app/studio/[workspaceId]/page.tsx` | Studio detail page with bridge banner and bootstrap panel |
+| `src/components/studio/phase-timeline.tsx` | Phase timeline visualization |
+| `src/components/studio/gate-decision-panel.tsx` | Structured gate approval UI |
+| `src/components/studio/studio-input-panel.tsx` | Schema-aware input routing |
+| `src/components/studio/active-run-sidebar.tsx` | Run controls composition with bridge job indicator |
+| `src/components/studio/bridge-required-banner.tsx` | Bridge required notification for coding phases |
+| `src/components/studio/bootstrap-progress-panel.tsx` | Per-code-project bootstrap status display |
+| `src/components/studio/roadmap-phase-progress.tsx` | Per-roadmap-phase sub-progress within implementation |
+| `src/components/studio/redirection-controls.tsx` | User redirection action buttons |
+| `src/components/studio/roadmap-artifact-renderer.tsx` | Structured roadmap artifact renderer with canonical schema support and legacy JSON fallback |
+| `src/lib/skills/host/host-bridge-capability.ts` | SkillHostBridge implementation wrapping BridgeHttpClient |
 
 ---
 
