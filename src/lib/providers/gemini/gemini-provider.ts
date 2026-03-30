@@ -13,10 +13,6 @@ import type {
 import type { ProviderConfig } from '../provider-config';
 import { ProviderError } from '../provider-error';
 
-const __DEV__ = process.env.NODE_ENV === 'development';
-const TAG = '%c[LLM:gemini]';
-const TAG_CSS = 'color:#4285f4;font-weight:bold';
-
 export class GeminiProvider implements LlmProvider {
   readonly id: string;
   readonly name: string;
@@ -68,13 +64,6 @@ export class GeminiProvider implements LlmProvider {
         }];
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
-        model: this.config.model.modelId,
-        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-        contents,
-        tools: tools.map((t) => t.name),
-      });
-
       const response = await client.models.generateContent({
         model: this.config.model.modelId,
         contents,
@@ -83,16 +72,8 @@ export class GeminiProvider implements LlmProvider {
 
       const result = mapResponse(response);
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
-        stopReason: result.stopReason,
-        textLength: result.textContent?.length ?? 0,
-        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
-        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
-      });
-
       return result;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
       throw this.mapError(err);
     }
   }
@@ -116,13 +97,6 @@ export class GeminiProvider implements LlmProvider {
         }];
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
-        model: this.config.model.modelId,
-        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-        messageCount: contents.length,
-        tools: tools.map((t) => t.name),
-      });
-
       const response = await client.models.generateContentStream({
         model: this.config.model.modelId,
         contents,
@@ -131,14 +105,12 @@ export class GeminiProvider implements LlmProvider {
 
       let hasToolCalls = false;
       let callCounter = 0;
-      let streamedTextLength = 0;
 
       for await (const chunk of response) {
         const parts = chunk.candidates?.[0]?.content?.parts ?? [];
 
         for (const part of parts) {
           if (part.text) {
-            streamedTextLength += part.text.length;
             yield { type: 'text_delta', content: part.text };
           }
           if (part.functionCall) {
@@ -157,14 +129,9 @@ export class GeminiProvider implements LlmProvider {
       }
 
       const stopReason = hasToolCalls ? 'tool_use' : 'end_turn';
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
-        stopReason,
-        streamedTextLength,
-      });
 
       yield { type: 'done', stopReason };
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
       throw this.mapError(err);
     }
   }
@@ -178,14 +145,6 @@ export class GeminiProvider implements LlmProvider {
     const { contents } = toGeminiRequest(messages);
 
     const jsonSchema = zodToJsonSchema(outputSchema.zodSchema);
-
-    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
-      model: this.config.model.modelId,
-      schema: outputSchema.name,
-      system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-      contents,
-      jsonSchema,
-    });
 
     try {
       const response = await client.models.generateContent({
@@ -210,15 +169,8 @@ export class GeminiProvider implements LlmProvider {
 
       const result = outputSchema.zodSchema.parse(JSON.parse(text)) as Record<string, unknown>;
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
-        schema: outputSchema.name,
-        rawTextLength: text.length,
-        result,
-      });
-
       return result;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
       if (err instanceof ProviderError) throw err;
       throw this.mapError(err);
     }

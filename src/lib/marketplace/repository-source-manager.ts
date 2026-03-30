@@ -2,7 +2,7 @@ import type { IsoDateString, MarketplaceRepositorySource } from '@/types';
 import type { OfficialMarketplaceRepositorySource } from '@/types/marketplace-repository';
 import type { RepositorySourceRepository } from '@/lib/db/repositories/interfaces';
 
-export const OFFICIAL_REPOSITORY_URL = 'https://github.com/os-loop-ai/marketplace';
+export const OFFICIAL_REPOSITORY_URL = 'https://github.com/CristianBB/os-loop-skills';
 
 export interface RepositorySourceManagerDeps {
   repositorySourceRepo: RepositorySourceRepository;

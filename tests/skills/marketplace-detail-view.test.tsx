@@ -52,7 +52,7 @@ describe('MarketplaceDetailView', () => {
   it('shows source repository label and URL', () => {
     const ref = makeRepositorySkillRef({
       sourceRepositoryLabel: 'Official OS Loop AI',
-      sourceRepositoryUrl: 'https://github.com/os-loop-ai/marketplace',
+      sourceRepositoryUrl: 'https://github.com/CristianBB/os-loop-skills',
     });
     const plan = makeInstallPlan({ skillRef: ref });
 
@@ -65,7 +65,7 @@ describe('MarketplaceDetailView', () => {
     render(<SkillDetailPanel />, { wrapper: Wrapper });
 
     expect(screen.getByText(/Official OS Loop AI/)).toBeInTheDocument();
-    expect(screen.getByText('https://github.com/os-loop-ai/marketplace')).toBeInTheDocument();
+    expect(screen.getByText('https://github.com/CristianBB/os-loop-skills')).toBeInTheDocument();
   });
 
   it('shows TrustBadge when trust report has verified true', () => {

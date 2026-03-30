@@ -33,7 +33,7 @@ describe('createOfficialGitHubMarketplaceAdapter', () => {
     const fetch = stubFetch(indexJson);
     const adapter = createOfficialGitHubMarketplaceAdapter({ fetch });
 
-    const entries = await adapter.listSkills('https://github.com/os-loop-ai/marketplace');
+    const entries = await adapter.listSkills('https://github.com/CristianBB/os-loop-skills');
 
     expect(entries).toHaveLength(1);
     expect(entries[0].name).toBe('skill-a');
@@ -47,7 +47,7 @@ describe('createOfficialGitHubMarketplaceAdapter', () => {
       authToken: 'ghp_token123',
     });
 
-    await adapter.listSkills('https://github.com/os-loop-ai/marketplace');
+    await adapter.listSkills('https://github.com/CristianBB/os-loop-skills');
 
     const callArgs = fetch.mock.calls[0];
     expect(callArgs[1].headers.Authorization).toBe('Bearer ghp_token123');

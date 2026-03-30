@@ -311,4 +311,63 @@ export async function execute(args: Record<string, unknown>) {
     expect(result.compiledJs).toContain('toUpperCase');
     expect(result.compiledJs).toContain('exports.execute');
   });
+
+  it('compiles source with Unicode box-drawing characters in comments', () => {
+    const source = `
+// ─────────────────────────────────────────────────────────────────────────────
+// My Skill Module
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function execute(args: Record<string, unknown>) {
+  return { ok: true };
+}
+`;
+    const result = compileSkillModule(source);
+    expect(result.success).toBe(true);
+    expect(result.errors).toHaveLength(0);
+    expect(result.compiledJs).toContain('exports.execute');
+  });
+
+  it('compiles source with em-dashes in comments', () => {
+    const source = `
+// Startup Product Studio — Agentic Skill Module
+// ── Host Capabilities Interface ─────────────────────────────────────────────
+
+export async function execute(args: Record<string, unknown>) {
+  return args;
+}
+`;
+    const result = compileSkillModule(source);
+    expect(result.success).toBe(true);
+    expect(result.errors).toHaveLength(0);
+    expect(result.compiledJs).toContain('exports.execute');
+  });
+
+  it('compiles source with mixed Unicode decorative characters and real TypeScript', () => {
+    const source = `
+// ─────────────────────────────────────────────────────────────────────────────
+// Complex Module — Multi-role System
+// ─────────────────────────────────────────────────────────────────────────────
+
+type BridgeResult = {
+  accepted: true; bridgeRunId: string;
+} | {
+  accepted: false; code: string; message: string;
+};
+
+interface SkillHost {
+  sendCommand(cmd: string): Promise<BridgeResult>;
+}
+
+export async function execute(args: Record<string, unknown>, host: SkillHost): Promise<unknown> {
+  const result = await host.sendCommand('test');
+  return result;
+}
+`;
+    const result = compileSkillModule(source);
+    expect(result.success).toBe(true);
+    expect(result.errors).toHaveLength(0);
+    expect(result.compiledJs).toContain('exports.execute');
+    expect(result.compiledJs).toContain('host.sendCommand');
+  });
 });

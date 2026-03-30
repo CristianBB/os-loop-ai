@@ -10,8 +10,8 @@ import {
   MOCK_REPO_API_RESPONSE,
 } from './github-test-helpers';
 
-const repoUrl = 'https://github.com/os-loop-ai/marketplace';
-const baseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
+const repoUrl = 'https://github.com/CristianBB/os-loop-skills';
+const baseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills';
 
 function fullAdapter() {
   const responses = new Map<string, string | object>();
@@ -20,7 +20,7 @@ function fullAdapter() {
   responses.set(`${baseRaw}/summarize-text/module.ts`, MOCK_MODULE_SOURCE);
   responses.set(`${baseRaw}/summarize-text/docs.md`, MOCK_DOCS_MD);
   responses.set(`${baseRaw}/summarize-text/config-schema.json`, MOCK_CONFIG_SCHEMA_JSON);
-  responses.set('https://api.github.com/repos/os-loop-ai/marketplace', MOCK_REPO_API_RESPONSE);
+  responses.set('https://api.github.com/repos/CristianBB/os-loop-skills', MOCK_REPO_API_RESPONSE);
   const httpClient = createStubGitHubHttpClient(responses);
   return createGitSourceAdapter({ httpClient });
 }

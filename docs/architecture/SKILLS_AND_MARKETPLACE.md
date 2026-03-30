@@ -240,7 +240,7 @@ The marketplace is **repository-based**. The source of truth for available skill
 
 | Concept | Description |
 |---|---|
-| **Official repository** | `https://github.com/os-loop-ai/marketplace` — the default source, always present, cannot be removed. |
+| **Official repository** | `https://github.com/CristianBB/os-loop-skills` — the default source, always present, cannot be removed. |
 | **Custom repositories** | Users can add third-party Git repository URLs as additional skill sources. |
 | **Source management** | Each source can be enabled or disabled. Disabled sources are excluded from search. Sources are prioritized by `priority` (lower = higher priority). |
 
@@ -252,7 +252,7 @@ interface MarketplaceRepositorySource {
   readonly id: string;              // Unique identifier (e.g., 'official' for default)
   label: string;                    // Human-readable name
   kind: RepositorySourceKind;       // 'official' or 'custom'
-  remoteUrl: string;                // e.g., "https://github.com/os-loop-ai/marketplace"
+  remoteUrl: string;                // e.g., "https://github.com/CristianBB/os-loop-skills"
   enabled: boolean;
   priority: number;                 // Sort order (0 = official, 100 = custom default)
   trustMode: RepositoryTrustMode;   // Trust policy for skills from this source

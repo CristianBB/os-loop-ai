@@ -27,6 +27,7 @@ import type {
 } from '@/lib/db/repositories/interfaces';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
+import type { EmbeddingProvider } from '@/types/providers';
 import { checkSkillCompatibility } from '@/lib/skills/skill-compatibility-service';
 import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
 import { checkPlatformCompatibility, checkBridgeRequirement, resolveCurrentPlatform } from '@/lib/skills/skill-platform-service';
@@ -35,6 +36,7 @@ import type { MarketplaceRepositoryAdapter } from './marketplace-repository-adap
 import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
 import type { BridgeRequirement } from '@/types/skill-manifest';
 import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
+import { cosineSimilarity } from '@/lib/memory/vector-math';
 
 export interface MarketplaceServiceDeps {
   repositoryAdapter: MarketplaceRepositoryAdapter;
@@ -46,6 +48,7 @@ export interface MarketplaceServiceDeps {
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
   platformDeps?: SkillPlatformDeps;
+  embeddingProvider?: EmbeddingProvider;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -65,7 +68,8 @@ export function evaluateCompatibility(
   const warnings: string[] = [...localCheck.warnings];
 
   for (const issue of localCheck.issues) {
-    if (issue.includes('not available') || issue.includes('supports') || issue.includes('requires')) {
+    const lower = issue.toLowerCase();
+    if (lower.includes('not available') || lower.includes('not connected') || lower.includes('does not support') || lower.includes('supports') || lower.includes('requires')) {
       blockers.push(issue);
     } else {
       warnings.push(issue);
@@ -98,7 +102,7 @@ function evaluateCompatibilityFromEntry(
     supportedPlatforms: (entry.supportedPlatforms ?? []) as BridgePlatform[],
     bridgeRequirement: (entry.bridgeRequirement as BridgeRequirement) ?? undefined,
   });
-  return evaluateCompatibility(deps, minimalManifest, entry.compatibilityRequirements ?? []);
+  return evaluateCompatibility(deps, minimalManifest, []);
 }
 
 function sourceToSkillRef(
@@ -128,26 +132,89 @@ function sourceToSkillRef(
   };
 }
 
+const LEXICAL_WEIGHT = 0.4;
+const SEMANTIC_WEIGHT = 0.6;
+
+/**
+ * Compute a normalized 0-1 lexical relevance score for a marketplace entry.
+ * Takes the max of all applicable match types.
+ */
+export function computeLexicalRelevance(
+  entry: { name: string; description: string },
+  query: string,
+): number {
+  const lowerQuery = query.toLowerCase();
+  const lowerName = entry.name.toLowerCase();
+  const lowerDesc = entry.description.toLowerCase();
+
+  if (lowerName === lowerQuery) {
+    return 1.0;
+  }
+
+  let maxScore = 0;
+
+  if (lowerName.includes(lowerQuery)) {
+    maxScore = Math.max(maxScore, 0.7);
+  }
+
+  if (lowerDesc.includes(lowerQuery)) {
+    maxScore = Math.max(maxScore, 0.4);
+  }
+
+  // Token overlap
+  const queryTokens = lowerQuery.split(/[\s\-_]+/).filter((t) => t.length > 1);
+  if (queryTokens.length > 0) {
+    const searchText = `${lowerName} ${lowerDesc}`;
+    let matched = 0;
+    for (const token of queryTokens) {
+      if (searchText.includes(token)) {
+        matched++;
+      }
+    }
+    const tokenScore = (matched / queryTokens.length) * 0.3;
+    maxScore = Math.max(maxScore, tokenScore);
+  }
+
+  return maxScore;
+}
+
+/**
+ * Compute a combined relevance score (higher = better, 0-1 range).
+ * When semanticScore is provided, blends lexical and semantic.
+ * Source priority acts as a small tiebreaker (lower priority value = slightly higher score).
+ */
 export function computeSearchRelevance(
   entry: { name: string; description: string },
   query: string,
   sourcePriority: number,
+  semanticScore?: number,
 ): number {
   if (query === '') {
-    return sourcePriority * 0.001;
+    // For empty query, use inverse priority as score (lower priority number = higher score)
+    return Math.max(0, 1 - sourcePriority * 0.001);
   }
 
-  const lowerQuery = query.toLowerCase();
-  const lowerName = entry.name.toLowerCase();
+  const lexicalScore = computeLexicalRelevance(entry, query);
 
-  if (lowerName === lowerQuery) {
-    return 0 + sourcePriority * 0.001;
+  let combined: number;
+  if (semanticScore !== undefined) {
+    const clampedSemantic = Math.max(0, semanticScore);
+    combined = LEXICAL_WEIGHT * lexicalScore + SEMANTIC_WEIGHT * clampedSemantic;
+  } else {
+    combined = lexicalScore;
   }
-  if (lowerName.includes(lowerQuery)) {
-    return 100 + sourcePriority * 0.001;
-  }
-  return 200 + sourcePriority * 0.001;
+
+  // Apply small tiebreaker for source priority (lower priority = slightly higher score)
+  // Scale down tiebreaker so it never exceeds the gap between relevance tiers
+  const tiebreaker = Math.max(0, 0.0001 - sourcePriority * 0.0000001);
+  return combined + tiebreaker;
 }
+
+function buildEntrySearchText(entry: RepositorySkillEntry): string {
+  return `${entry.name} ${entry.description} ${entry.tags.join(' ')}`;
+}
+
+const SEMANTIC_SCORE_THRESHOLD = 0.05;
 
 export async function searchRepositories(
   deps: MarketplaceServiceDeps,
@@ -161,34 +228,35 @@ export async function searchRepositories(
   const sortedSources = [...enabledSources].sort((a, b) => a.priority - b.priority);
 
   const sourcesSummary: MarketplaceSearchSourceStatus[] = [];
-  const scoredResults: Array<{ ref: MarketplaceRepositorySkillRef; score: number }> = [];
+
+  // Phase 1: collect candidates from all sources
+  const candidates: Array<{
+    entry: RepositorySkillEntry;
+    source: MarketplaceRepositorySource;
+  }> = [];
 
   for (const source of sortedSources) {
     try {
       const entries = await deps.repositoryAdapter.listSkills(source.remoteUrl);
-      const lowerQuery = query.toLowerCase();
+      const lowerSearchQuery = query.toLowerCase();
 
-      const matching = lowerQuery === ''
-        ? entries
-        : entries.filter(
-            (entry) =>
-              entry.name.toLowerCase().includes(lowerQuery) ||
-              entry.description.toLowerCase().includes(lowerQuery),
-          );
+      let matching: RepositorySkillEntry[];
+      if (deps.embeddingProvider && query !== '') {
+        // With semantic search: include all entries as candidates (semantic scoring handles relevance)
+        matching = entries;
+      } else {
+        // Lexical-only: pre-filter by substring match
+        matching = lowerSearchQuery === ''
+          ? entries
+          : entries.filter(
+              (entry) =>
+                entry.name.toLowerCase().includes(lowerSearchQuery) ||
+                entry.description.toLowerCase().includes(lowerSearchQuery),
+            );
+      }
 
       for (const entry of matching) {
-        const ref = sourceToSkillRef(source, entry);
-
-        const hasCompatInfo = (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) ||
-          (entry.supportedPlatforms && entry.supportedPlatforms.length > 0) ||
-          entry.bridgeRequirement;
-        if (hasCompatInfo) {
-          const report = evaluateCompatibilityFromEntry(deps, entry);
-          ref.compatibility = { status: report.status, warnings: report.warnings };
-        }
-
-        const score = computeSearchRelevance(entry, query, source.priority);
-        scoredResults.push({ ref, score });
+        candidates.push({ entry, source });
       }
 
       sourcesSummary.push({
@@ -217,7 +285,47 @@ export async function searchRepositories(
     });
   }
 
-  scoredResults.sort((a, b) => a.score - b.score);
+  // Phase 2: compute semantic scores if embedding provider is available
+  let semanticScores: number[] | undefined;
+  if (deps.embeddingProvider && query !== '' && candidates.length > 0) {
+    try {
+      const entryTexts = candidates.map((c) => buildEntrySearchText(c.entry));
+      const embeddings = await deps.embeddingProvider.embedBatch([query, ...entryTexts]);
+      const queryEmbedding = embeddings[0];
+      semanticScores = embeddings.slice(1).map((emb) => Math.max(0, cosineSimilarity(queryEmbedding, emb)));
+    } catch {
+      // Graceful degradation: fall back to lexical-only
+    }
+  }
+
+  // Phase 3: score and rank
+  const scoredResults: Array<{ ref: MarketplaceRepositorySkillRef; score: number }> = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const { entry, source } = candidates[i];
+    const semanticScore = semanticScores?.[i];
+    const score = computeSearchRelevance(entry, query, source.priority, semanticScore);
+
+    // When using semantic search, filter out low-relevance results
+    if (semanticScores && query !== '' && score < SEMANTIC_SCORE_THRESHOLD) {
+      continue;
+    }
+
+    const ref = sourceToSkillRef(source, entry);
+
+    const hasCompatInfo = (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) ||
+      (entry.supportedPlatforms && entry.supportedPlatforms.length > 0) ||
+      entry.bridgeRequirement;
+    if (hasCompatInfo) {
+      const report = evaluateCompatibilityFromEntry(deps, entry);
+      ref.compatibility = { status: report.status, warnings: report.warnings };
+    }
+
+    scoredResults.push({ ref, score });
+  }
+
+  // Sort descending (higher score = better)
+  scoredResults.sort((a, b) => b.score - a.score);
 
   const allResults = scoredResults.map((sr) => sr.ref);
   const totalCount = allResults.length;
@@ -250,7 +358,7 @@ export async function createRepositoryInstallPlan(
   const compatibilityReport = evaluateCompatibility(
     deps,
     artifacts.manifest,
-    artifacts.manifest.compatibilityRequirements,
+    [],
   );
 
   const repoMeta = await deps.repositoryAdapter.getRepositoryMetadata(source.remoteUrl);
@@ -373,7 +481,7 @@ export async function installFromRepository(
   const compatibilityReport = evaluateCompatibility(
     deps,
     artifacts.manifest,
-    artifacts.manifest.compatibilityRequirements,
+    [],
   );
 
   if (compatibilityReport.status === 'incompatible') {

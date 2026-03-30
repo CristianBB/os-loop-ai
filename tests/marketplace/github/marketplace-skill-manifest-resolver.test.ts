@@ -16,13 +16,13 @@ import {
 } from './github-test-helpers';
 
 const coords: GitHubRepoCoordinates = {
-  owner: 'os-loop-ai',
-  repo: 'marketplace',
+  owner: 'CristianBB',
+  repo: 'os-loop-skills',
   branch: 'main',
   skillsDirectory: 'skills',
 };
 
-const baseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills/summarize-text';
+const baseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills/summarize-text';
 
 describe('resolveSkillManifest', () => {
   it('fetches and parses manifest.json', async () => {
@@ -101,7 +101,7 @@ describe('resolveSkillArtifacts', () => {
     expect(artifacts.name).toBe('summarize-text');
     expect(artifacts.description).toBe('Summarizes long text into key points');
     expect(artifacts.version).toBe('1.2.0');
-    expect(artifacts.author).toBe('os-loop-ai');
+    expect(artifacts.author).toBe('CristianBB');
     expect(artifacts.manifest.capabilities).toEqual(['text-summarization']);
     expect(artifacts.moduleSource).toBeDefined();
     expect(artifacts.docs).toBe(MOCK_DOCS_MD);

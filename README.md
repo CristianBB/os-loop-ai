@@ -230,7 +230,7 @@ os-loop-ai/
 │   │   ├── skill-host/        # Generic skill view hosting (SkillViewHost, context provider, resolution hook)
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
-│   ├── hooks/                # React hooks (useRuntimeEvents)
+│   ├── hooks/                # React hooks (useRuntimeEvents, useAutoScroll)
 │   ├── lib/                  # Domain logic modules
 │   │   ├── agent/            # Agent persistent documents
 │   │   ├── contracts/        # Shared interfaces and types
@@ -415,7 +415,7 @@ Atomic multi-table operations are available via `@/lib/db/transactions`:
 
 Marketplace repository source configuration is persisted locally in the `repositorySources` table. This is browser-local and authoritative — no remote service is needed.
 
-- **Official source seeding**: On first database creation (or upgrade to v9+), the official repository source (`https://github.com/os-loop-ai/marketplace`) is automatically seeded. If it is missing after migration, it is re-seeded.
+- **Official source seeding**: On first database creation (or upgrade to v9+), the official repository source (`https://github.com/CristianBB/os-loop-skills`) is automatically seeded. If it is missing after migration, it is re-seeded.
 - **Custom sources**: Users can add third-party repository URLs. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
 - **Enable/disable**: Each source can be toggled. Disabled sources are excluded from marketplace search.
 - **Remove**: Custom sources can be removed. Official source cannot. Removing a repository source does not affect already-installed skills — `InstalledSkillRecord` entries remain intact with their original `sourceRepositoryId`.
@@ -1713,7 +1713,7 @@ These tools are registered per-run and provide the model with its full capabilit
 | `skill_uninstall` | Disable and remove an installed skill | Always |
 | `skill_generate_local` | Generate a new local skill from description | Never |
 | `skill_update_local` | Update an existing local skill | Never |
-| `marketplace_search` | Search marketplace repositories for skills | Never |
+| `marketplace_search` | Search marketplace repositories for skills with hybrid semantic+lexical ranking | Never |
 | `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
 | `request_approval` | Explicitly request user approval for an action | Never |
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
@@ -1874,7 +1874,7 @@ Validation failures return to `draft` for editing.
 
 Skills execute as TypeScript modules in a sandboxed environment via `executeSkillModule()`:
 
-1. **Compile**: TypeScript source is compiled to JavaScript (type annotations stripped, imports removed, exports converted to CommonJS)
+1. **Compile**: TypeScript source is sanitized (Unicode decorative characters normalized to ASCII) then compiled to JavaScript (type annotations stripped, imports removed, exports converted to CommonJS)
 2. **Sandbox**: Module runs in `new Function()` with controlled globals — dangerous globals (window, document, XMLHttpRequest, process, require) are stripped; only safe globals (Promise, Math, JSON, crypto, URL, etc.) are available
 3. **Host capabilities**: Module receives a `host` object providing governed access to:
 
@@ -1988,7 +1988,7 @@ The marketplace is **repository-based**: the source of truth for available skill
 
 | Concept | Description |
 |---|---|
-| **Official repository** | `https://github.com/os-loop-ai/marketplace` — default source, always present, cannot be removed. |
+| **Official repository** | `https://github.com/CristianBB/os-loop-skills` — default source, always present, cannot be removed. |
 | **Custom repositories** | Users can add third-party Git repository URLs as additional skill sources. |
 | **Source management** | Each source can be enabled or disabled. Disabled sources are excluded from search. |
 | **Stored in** | `repositorySources` table in IndexedDB (Dexie), schema version 10. Keyed by `id`. |
@@ -2063,7 +2063,7 @@ The concrete adapter implementation lives in `src/lib/marketplace/github/` and r
 | Component | File | Responsibility |
 |---|---|---|
 | `MarketplaceGitSourceAdapter` | `marketplace-git-source-adapter.ts` | Core `MarketplaceRepositoryAdapter` implementation — composes URL parser, index resolver, and manifest resolver |
-| `OfficialGitHubMarketplaceAdapter` | `official-github-marketplace-adapter.ts` | Factory for the official `os-loop-ai/marketplace` repository |
+| `OfficialGitHubMarketplaceAdapter` | `official-github-marketplace-adapter.ts` | Factory for the official `CristianBB/os-loop-skills` repository |
 | `CustomGitRepositoryMarketplaceAdapter` | `custom-git-repository-marketplace-adapter.ts` | Factory for third-party GitHub repositories |
 | `MarketplaceRepositoryIndexResolver` | `marketplace-repository-index-resolver.ts` | Discovers skills in a repository (fast path via `index.json`, fallback via GitHub Contents API) |
 | `MarketplaceSkillManifestResolver` | `marketplace-skill-manifest-resolver.ts` | Fetches `manifest.json`, `module.ts`, `docs.md`, `config-schema.json` from skill folders |
@@ -2096,7 +2096,7 @@ marketplace-repo/
 
 **Source-first artifact model**: Skills are browser-executed TypeScript modules, not npm packages. No `package.json` is required. The `manifest.json` defines capabilities, permissions, OAuth, LLM usage, WASM, and schemas. The `module.ts` contains the TypeScript source with an `execute(args, host)` entry point.
 
-**Official vs custom repository handling**: Both use the same underlying `MarketplaceGitSourceAdapter`. The official factory pre-configures defaults for `os-loop-ai/marketplace`. Custom factories accept arbitrary GitHub URLs with optional auth tokens for private repositories.
+**Official vs custom repository handling**: Both use the same underlying `MarketplaceGitSourceAdapter`. The official factory pre-configures defaults for `CristianBB/os-loop-skills`. Custom factories accept arbitrary GitHub URLs with optional auth tokens for private repositories.
 
 **Degradation behavior**:
 - Optional artifacts (`module.ts`, `docs.md`, `config-schema.json`) return graceful defaults (empty module, null) on 404
@@ -2138,7 +2138,7 @@ Additional operations: `createRepositoryInstallPlan()`, `updateFromRepository()`
 `searchRepositories()` queries all enabled repository sources and merges results into a single ranked list with full provenance:
 
 1. **Aggregation**: All enabled sources are queried in priority order. Disabled sources are excluded from search but tracked in `sourcesSummary`. Errored sources are skipped gracefully and reported as `status: 'error'` with the error message.
-2. **Relevance ranking**: Results are scored by match quality — exact name match (tier 0) > name-contains match (tier 100) > description-only match (tier 200). Within the same relevance tier, source priority acts as a tiebreaker (lower priority number = higher rank).
+2. **Relevance ranking**: Results are scored using hybrid semantic + lexical search (same approach as installed skill search). When an `EmbeddingProvider` is available, each entry is scored as `0.4 × lexical + 0.6 × semantic` (cosine similarity via browser-local embeddings). Lexical scoring: exact name match (1.0) > name-contains (0.7) > description-contains (0.4) > token overlap (up to 0.3). Source priority acts as a small tiebreaker (lower priority number = slightly higher score). Falls back to lexical-only when embeddings are unavailable.
 3. **Provenance preservation**: If the same skill slug exists in multiple repositories, all instances appear as separate results with distinct `sourceRepositoryId`, `sourceRepositoryLabel`, and `sourceRepositoryUrl`. Results are never deduplicated across sources — the user chooses which source to install from.
 4. **Lightweight compatibility**: When a repository skill entry includes `compatibilityRequirements`, a lightweight compatibility check runs against the local tool registry at search time. Otherwise `compatibility` remains `null` until install plan creation.
 5. **Source summary**: `MarketplaceSearchResult.sourcesSummary` reports per-source query status (`success` / `error` / `disabled`) with result counts and optional error messages, enabling the UI to display "searched N sources, M unavailable".
@@ -2195,7 +2195,7 @@ Marketplace operations are registered as tool handlers in the `ToolRegistry`. Th
 | `MarketplaceRepositoryIndexResolver` | `src/lib/marketplace/github/marketplace-repository-index-resolver.ts` | Skill discovery from repository contents |
 | `MarketplaceSkillManifestResolver` | `src/lib/marketplace/github/marketplace-skill-manifest-resolver.ts` | Artifact resolution from skill folders |
 | `MarketplaceRepositorySearchService` | `src/lib/marketplace/github/marketplace-repository-search-service.ts` | In-memory search across resolved indices |
-| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) |
+| `MarketplaceService` | `src/lib/marketplace/marketplace-service.ts` | Core marketplace operations (search/install/update/fork/export) with hybrid semantic+lexical search |
 | `MarketplaceHandler` | `src/lib/marketplace/marketplace-handler.ts` | Runtime tool handler integration |
 | `RepositorySourceManager` | `src/lib/marketplace/repository-source-manager.ts` | CRUD for marketplace repository sources |
 
@@ -2343,7 +2343,7 @@ Saving valid config persists `pkg.config` and promotes lifecycle state to `confi
 
 The marketplace UI surfaces repository source management directly to the user:
 
-- **Official repository** (`https://github.com/os-loop-ai/marketplace`) is always present and cannot be removed. Bootstrapped automatically on first load.
+- **Official repository** (`https://github.com/CristianBB/os-loop-skills`) is always present and cannot be removed. Bootstrapped automatically on first load.
 - **Custom repositories**: Users add third-party Git repositories by URL. Custom sources default to `trustMode: 'manual_review'` and `priority: 100`.
 - **Enable/disable**: Each custom source can be toggled. Disabled sources are excluded from search. The "Sources (N)" button in the marketplace panel shows the enabled count.
 - **Remove**: Custom sources can be removed. Official source is protected.

@@ -268,7 +268,7 @@ describe('repository source persistence', () => {
       const ref = makeRepositorySkillRef({
         sourceRepositoryId: 'official',
         sourceRepositoryLabel: 'Official OS Loop AI',
-        sourceRepositoryUrl: 'https://github.com/os-loop-ai/marketplace',
+        sourceRepositoryUrl: 'https://github.com/CristianBB/os-loop-skills',
         skillSlug: 'data-fetcher',
       });
 
@@ -277,7 +277,7 @@ describe('repository source persistence', () => {
       expect(all).toHaveLength(1);
       expect(all[0].sourceRepositoryId).toBe('official');
       expect(all[0].sourceRepositoryLabel).toBe('Official OS Loop AI');
-      expect(all[0].sourceRepositoryUrl).toBe('https://github.com/os-loop-ai/marketplace');
+      expect(all[0].sourceRepositoryUrl).toBe('https://github.com/CristianBB/os-loop-skills');
       expect(all[0].skillSlug).toBe('data-fetcher');
     });
 

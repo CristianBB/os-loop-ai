@@ -10,12 +10,12 @@ export const SKILL_SEARCH_INSTALLED_MANIFEST: ToolManifest = {
   id: '01942e8f-0000-7000-8000-000000000215' as UUIDv7,
   name: 'skill_search_installed',
   description:
-    'Search installed skills by query. Returns matching skills ranked by relevance with their inputSchema so you know exactly what arguments to pass to skill_execute. Use this to find specific skills when you know what capability you need.',
+    'Search installed skills by query. Returns matching skills ranked by relevance with their inputSchema so you know exactly what arguments to pass to skill_execute. Use this to find specific skills when you know what capability you need. Always use English search terms — skill metadata is in English.',
   version: '1.0.0',
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'Search query — skill name, capability, or natural-language description of what you need' },
+      query: { type: 'string', description: 'Search query in English — skill name, capability, or natural-language description of what you need (translate user intent to English)' },
       limit: { type: 'number', description: 'Max results to return (default 5)', minimum: 1, maximum: 20 },
     },
     required: ['query'],

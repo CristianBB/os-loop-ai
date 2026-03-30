@@ -15,10 +15,6 @@ import { DEFAULT_BASE_URLS } from '../provider-config';
 import { ProviderError } from '../provider-error';
 
 const MAX_TOKENS = 32_768;
-const __DEV__ = process.env.NODE_ENV === 'development';
-const TAG = '%c[LLM:claude]';
-const TAG_CSS = 'color:#d97706;font-weight:bold';
-
 export class ClaudeProvider implements LlmProvider {
   readonly id: string;
   readonly name: string;
@@ -82,26 +78,11 @@ export class ClaudeProvider implements LlmProvider {
         params.tools = claudeTools;
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
-        model: params.model,
-        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-        messages: claudeMessages,
-        tools: claudeTools.map((t) => t.name),
-      });
-
       const response = await client.messages.create(params);
       const result = mapResponse(response);
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
-        stopReason: result.stopReason,
-        textLength: result.textContent?.length ?? 0,
-        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
-        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
-      });
-
       return result;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
       throw this.mapError(err);
     }
   }
@@ -127,18 +108,10 @@ export class ClaudeProvider implements LlmProvider {
         params.tools = claudeTools;
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
-        model: params.model,
-        system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-        messageCount: claudeMessages.length,
-        tools: claudeTools.map((t) => t.name),
-      });
-
       const stream = client.messages.stream(params);
 
       let activeToolCallId = '';
       let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
-      let streamedTextLength = 0;
 
       for await (const event of stream) {
         if (event.type === 'content_block_start') {
@@ -150,7 +123,6 @@ export class ClaudeProvider implements LlmProvider {
         } else if (event.type === 'content_block_delta') {
           const delta = event.delta;
           if (delta.type === 'text_delta') {
-            streamedTextLength += delta.text.length;
             yield { type: 'text_delta', content: delta.text };
           } else if (delta.type === 'input_json_delta') {
             yield { type: 'tool_call_delta', callId: activeToolCallId, argsFragment: delta.partial_json };
@@ -169,14 +141,8 @@ export class ClaudeProvider implements LlmProvider {
         }
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
-        stopReason,
-        streamedTextLength,
-      });
-
       yield { type: 'done', stopReason };
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
       throw this.mapError(err);
     }
   }
@@ -188,13 +154,6 @@ export class ClaudeProvider implements LlmProvider {
   ): Promise<Record<string, unknown>> {
     const client = await this.getClient();
     const claudeMessages = toClaudeMessages(messages);
-
-    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
-      model: this.config.model.modelId,
-      schema: outputSchema.name,
-      system: systemPrompt.slice(0, 200) + (systemPrompt.length > 200 ? '…' : ''),
-      messages: claudeMessages,
-    });
 
     try {
       const response = await client.messages.parse({
@@ -214,14 +173,8 @@ export class ClaudeProvider implements LlmProvider {
         });
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
-        schema: outputSchema.name,
-        result: response.parsed_output,
-      });
-
       return response.parsed_output as Record<string, unknown>;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
       if (err instanceof ProviderError) throw err;
       throw this.mapError(err);
     }

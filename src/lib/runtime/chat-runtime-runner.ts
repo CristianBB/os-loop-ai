@@ -74,6 +74,7 @@ import { createUnifiedPolicyEngine } from '@/lib/policy';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
+import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
 import type { EmbeddingProvider, MemoryCategory, ConversationMessage, ConversationCheckpointSummary } from '@/types';
 import type { VectorSearchClient } from '@/lib/memory/memory-search-service';
 import { searchMemories } from '@/lib/memory/memory-search-service';
@@ -221,6 +222,16 @@ function createNoopRepositorySourceRepo(): RepositorySourceRepository {
   };
 }
 
+function buildPlatformDepsFromBridgeStore(bridgeStore?: import('@/stores/bridge-store').BridgeStore): SkillPlatformDeps | undefined {
+  if (!bridgeStore) return undefined;
+  return {
+    getBridgeActivationState: () => bridgeStore.getState().activationState,
+    getBridgePlatform: () => bridgeStore.getState().bridgeHealth?.os.platform ?? null,
+    getBrowserPlatform: () => null,
+    getBridgeCapabilities: () => bridgeStore.getState().capabilities,
+  };
+}
+
 export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntimeRunner {
   const { embeddingProvider } = deps;
 
@@ -243,6 +254,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       await registerInstalledSkills(skillRegistry, deps.packageRepo, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
 
+      const platformDeps = buildPlatformDepsFromBridgeStore(deps.bridgeStore);
+
       const marketplaceHandler = createMarketplaceHandler({
         marketplaceServiceDeps: {
           repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
@@ -253,6 +266,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           packageRepo: deps.packageRepo,
           skillRegistry,
           toolRegistry,
+          platformDeps,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1117,6 +1131,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       const skillStorageFns = createInMemorySkillStorage();
 
+      const platformDeps = buildPlatformDepsFromBridgeStore(deps.bridgeStore);
+
       const marketplaceHandler = createMarketplaceHandler({
         marketplaceServiceDeps: {
           repositoryAdapter: deps.repositoryAdapter ?? createNoopRepositoryAdapter(),
@@ -1127,6 +1143,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           packageRepo: deps.packageRepo,
           skillRegistry,
           toolRegistry,
+          platformDeps,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },

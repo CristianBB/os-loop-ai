@@ -12,12 +12,12 @@ export interface MarketplaceSearchDeps {
 export const MARKETPLACE_SEARCH_MANIFEST: ToolManifest = {
   id: '01942e8f-0000-7000-8000-000000000204' as UUIDv7,
   name: 'marketplace_search',
-  description: 'Search the skill marketplace for existing skills that match a query. Always search before generating a local skill.',
+  description: 'Search the skill marketplace for existing skills that match a query. Always search before generating a local skill. IMPORTANT: Always use English search terms, even if the user writes in another language — all marketplace skills are published in English.',
   version: '1.0.0',
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'Search query' },
+      query: { type: 'string', description: 'Search query in English (translate user intent to English keywords)' },
       filters: { type: 'object', additionalProperties: true, description: 'Optional search filters' },
     },
     required: ['query'],

@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { cn } from '@/lib/ui/cn';
 import { useChatStore } from '@/stores/chat-store-context';
 import { EmptyState } from '@/components/primitives/empty-state';
-import { MessageList } from './message-list';
+import { MessageList, type MessageListHandle } from './message-list';
 import { Composer } from './composer';
 import { RunRecoveryBanner } from './run-recovery-banner';
 import { SuggestionChips, DEFAULT_DISCOVERY_CHIPS } from './suggestion-chips';
@@ -25,6 +25,8 @@ export function ChatView({ className }: { className?: string }) {
   const createChat = useChatStore((s) => s.createChat);
   const sendMessage = useChatStore((s) => s.sendMessage);
 
+  const messageListRef = useRef<MessageListHandle>(null);
+
   const lang = getLanguage();
   const chips = DEFAULT_DISCOVERY_CHIPS[lang] ?? DEFAULT_DISCOVERY_CHIPS.en;
 
@@ -32,6 +34,7 @@ export function ChatView({ className }: { className?: string }) {
     async (message: string) => {
       await createChat();
       await sendMessage(message);
+      messageListRef.current?.resetAutoScroll();
     },
     [createChat, sendMessage],
   );
@@ -39,9 +42,14 @@ export function ChatView({ className }: { className?: string }) {
   const handlePostWelcomeChipClick = useCallback(
     (message: string) => {
       sendMessage(message);
+      messageListRef.current?.resetAutoScroll();
     },
     [sendMessage],
   );
+
+  const handleSend = useCallback(() => {
+    messageListRef.current?.resetAutoScroll();
+  }, []);
 
   if (!activeSessionId) {
     return (
@@ -67,6 +75,7 @@ export function ChatView({ className }: { className?: string }) {
   return (
     <div className={cn('flex min-h-0 h-full flex-col', className)}>
       <MessageList
+        ref={messageListRef}
         messages={messages}
         pendingText={pendingAssistantText}
         isStreaming={runStatus === 'running'}
@@ -87,7 +96,7 @@ export function ChatView({ className }: { className?: string }) {
           {runError}
         </div>
       )}
-      <Composer />
+      <Composer onSend={handleSend} />
     </div>
   );
 }

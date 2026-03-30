@@ -13,12 +13,12 @@ import {
   StubNotFoundError,
 } from './github-test-helpers';
 
-const officialUrl = 'https://github.com/os-loop-ai/marketplace';
+const officialUrl = 'https://github.com/CristianBB/os-loop-skills';
 const customUrl = 'https://github.com/acme/skills-repo';
 
 describe('GitHub Adapter Integration', () => {
   it('full flow: list → get manifest → fetch artifacts from official repo', async () => {
-    const baseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
+    const baseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills';
 
     const responses = new Map<string, string | object>();
     responses.set(`${baseRaw}/index.json`, MOCK_INDEX_JSON);
@@ -26,7 +26,7 @@ describe('GitHub Adapter Integration', () => {
     responses.set(`${baseRaw}/summarize-text/module.ts`, MOCK_MODULE_SOURCE);
     responses.set(`${baseRaw}/summarize-text/docs.md`, MOCK_DOCS_MD);
     responses.set(`${baseRaw}/summarize-text/config-schema.json`, MOCK_CONFIG_SCHEMA_JSON);
-    responses.set('https://api.github.com/repos/os-loop-ai/marketplace', MOCK_REPO_API_RESPONSE);
+    responses.set('https://api.github.com/repos/CristianBB/os-loop-skills', MOCK_REPO_API_RESPONSE);
     const httpClient = createStubGitHubHttpClient(responses);
 
     const adapter = createGitSourceAdapter({ httpClient });
@@ -54,7 +54,7 @@ describe('GitHub Adapter Integration', () => {
   });
 
   it('provenance is preserved through search service', async () => {
-    const officialBaseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
+    const officialBaseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills';
     const customBaseRaw = 'https://raw.githubusercontent.com/acme/skills-repo/main/skills';
 
     const httpClient = createStubGitHubHttpClient(
@@ -97,7 +97,7 @@ describe('GitHub Adapter Integration', () => {
   });
 
   it('degrades gracefully when one repo is unreachable', async () => {
-    const officialBaseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
+    const officialBaseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills';
 
     const httpClient = createStubGitHubHttpClient(
       new Map([
@@ -133,7 +133,7 @@ describe('GitHub Adapter Integration', () => {
   });
 
   it('resolves artifacts without requiring package.json', async () => {
-    const baseRaw = 'https://raw.githubusercontent.com/os-loop-ai/marketplace/main/skills';
+    const baseRaw = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills';
 
     // Only manifest.json and module.ts — no package.json
     const httpClient = createStubGitHubHttpClient(

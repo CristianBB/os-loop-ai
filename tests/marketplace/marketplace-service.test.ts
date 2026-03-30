@@ -407,32 +407,26 @@ describe('installFromRepository', () => {
     // But installFromRepository uses manifest.compatibilityRequirements as requiredTools
     // Actually re-reading: it passes manifest.compatibilityRequirements
     // To get incompatible we need the checkSkillCompatibility to find missing tools
-    // Let's just test that the error is thrown by making fetchSkillArtifacts return something
-    // with compatibility requirements that are actually tool names
-
-    // Actually, the simplest approach: make the adapter return artifacts with
-    // compatibilityRequirements that will be treated as missing tools
+    // Bridge capability requirement that the bridge does not support triggers incompatible blocker
     const badArtifacts = makeRepositorySkillArtifacts({
       manifest: makeSkillManifest({
-        compatibilityRequirements: ['tool-that-does-not-exist'],
+        compatibilityRequirements: ['system_tools'],
         permissions: [],
         requiredBindings: [],
       }),
     });
 
-    // This might not trigger 'incompatible' since compatibilityRequirements produce warnings not blockers
-    // Let's use a different approach - the install checks evaluateCompatibility(deps, artifacts.manifest, artifacts.manifest.compatibilityRequirements)
-    // From evaluateCompatibility: issues from checkSkillCompatibility that include 'not available' become blockers
-    // checkSkillCompatibility checks requiredTools against toolRegistry
-    // So we need requiredTools in the manifest... but that's not how it works
-    // Actually evaluateCompatibility takes (deps, manifest, requiredTools) and the install call passes
-    // manifest.compatibilityRequirements as requiredTools - which goes to checkSkillCompatibility
-    // checkSkillCompatibility checks if tools are registered in toolRegistry
-    // So passing a non-existent compatibility requirement should trigger "not available" blocker
+    const disconnectedPlatformDeps: SkillPlatformDeps = {
+      getBridgeActivationState: () => 'disconnected',
+      getBridgePlatform: () => null,
+      getBrowserPlatform: () => 'macos',
+      getBridgeCapabilities: () => [],
+    };
 
     const deps = createDeps({
       repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: badArtifacts }),
       repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      platformDeps: disconnectedPlatformDeps,
     });
 
     const plan = await createRepositoryInstallPlan(deps, 'repo-install-005', 'test-skill');
@@ -1044,6 +1038,36 @@ describe('platform and bridge compatibility in evaluateCompatibility', () => {
     const manifest = makeSkillManifest({ supportedPlatforms: ['macos', 'linux'] });
     const report = evaluateCompatibility(deps, manifest, []);
     expect(report.status).toBe('compatible');
+  });
+
+  it('returns compatible when bridge is connected and has required capability', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'connected',
+        getBridgeCapabilities: () => ['system_tools', 'system_info'],
+      }),
+    });
+    const manifest = makeSkillManifest({
+      compatibilityRequirements: ['system_tools'],
+      bridgeRequirement: 'required',
+    });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.status).toBe('compatible');
+    expect(report.blockers).toHaveLength(0);
+  });
+
+  it('does not produce false tool-registry blocker for bridge capability requirements', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'connected',
+        getBridgeCapabilities: () => ['system_tools'],
+      }),
+    });
+    const manifest = makeSkillManifest({
+      compatibilityRequirements: ['system_tools'],
+    });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.blockers.some((b) => b.includes('Required tool'))).toBe(false);
   });
 });
 

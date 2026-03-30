@@ -19,10 +19,6 @@ import type { ProviderConfig } from '../provider-config';
 import { DEFAULT_BASE_URLS } from '../provider-config';
 import { ProviderError } from '../provider-error';
 
-const __DEV__ = process.env.NODE_ENV === 'development';
-const TAG = '%c[LLM:openai]';
-const TAG_CSS = 'color:#10a37f;font-weight:bold';
-
 export class OpenAiProvider implements LlmProvider {
   readonly id: string;
   readonly name: string;
@@ -90,12 +86,6 @@ export class OpenAiProvider implements LlmProvider {
         params.tools = toOaiTools(tools);
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse →', {
-        model: params.model,
-        messages: oaiMessages,
-        tools: tools.map((t) => t.name),
-      });
-
       const response = await client.chat.completions.create(params);
       const choice = response.choices[0];
       if (!choice) {
@@ -116,16 +106,8 @@ export class OpenAiProvider implements LlmProvider {
       const stopReason = choice.finish_reason === 'tool_calls' ? 'tool_use' as const : 'end_turn' as const;
       const result = { textContent: choice.message.content, toolCalls, stopReason };
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ←', {
-        stopReason: result.stopReason,
-        textLength: result.textContent?.length ?? 0,
-        text: result.textContent?.slice(0, 300) + ((result.textContent?.length ?? 0) > 300 ? '…' : ''),
-        toolCalls: result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args })),
-      });
-
       return result;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponse ERROR', err);
       if (err instanceof ProviderError) throw err;
       throw this.mapError(err);
     }
@@ -153,24 +135,16 @@ export class OpenAiProvider implements LlmProvider {
         params.tools = toOaiTools(tools);
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream →', {
-        model: params.model,
-        messageCount: oaiMessages.length,
-        tools: tools.map((t) => t.name),
-      });
-
       const stream = await client.chat.completions.create(params);
 
       const toolCallIds = new Map<number, string>();
       let stopReason: 'end_turn' | 'tool_use' = 'end_turn';
-      let streamedTextLength = 0;
 
       for await (const chunk of stream as AsyncIterable<OpenAI.ChatCompletionChunk>) {
         const choice = chunk.choices[0];
         if (!choice) continue;
 
         if (choice.delta.content) {
-          streamedTextLength += choice.delta.content.length;
           yield { type: 'text_delta', content: choice.delta.content };
         }
 
@@ -197,14 +171,8 @@ export class OpenAiProvider implements LlmProvider {
         }
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ←', {
-        stopReason,
-        streamedTextLength,
-      });
-
       yield { type: 'done', stopReason };
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateResponseStream ERROR', err);
       throw this.mapError(err);
     }
   }
@@ -219,12 +187,6 @@ export class OpenAiProvider implements LlmProvider {
       { role: 'system', content: systemPrompt },
       ...messages,
     ]);
-
-    if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse →', {
-      model: this.config.model.modelId,
-      schema: outputSchema.name,
-      messages: oaiMessages,
-    });
 
     try {
       const response = await client.chat.completions.parse({
@@ -243,14 +205,8 @@ export class OpenAiProvider implements LlmProvider {
         });
       }
 
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ←', {
-        schema: outputSchema.name,
-        result: parsed,
-      });
-
       return parsed as Record<string, unknown>;
     } catch (err) {
-      if (__DEV__) console.debug(TAG, TAG_CSS, 'generateStructuredResponse ERROR', err);
       if (err instanceof ProviderError) throw err;
       throw this.mapError(err);
     }

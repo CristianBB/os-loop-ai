@@ -7,6 +7,22 @@ export interface CompilationResult {
   warnings: string[];
 }
 
+const UNICODE_REPLACEMENTS: Record<string, string> = {
+  '\u2500': '-',  // ─ box-drawing horizontal
+  '\u2014': '--', // — em-dash
+  '\u2013': '-',  // – en-dash
+  '\u2018': "'",  // ' left single curly quote
+  '\u2019': "'",  // ' right single curly quote
+  '\u201C': '"',  // " left double curly quote
+  '\u201D': '"',  // " right double curly quote
+};
+
+const UNICODE_PATTERN = new RegExp(Object.keys(UNICODE_REPLACEMENTS).join('|'), 'g');
+
+export function sanitizeUnicodeForCompilation(source: string): string {
+  return source.replace(UNICODE_PATTERN, (ch) => UNICODE_REPLACEMENTS[ch] ?? ch);
+}
+
 /**
  * Compiles TypeScript skill module source to JavaScript.
  * Uses sucrase for reliable TS stripping and ESM-to-CJS conversion.
@@ -22,7 +38,8 @@ export function compileSkillModule(tsSource: string): CompilationResult {
   }
 
   try {
-    const result = transform(tsSource, {
+    const sanitized = sanitizeUnicodeForCompilation(tsSource);
+    const result = transform(sanitized, {
       transforms: ['typescript', 'imports'],
       filePath: 'skill-module.ts',
     });

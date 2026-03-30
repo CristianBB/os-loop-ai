@@ -5,7 +5,7 @@ import { cn } from '@/lib/ui/cn';
 import { Button } from '@/components/ui/button';
 import { useChatStore } from '@/stores/chat-store-context';
 
-export function Composer({ className }: { className?: string }) {
+export function Composer({ className, onSend }: { className?: string; onSend?: () => void }) {
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -22,8 +22,9 @@ export function Composer({ className }: { className?: string }) {
       if (!trimmed || isSendDisabled) return;
       sendMessage(trimmed);
       setText('');
+      onSend?.();
     },
-    [text, isSendDisabled, sendMessage],
+    [text, isSendDisabled, sendMessage, onSend],
   );
 
   const handleKeyDown = useCallback(

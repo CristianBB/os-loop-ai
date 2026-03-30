@@ -118,6 +118,7 @@ import {
   ensureBridgeServer,
 } from '@/lib/bridge';
 import { getGlobalExecutionSecretTracker } from '@/lib/secrets';
+import { parseBrowserPlatform } from '@/lib/skills/skill-platform-service';
 import { createBridgeStore } from '@/stores/bridge-store';
 import { BridgeStoreContext } from '@/stores/bridge-store-context';
 import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
@@ -487,6 +488,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       versionRepo,
       instanceRepo,
       secretBindingRepo,
+      embeddingProvider,
+      platformDeps: {
+        getBridgeActivationState: () => bridgeStore.getState().activationState,
+        getBridgePlatform: () => bridgeStore.getState().bridgeHealth?.os.platform ?? null,
+        getBrowserPlatform: () => parseBrowserPlatform(navigator.userAgent, navigator.platform),
+        getBridgeCapabilities: () => bridgeStore.getState().capabilities,
+      },
       idGen: generateId,
       tsGen: generateTimestamp,
       transactionRunner,

@@ -34,6 +34,8 @@ import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import type { MarketplaceRepositorySkillRef, MarketplaceRepositorySource } from '@/types/marketplace-repository';
+import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
+import type { EmbeddingProvider } from '@/types/providers';
 import {
   createDraft as authoringCreateDraft,
   updateDraft as authoringUpdateDraft,
@@ -117,6 +119,8 @@ export interface SkillStoreDeps {
   versionRepo: SkillVersionRepository;
   instanceRepo: SkillInstanceRepository;
   secretBindingRepo: SecretBindingRepository;
+  platformDeps?: SkillPlatformDeps;
+  embeddingProvider?: EmbeddingProvider;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
   transactionRunner: TransactionRunner;
@@ -242,6 +246,8 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     packageRepo,
     skillRegistry,
     toolRegistry,
+    platformDeps: deps.platformDeps,
+    embeddingProvider: deps.embeddingProvider,
     idGen,
     tsGen,
   };

@@ -3,10 +3,10 @@ import { parseGitHubRepoUrl } from '@/lib/marketplace/github/github-url-parser';
 
 describe('parseGitHubRepoUrl', () => {
   it('parses basic github.com/owner/repo URL', () => {
-    const result = parseGitHubRepoUrl('https://github.com/os-loop-ai/marketplace');
+    const result = parseGitHubRepoUrl('https://github.com/CristianBB/os-loop-skills');
     expect(result).toEqual({
-      owner: 'os-loop-ai',
-      repo: 'marketplace',
+      owner: 'CristianBB',
+      repo: 'os-loop-skills',
       branch: 'main',
       skillsDirectory: 'skills',
     });
@@ -33,19 +33,19 @@ describe('parseGitHubRepoUrl', () => {
   });
 
   it('handles trailing slash', () => {
-    const result = parseGitHubRepoUrl('https://github.com/os-loop-ai/marketplace/');
+    const result = parseGitHubRepoUrl('https://github.com/CristianBB/os-loop-skills/');
     expect(result).toEqual({
-      owner: 'os-loop-ai',
-      repo: 'marketplace',
+      owner: 'CristianBB',
+      repo: 'os-loop-skills',
       branch: 'main',
       skillsDirectory: 'skills',
     });
   });
 
   it('handles http:// protocol', () => {
-    const result = parseGitHubRepoUrl('http://github.com/os-loop-ai/marketplace');
-    expect(result.owner).toBe('os-loop-ai');
-    expect(result.repo).toBe('marketplace');
+    const result = parseGitHubRepoUrl('http://github.com/CristianBB/os-loop-skills');
+    expect(result.owner).toBe('CristianBB');
+    expect(result.repo).toBe('os-loop-skills');
   });
 
   it('throws on non-GitHub URL', () => {
