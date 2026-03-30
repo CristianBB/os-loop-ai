@@ -76,6 +76,7 @@ export function makeVer(
     manifest: fullManifest,
     moduleSource: 'export async function execute() { return {}; }',
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: null,
     secretRequirements: [],
     capabilitySummary: ['test'],

@@ -3,7 +3,7 @@ import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 
 export interface SkillListInstalledDeps {
   listInstalled: () => Promise<
-    Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }>
+    Array<{ id: string; name: string; slug: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown>; hasViews: boolean; workspaceSupport: string; executionMode: string; bridgeRequirement: string }>
   >;
 }
 
@@ -29,11 +29,16 @@ export const SKILL_LIST_INSTALLED_MANIFEST: ToolManifest = {
           properties: {
             id: { type: 'string' },
             name: { type: 'string' },
+            slug: { type: 'string' },
             description: { type: 'string' },
             capabilities: { type: 'array', items: { type: 'string' } },
             inputSchema: { type: 'object', additionalProperties: true },
+            hasViews: { type: 'boolean' },
+            workspaceSupport: { type: 'string' },
+            executionMode: { type: 'string' },
+            bridgeRequirement: { type: 'string' },
           },
-          required: ['id', 'name', 'description', 'capabilities', 'inputSchema'],
+          required: ['id', 'name', 'slug', 'description', 'capabilities', 'inputSchema', 'hasViews', 'workspaceSupport', 'executionMode', 'bridgeRequirement'],
         },
       },
     },

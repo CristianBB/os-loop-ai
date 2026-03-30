@@ -94,6 +94,7 @@ describe.each(['dexie', 'in-memory'] as const)('skill-orchestration-helpers [%s]
       manifest: fullManifest,
       moduleSource: 'export function execute() {}',
       compiledModule: null,
+      uiModuleSource: null,
       configSchema: null,
       secretRequirements: [],
       capabilitySummary: ['test'],

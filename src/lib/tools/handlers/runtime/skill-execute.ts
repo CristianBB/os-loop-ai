@@ -2,7 +2,7 @@ import type { ToolManifest, UUIDv7 } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 
 export interface SkillExecuteDeps {
-  execute: (skillId: string, args: Record<string, unknown>) => Promise<{ result: unknown; error: string | null; duration: number }>;
+  execute: (skillId: string, args: Record<string, unknown>) => Promise<{ result: unknown; error: string | null; duration: number; hasViews: boolean; slug: string; workspaceId: string | null }>;
 }
 
 export const SKILL_EXECUTE_MANIFEST: ToolManifest = {
@@ -25,8 +25,11 @@ export const SKILL_EXECUTE_MANIFEST: ToolManifest = {
       result: {},
       error: { type: ['string', 'null'] },
       duration: { type: 'number' },
+      hasViews: { type: 'boolean' },
+      slug: { type: 'string' },
+      workspaceId: { type: ['string', 'null'] },
     },
-    required: ['result', 'error', 'duration'],
+    required: ['result', 'error', 'duration', 'hasViews', 'slug', 'workspaceId'],
   },
   permissions: [],
   requiredBindings: [],

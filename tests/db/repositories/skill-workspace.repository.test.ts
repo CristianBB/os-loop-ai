@@ -14,6 +14,7 @@ function makeWorkspace(overrides: Partial<SkillWorkspace> & { id: ReturnType<typ
     state: {},
     currentPhase: null,
     currentRole: null,
+    lockVersion: 0,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,

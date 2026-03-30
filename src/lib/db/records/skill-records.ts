@@ -38,6 +38,8 @@ export interface SkillVersionRecord {
   manifest: SkillManifest;
   moduleSource: string;
   compiledModule: string | null;
+  /** Pre-bundled ESM source for skill-provided UI components (null if skill has no views). */
+  uiModuleSource: string | null;
   configSchema: SkillConfigSchema | null;
   secretRequirements: SecretRequirementDefinition[];
   capabilitySummary: string[];

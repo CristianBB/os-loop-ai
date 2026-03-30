@@ -19,6 +19,7 @@ function makeWorkspace(overrides: Partial<SkillWorkspace> = {}): SkillWorkspace 
     state: {},
     currentPhase: null,
     currentRole: null,
+    lockVersion: 0,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,

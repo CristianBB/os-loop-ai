@@ -76,6 +76,7 @@ function defaultParams(overrides: Partial<DeriveInboxItemsParams> = {}): DeriveI
     activeRuns: [],
     recentlyCompletedRuns: [],
     bridgeConnected: true,
+    skillLookup: new Map(),
     now: NOW,
     ...overrides,
   };
@@ -238,5 +239,49 @@ describe('deriveInboxItems', () => {
     const items = deriveInboxItems(defaultParams({ activeRuns: [run] }));
 
     expect(items).toHaveLength(0);
+  });
+
+  it('populates skillSlug and skillHasViews when skillLookup has a matching entry', () => {
+    const input = makeUserInputRequest({ skillId: makeId(30) });
+    const skillLookup = new Map([[makeId(30), { slug: 'startup-product-studio', hasViews: true }]]);
+    const items = deriveInboxItems(defaultParams({ pendingInputs: [input], skillLookup }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].skillSlug).toBe('startup-product-studio');
+    expect(items[0].skillHasViews).toBe(true);
+  });
+
+  it('sets skillSlug to null and skillHasViews to false when skillLookup has no entry', () => {
+    const input = makeUserInputRequest({ skillId: makeId(30) });
+    const skillLookup = new Map(); // empty
+    const items = deriveInboxItems(defaultParams({ pendingInputs: [input], skillLookup }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].skillSlug).toBeNull();
+    expect(items[0].skillHasViews).toBe(false);
+  });
+
+  it('sets skillSlug to null for items with no skillId (e.g. approvals)', () => {
+    const approval = makeApprovalRequest();
+    const skillLookup = new Map([[makeId(99), { slug: 'some-skill', hasViews: true }]]);
+    const items = deriveInboxItems(defaultParams({ pendingApprovals: [approval], skillLookup }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].skillSlug).toBeNull();
+    expect(items[0].skillHasViews).toBe(false);
+  });
+
+  it('resolves skillSlug for runs with views in skillLookup', () => {
+    const run = makeWorkspaceRun({
+      status: 'failed',
+      skillId: makeId(30),
+      recovery: { checkpointId: makeId(99), recoverable: true, dirty: false, lastRecoveryError: 'timeout' },
+    });
+    const skillLookup = new Map([[makeId(30), { slug: 'startup-product-studio', hasViews: true }]]);
+    const items = deriveInboxItems(defaultParams({ activeRuns: [run], skillLookup }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].skillSlug).toBe('startup-product-studio');
+    expect(items[0].skillHasViews).toBe(true);
   });
 });

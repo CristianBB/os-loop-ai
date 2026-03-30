@@ -170,6 +170,7 @@ export async function createDraft(
     authorship: input.authorship,
     moduleSource: input.moduleSource,
     manifest: input.manifest ?? {},
+    uiModuleSource: null,
     compiledModule: null,
     config: null,
     configSchema: null,

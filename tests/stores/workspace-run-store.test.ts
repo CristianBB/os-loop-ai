@@ -66,6 +66,7 @@ describe('WorkspaceRunStore', () => {
       state: {},
       currentPhase: null,
       currentRole: null,
+      lockVersion: 0,
       createdAt: ts,
       updatedAt: ts,
     };

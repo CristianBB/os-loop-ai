@@ -4,7 +4,7 @@ import type { SkillDefinitionLifecycleStatus } from './skill-definition';
 import type { SkillVersionStatus } from './skill-version';
 import type { SkillInstanceStatus } from './skill-instance';
 import type { SecretRequirementDefinition } from './secret-binding';
-import type { SkillWorkspaceSupport } from './skill-manifest';
+import type { SkillWorkspaceSupport, BridgeRequirement } from './skill-manifest';
 
 /**
  * Read model for the skill family list page.
@@ -23,6 +23,8 @@ export interface SkillFamilyListItem {
   needsReconfigurationInstanceCount: number;
   defaultInstanceId: UUIDv7 | null;
   workspaceSupport: SkillWorkspaceSupport;
+  hasViews: boolean;
+  bridgeRequirement: BridgeRequirement;
   updatedAt: IsoDateString;
 }
 

@@ -54,6 +54,9 @@ export async function getSkillFamilyList(
       (i) => i.status === 'needs_reconfiguration',
     ).length;
 
+    const hasViews = (latestVersionRecord?.manifest?.views?.length ?? 0) > 0
+      && latestVersionRecord?.uiModuleSource != null;
+
     results.push({
       skillDefinitionId: def.id,
       slug: def.slug,
@@ -67,6 +70,8 @@ export async function getSkillFamilyList(
       needsReconfigurationInstanceCount,
       defaultInstanceId: def.defaultInstanceId,
       workspaceSupport: latestVersionRecord?.manifest?.workspaceSupport ?? 'none',
+      hasViews,
+      bridgeRequirement: latestVersionRecord?.manifest?.bridgeRequirement ?? 'never',
       updatedAt: def.updatedAt,
     });
   }
@@ -104,9 +109,11 @@ export async function getSkillFamilyDetail(
     (i) => i.status === 'needs_reconfiguration',
   ).length;
 
-  // Resolve workspace support from latest version manifest
+  // Resolve workspace support and views from latest version manifest
   const latestVersionRecord = def.latestVersionId ? versionMap.get(def.latestVersionId) : undefined;
   const workspaceSupport = latestVersionRecord?.manifest?.workspaceSupport ?? 'none';
+  const hasViews = (latestVersionRecord?.manifest?.views?.length ?? 0) > 0
+    && latestVersionRecord?.uiModuleSource != null;
 
   const family: SkillFamilyListItem = {
     skillDefinitionId: def.id,
@@ -121,6 +128,8 @@ export async function getSkillFamilyDetail(
     needsReconfigurationInstanceCount,
     defaultInstanceId: def.defaultInstanceId,
     workspaceSupport,
+    hasViews,
+    bridgeRequirement: latestVersionRecord?.manifest?.bridgeRequirement ?? 'never',
     updatedAt: def.updatedAt,
   };
 

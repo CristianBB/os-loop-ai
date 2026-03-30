@@ -50,6 +50,7 @@ function makeVersion(): SkillVersion {
     } as any,
     moduleSource: 'export default {}',
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: null,
     secretRequirements: [],
     capabilitySummary: ['gmail'],

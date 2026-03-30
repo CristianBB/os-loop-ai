@@ -27,6 +27,10 @@ export interface InboxItem {
   readonly workspaceId: UUIDv7 | null;
   readonly runId: UUIDv7 | null;
   readonly skillId: UUIDv7 | null;
+  /** Slug of the source skill, resolved at derivation time. Null when unknown or no skill. */
+  readonly skillSlug: string | null;
+  /** Whether the source skill provides custom UI views. */
+  readonly skillHasViews: boolean;
   readonly title: string;
   readonly summary: string;
   readonly actions: readonly InboxAction[];

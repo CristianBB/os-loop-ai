@@ -195,8 +195,8 @@ The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps ever
 │   ...          │  /memory → MemoryView (filter/search)│
 │  ─────────     │  /vault → VaultView (CRUD + edit)    │
 │  Inbox         │  /approvals → ApprovalsPage          │
-│  Studio        │  /studio → StudioListPage            │
-│  Skills        │  /studio/[id] → StudioDetailPage     │
+│  Skills        │  /skill/[slug] → SkillViewHost        │
+│  (per skill)   │  /skill/[slug]/[id] → SkillViewHost  │
 │  Workspaces    │  /history → HistoryView              │
 │  Approvals     │  /scheduler → SchedulerView          │
 │  Memory        │                                      │
@@ -220,14 +220,14 @@ os-loop-ai/
 │   └── run-recovery.spec.ts  # Run runtime & recovery E2E (navigation, reload, retry, resume)
 ├── public/                   # Static assets
 ├── src/
-│   ├── app/                  # Next.js App Router (layout, /, /skills, /studio, /settings, /memory, /vault, /approvals, /history, /scheduler)
+│   ├── app/                  # Next.js App Router (layout, /, /skills, /skill/[slug], /settings, /memory, /vault, /approvals, /history, /scheduler)
 │   ├── components/
 │   │   ├── chat/             # Chat product UI (sidebar, messages, composer, activity)
 │   │   ├── layout/           # App layout, sidebar, workspace, inspector, providers
 │   │   ├── memory/           # Memory browser UI (view, card, list)
 │   │   ├── vault/            # Vault management UI (secrets CRUD, bindings, add/edit dialogs)
 │   │   ├── primitives/       # Loading, empty state, error boundary
-│   │   ├── studio/            # Dedicated Product Studio UI (phase timeline, gate decisions, artifacts, run sidebar)
+│   │   ├── skill-host/        # Generic skill view hosting (SkillViewHost, context provider, resolution hook)
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
 │   ├── hooks/                # React hooks (useRuntimeEvents)
@@ -1185,6 +1185,7 @@ The system prompt is assembled from three layers:
    - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
    - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_search_installed, skill_uninstall, and marketplace_get_details
    - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
+   - **Skill Dispatcher Handoff** — when a matching skill has a dedicated UI (`hasViews: true`), the agent must create a workspace and hand off to the skill UI. The agent must NOT continue the skill's workflow in chat, simulate the UI, or generate artifacts that belong in the skill view. Skills without views (`hasViews: false`) are executed inline as normal tools.
    - **Self-Modification Rules** — which agent documents can be modified and which require approval
    - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
    - **Onboarding Behavior** — conditional section included only during onboarding (stage-specific guidance)
@@ -1576,91 +1577,68 @@ Terminal states: `consumed`, `resume_failed`. The `approved`/`denied`/`cancelled
 
 ---
 
-## Product Studio (`/studio`)
+## Skill UI Architecture
 
-Dedicated web UI for the `startup-product-studio` agentic skill. Provides a purpose-built control surface for multi-phase product development instead of relying on generic chat or workspace views.
+**Rule: Any skill-specific UI MUST live in the skill package, never in os-loop-ai.**
 
-### Features
+The web app provides generic infrastructure to host skill-provided UI. It does not contain any skill-specific routes, components, types, or domain logic.
 
-- **Studio list** — `/studio` lists all product studio workspaces with project/phase info
-- **Create dialog** — studio name, first project, code projects (name/type/tech stack)
-- **Phase timeline** — vertical timeline of 8 phases (discovery → release-readiness) with completed/active/upcoming indicators, role badges, roadmap milestones, and gate decision history
-- **Schema-aware gate decisions** — detects `approve/reject/revise/pause/cancel` input schemas and renders structured buttons with feedback textarea instead of freeform text
-- **Artifact panel** — filtered by active project, grouped by type, expandable content; roadmap artifacts render a structured view (product summary, scope, project topology, phases with risk/complexity badges, milestones, assumptions, open questions) instead of raw JSON, with automatic fallback for legacy artifacts
-- **Active run sidebar** — run status/progress, step budget counter, pause/cancel/continue/retry controls, bridge job waiting indicator
-- **Project selector** — dropdown for multi-project studios
-- **Role badges** — color-coded per role (CEO, PM, UX/UI, Architect, Developer, QA)
-- **Bridge required banner** — amber notification when implementation/QA phases need the bridge for code execution
-- **Bootstrap progress panel** — per-code-project bootstrap status (pending → git_initialized → claude_configured → ready)
-- **Roadmap phase progress** — per-roadmap-phase sub-progress within implementation (planning → implementing → QA → PM review → user review) with artifact indicators
-- **Redirection controls** — user direction buttons (Redefine Roadmap, Reorder Phases, Reduce/Expand Scope, Change Priorities, Pivot, Pause, Stop) contextually shown based on project state
-- **Roadmap version indicator** — shows version count when multiple roadmap versions exist
+### How Skill UI Works
 
-### Roadmap-First Workflow
+1. Skills declare views in their `manifest.json` via the `views` array (`SkillViewDeclaration[]`)
+2. Skills ship a pre-bundled ESM module (`uiModuleSource`) containing React components
+3. Seoul evaluates the module at runtime and renders the declared entry components
+4. Skill UI receives all data and actions through `SkillUIRuntimeContext` — never via direct store imports
 
-After discovery phase approval, roadmap generation is automatically triggered:
+### Generic Skill Routes
 
-1. Discovery steps execute → summary → user approval
-2. If approved → roadmap auto-generated → roadmap approval gate
-3. Approved roadmaps are stored as versioned `RoadmapVersion` entries
-4. Revisions create new versions, preserving history
-
-### Canonical Roadmap Artifact
-
-Roadmap artifacts use a canonical structured schema (`RoadmapArtifactContent`) with 7 sections:
-
-1. **productSummary** — description, target users, core value proposition
-2. **productScope** — included features and explicitly excluded items
-3. **projectTopology** — technical projects (web, backend, mobile, etc.) with purpose and tech considerations
-4. **phases** — each with id, name, description, goals, deliverables, involvedProjects, dependencies, riskLevel (low/medium/high), estimatedComplexity (low/medium/high), and validationCriteria
-5. **milestones** — meaningful checkpoints across phases with success criteria
-6. **assumptions** — explicit assumptions made during generation
-7. **openQuestions** — items needing user clarification
-
-The structured roadmap renderer (`roadmap-artifact-renderer.tsx`) provides a rich visual display with expandable phase cards, risk/complexity badges, scope included/excluded columns, and milestone phase references. Non-canonical (legacy) artifacts fall back to raw JSON rendering.
-
-### Per-Implementation-Phase Validation Cycle
-
-During implementation, work is broken into sub-phases aligned with roadmap entries. Each sub-phase follows:
-
-1. Plan → User approves plan → Code execution → Implementation report → QA validation → PM alignment → User gate decision
-
-Sub-phase statuses: `not_started` → `planning` → `plan_approved` → `implementing` → `qa_validating` → `pm_reviewing` → `user_reviewing` → `completed`/`failed`
-
-### User Redirection
-
-Users can redirect development at any point via the `redirect` action: `redefine-roadmap`, `redefine-phase`, `reorder-phases`, `reduce-scope`, `expand-scope`, `pivot`, `change-priorities`, `pause`, `continue`, `stop`.
-
-### Bridge-Backed Implementation
-
-When the OS Loop Bridge is connected, the implementation phase goes beyond planning to execute code:
-
-1. **Repository bootstrap** — `git init`, `.gitignore`, `README.md`, initial commit per code project
-2. **`.claude` configuration** — generates and writes `.claude/` directory with coding standards, architecture context, testing expectations, TDD guidance, quality gates, agent prompts, and command templates
-3. **Claude Code execution** — phase-oriented invocations of `claude --print` with explicit goals, tracked as bridge jobs
-4. **Approval gates** — user approval between each execution phase
-
-Without the bridge, the implementation phase produces planning-only artifacts.
+| Route | Purpose |
+|-------|---------|
+| `/skill/[skillSlug]` | Loads skill by slug, renders `workspace-list` view if declared, else generic list |
+| `/skill/[skillSlug]/[workspaceId]` | Loads workspace, renders `workspace-detail` view if declared, else generic detail |
 
 ### Key Files
 
 | File | Purpose |
 |------|---------|
-| `src/types/studio.ts` | Domain types (PhaseId, RoleId, StudioState, ProjectRecord, RoadmapVersion, ImplementationPhaseRecord, UserRedirectionAction, RoadmapArtifactContent, isRoadmapArtifactContent, etc.) |
-| `src/types/skill-module.ts` | SkillHostBridge capability interface and bridge result types |
-| `src/hooks/use-studio-state.ts` | Typed selector hooks over SkillWorkspace.state with bootstrap field normalization |
-| `src/app/studio/page.tsx` | Studio list page |
-| `src/app/studio/[workspaceId]/page.tsx` | Studio detail page with bridge banner and bootstrap panel |
-| `src/components/studio/phase-timeline.tsx` | Phase timeline visualization |
-| `src/components/studio/gate-decision-panel.tsx` | Structured gate approval UI |
-| `src/components/studio/studio-input-panel.tsx` | Schema-aware input routing |
-| `src/components/studio/active-run-sidebar.tsx` | Run controls composition with bridge job indicator |
-| `src/components/studio/bridge-required-banner.tsx` | Bridge required notification for coding phases |
-| `src/components/studio/bootstrap-progress-panel.tsx` | Per-code-project bootstrap status display |
-| `src/components/studio/roadmap-phase-progress.tsx` | Per-roadmap-phase sub-progress within implementation |
-| `src/components/studio/redirection-controls.tsx` | User redirection action buttons |
-| `src/components/studio/roadmap-artifact-renderer.tsx` | Structured roadmap artifact renderer with canonical schema support and legacy JSON fallback |
-| `src/lib/skills/host/host-bridge-capability.ts` | SkillHostBridge implementation wrapping BridgeHttpClient |
+| `src/types/skill-ui-context.ts` | `SkillUIRuntimeContext` — the only interface between host app and skill UI |
+| `src/types/skill-manifest.ts` | `SkillViewDeclaration` — view contract (viewId, kind, entryComponent) |
+| `src/lib/skills/skill-ui-loader.ts` | Evaluates skill UI modules via Blob URL + dynamic import |
+| `src/components/skill-host/skill-view-host.tsx` | Generic view host with error boundary |
+| `src/components/skill-host/skill-ui-context-provider.tsx` | Wires Seoul stores into `SkillUIRuntimeContext` |
+| `src/components/skill-host/use-skill-resolution.ts` | Resolves skill definition + version by slug |
+| `src/app/skill/[skillSlug]/page.tsx` | Generic skill workspace list route |
+| `src/app/skill/[skillSlug]/[workspaceId]/page.tsx` | Generic skill workspace detail route |
+
+### Navigation Flow
+
+Skills → Select skill → "Open" button → Skill UI loads at `/skill/{slug}`
+
+The sidebar does **not** contain hardcoded links to specific skill routes. Skill UIs are always reached through the Skills page, where installed skills with views show an "Open" button that navigates to the generic skill route.
+
+### Skill-Aware Routing
+
+All navigation paths that lead to a workspace check whether the workspace's skill provides custom views. When views are available, users are routed to `/skill/{slug}/{workspaceId}` instead of `/workspaces/{workspaceId}`.
+
+| Surface | Behavior |
+|---------|----------|
+| **Inbox** | Items include `skillSlug` and `skillHasViews` (resolved via `skillLookup` in `deriveInboxItems`). Clicking routes to `/skill/{slug}/{id}` when views exist. |
+| **Workspaces page** (`/workspaces`) | Resolves skill definitions and versions to determine `hasViews`. Links point to `/skill/{slug}/{id}` when views exist. |
+| **Workspace detail** (`/workspaces/[id]`) | On load, checks if the workspace's skill has views. If so, redirects via `router.replace()` to `/skill/{slug}/{id}`. |
+
+### Architecture Guard Tests
+
+`src/__tests__/architecture-guards.test.ts` enforces:
+- No `src/app/studio/` directory
+- No `src/components/studio/` directory
+- No `src/types/studio.ts`
+- No imports from `@/types/studio`, `@/components/studio/`, or `@/hooks/use-studio`
+- Sidebar does not hardcode `/skill/` routes
+- Generic skill routes exist at `src/app/skill/[skillSlug]/`
+- `InboxItem` type includes `skillSlug` and `skillHasViews` fields
+- Workspaces page resolves skill views for routing
+- Inbox page routes to skill views when available
+- Generic workspace detail page redirects to skill views
 
 ---
 

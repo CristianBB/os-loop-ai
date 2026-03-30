@@ -56,6 +56,8 @@ export interface SkillPackage extends Timestamped {
   manifest: Partial<SkillManifest>;
   moduleSource: string;
   compiledModule: string | null;
+  /** Pre-bundled ESM source for skill-provided UI components (null if skill has no views). */
+  uiModuleSource: string | null;
   config: Record<string, unknown> | null;
   configSchema: Record<string, unknown> | null;
   runtimeDependencies: string[];
@@ -121,6 +123,8 @@ export interface SkillExportPackage {
   author: string;
   manifest: SkillManifest;
   moduleSource: string;
+  /** Pre-bundled ESM source for skill-provided UI components (null if skill has no views). */
+  uiModuleSource: string | null;
   configSchema: Record<string, unknown> | null;
   runtimeDependencies: string[];
   requiredTools: string[];

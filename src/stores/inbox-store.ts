@@ -14,6 +14,8 @@ export interface InboxStoreDeps {
   userInputRequestRepo: UserInputRequestRepository;
   workspaceRunRepo: WorkspaceRunRepository;
   bridgeStore: StoreApi<BridgeStoreState>;
+  /** Returns current skill summaries for resolving skillId → slug/hasViews. */
+  skillSummaries: () => Array<{ id: string; slug: string; hasViews: boolean }>;
 }
 
 export interface InboxStoreState {
@@ -57,12 +59,16 @@ export function createInboxStore(deps: InboxStoreDeps) {
         const bridgeState = bridgeStore.getState();
         const bridgeConnected = bridgeState.activationState === 'connected';
 
+        const summaries = deps.skillSummaries();
+        const skillLookup = new Map(summaries.map((s) => [s.id, { slug: s.slug, hasViews: s.hasViews }]));
+
         const items = deriveInboxItems({
           pendingInputs,
           pendingApprovals,
           activeRuns,
           recentlyCompletedRuns,
           bridgeConnected,
+          skillLookup,
           now,
         });
 

@@ -15,6 +15,7 @@ function stubWorkspace(overrides: Partial<SkillWorkspace> = {}): SkillWorkspace 
     state: { counter: 42 },
     currentPhase: null,
     currentRole: null,
+    lockVersion: 0,
     createdAt: '2026-03-28T00:00:00.000Z' as never,
     updatedAt: '2026-03-28T00:00:00.000Z' as never,
     ...overrides,

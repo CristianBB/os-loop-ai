@@ -58,6 +58,7 @@ export function makeWorkspace(overrides: Partial<SkillWorkspace> = {}): SkillWor
     state: {},
     currentPhase: null,
     currentRole: null,
+    lockVersion: 0,
     createdAt: '2026-01-01T00:00:00.000Z' as IsoDateString,
     updatedAt: '2026-01-01T00:00:00.000Z' as IsoDateString,
     ...overrides,

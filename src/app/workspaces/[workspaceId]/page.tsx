@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useWorkspaceRunStore } from '@/stores/workspace-run-store-context';
+import { getDatabase } from '@/lib/db/database';
 import { WorkspaceHeader } from '@/components/workspace/workspace-header';
 import { WorkspaceRunPanel } from '@/components/workspace/workspace-run-panel';
 import { WorkspaceRunControls } from '@/components/workspace/workspace-run-controls';
@@ -16,6 +17,7 @@ import type { UUIDv7 } from '@/types';
 export default function WorkspaceDetailPage() {
   const params = useParams<{ workspaceId: string }>();
   const workspaceId = params.workspaceId as UUIDv7;
+  const router = useRouter();
 
   const workspace = useWorkspaceRunStore((s) => s.workspace);
   const activeRun = useWorkspaceRunStore((s) => s.activeRun);
@@ -32,11 +34,44 @@ export default function WorkspaceDetailPage() {
   const continueRun = useWorkspaceRunStore((s) => s.continueRun);
   const retryRun = useWorkspaceRunStore((s) => s.retryRun);
 
+  const [redirecting, setRedirecting] = useState(false);
+
   useEffect(() => {
     void loadWorkspaceDetail(workspaceId);
   }, [workspaceId, loadWorkspaceDetail]);
 
-  if (loading) {
+  // Redirect to skill view if the workspace's skill provides custom views
+  useEffect(() => {
+    if (!workspace || redirecting) return;
+
+    async function checkSkillView() {
+      try {
+        const db = getDatabase();
+        const defRecords = await db.skillDefinitions
+          .where('id')
+          .equals(workspace!.skillId)
+          .toArray();
+        const def = defRecords[0];
+        if (!def || !def.latestVersionId) return;
+
+        const ver = await db.skillVersions.get(def.latestVersionId);
+        if (!ver) return;
+
+        const hasViews =
+          (ver.manifest?.views?.length ?? 0) > 0 && ver.uiModuleSource != null;
+        if (hasViews) {
+          setRedirecting(true);
+          router.replace(`/skill/${def.slug}/${workspaceId}`);
+        }
+      } catch {
+        // If lookup fails, stay on the generic page
+      }
+    }
+
+    void checkSkillView();
+  }, [workspace, workspaceId, router, redirecting]);
+
+  if (loading || redirecting) {
     return (
       <div className="flex items-center justify-center h-full">
         <p className="text-sm text-muted-foreground">Loading workspace...</p>

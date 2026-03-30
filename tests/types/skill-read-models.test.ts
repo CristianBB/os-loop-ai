@@ -31,6 +31,8 @@ describe('SkillFamilyListItem', () => {
       defaultInstanceId: id2,
       updatedAt: ts,
       workspaceSupport: 'none',
+      hasViews: false,
+      bridgeRequirement: 'never',
     };
     expect(item.slug).toBe('email-manager');
     expect(item.instanceCount).toBe(3);
@@ -53,6 +55,8 @@ describe('SkillFamilyListItem', () => {
       defaultInstanceId: null,
       updatedAt: ts,
       workspaceSupport: 'none',
+      hasViews: false,
+      bridgeRequirement: 'never',
     };
     expect(item.latestVersion).toBeNull();
     expect(item.defaultInstanceId).toBeNull();
@@ -146,6 +150,8 @@ describe('SkillFamilyDetailView', () => {
         defaultInstanceId: id3,
         updatedAt: ts,
         workspaceSupport: 'required',
+        hasViews: true,
+        bridgeRequirement: 'never',
       },
       versions: [
         {

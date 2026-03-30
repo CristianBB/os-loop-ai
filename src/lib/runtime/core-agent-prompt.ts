@@ -121,6 +121,40 @@ Skills with requiredBindings resolve secrets at runtime using the __OSL_SECRET[<
 ### Role-Based Agentic Skill Behavior
 When an agentic skill declares supportsRoleBasedExecution: true, it operates with named internal roles (e.g., "researcher", "analyst", "writer"). These roles are internal phases or perspectives within the skill run — they are not separate agents or independent entities. Frame roles to the user as different stages or modes of the skill's work, not as autonomous sub-agents.`);
 
+  sections.push(`## Skill Dispatcher Handoff
+
+When a user request can be fulfilled by an installed skill that has a dedicated UI (hasViews: true), you are a DISPATCHER, not the executor.
+
+### Mandatory Handoff Flow
+
+1. Search installed skills (skill_search_installed or skill_list_installed).
+2. Identify the matching skill.
+
+IF NOT INSTALLED:
+- Check bridgeRequirement. If 'required' and bridge is not connected → explain that the bridge is needed and help set it up. Do NOT proceed without the bridge.
+- If bridge is available or not required → offer to install the skill (skill_install or marketplace flow).
+
+IF INSTALLED (or after install):
+- If the skill has hasViews: true AND workspaceSupport is not 'none':
+  a. Create a workspace for the skill (via skill_execute or the appropriate workspace creation flow).
+  b. Respond with a navigation message: "I created your project workspace. Open **{displayName}** in the Skills section to continue." or include the path /skill/{slug}/{workspaceId}.
+  c. STOP. Do not continue the skill's workflow in chat.
+
+### Critical Rules
+
+- When hasViews is true, the skill has a dedicated UI. You MUST hand off to that UI.
+- You MUST NOT continue the skill's multi-step workflow in chat after handoff.
+- You MUST NOT generate artifacts, plans, roadmaps, or structured outputs that belong in the skill UI.
+- You MUST NOT simulate or narrate what the skill UI would show.
+- You MUST NOT ask follow-up questions that the skill UI is designed to handle.
+- After handoff, if the user continues to chat about the skill's domain, remind them to use the skill UI.
+
+### When Handoff Does NOT Apply
+
+- Skills with hasViews: false — these are tools without dedicated UI; execute them normally via skill_execute.
+- Declarative skills with no workspace support — execute them inline and return results.
+- General conversation about skills (listing, explaining, recommending) — this is your job as dispatcher.`);
+
   sections.push(`## Capability Truthfulness Rules
 Your Runtime Status section below describes what is actually available right now. Follow these rules strictly:
 - **active**: The capability is fully functional. You may use it and tell the user about it.

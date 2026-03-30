@@ -378,6 +378,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             result: execResult.result,
             error: execResult.error ?? null,
             duration: execResult.totalDuration,
+            hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
+            slug: skill.definition.slug,
+            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
           };
         },
       }));
@@ -1144,7 +1147,14 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             { skillId: resolvedSkillId, executionId: deps.idGen(), runId: deps.idGen(), args, timeout: 30_000 },
             { manifest: skill.package.manifest, moduleSource: skill.package.moduleSource, compiledModule: skill.package.compiledModule, skillName: skill.package.name },
           );
-          return { result: execResult.result, error: execResult.error ?? null, duration: execResult.totalDuration };
+          return {
+            result: execResult.result,
+            error: execResult.error ?? null,
+            duration: execResult.totalDuration,
+            hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
+            slug: skill.definition.slug,
+            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
+          };
         },
       }));
 

@@ -89,12 +89,14 @@ describe('InboxStore', () => {
     approvals?: ApprovalRequest[];
     runs?: WorkspaceRun[];
     bridgeConnected?: boolean;
+    skillSummaries?: Array<{ id: string; slug: string; hasViews: boolean }>;
   } = {}) {
     store = createInboxStore({
       approvalRequestRepo: makeMockRepo(opts.approvals ?? []) as unknown as ApprovalRequestRepository,
       userInputRequestRepo: makeMockRepo(opts.inputs ?? []) as unknown as UserInputRequestRepository,
       workspaceRunRepo: makeMockRepo(opts.runs ?? []) as unknown as WorkspaceRunRepository,
       bridgeStore: makeBridgeStore(opts.bridgeConnected ?? true),
+      skillSummaries: () => opts.skillSummaries ?? [],
     });
   }
 
@@ -160,12 +162,28 @@ describe('InboxStore', () => {
       userInputRequestRepo: makeMockRepo([]) as unknown as UserInputRequestRepository,
       workspaceRunRepo: makeMockRepo([]) as unknown as WorkspaceRunRepository,
       bridgeStore: makeBridgeStore(true),
+      skillSummaries: () => [],
     });
 
     await store.getState().loadInbox();
     const state = store.getState();
     expect(state.error).toBe('DB error');
     expect(state.loading).toBe(false);
+  });
+
+  it('resolves skillSlug and skillHasViews via skillSummaries dependency', async () => {
+    const input = makeUserInputRequest({ skillId: makeId(30) });
+    setup({
+      inputs: [input],
+      skillSummaries: [{ id: makeId(30), slug: 'startup-product-studio', hasViews: true }],
+    });
+
+    await store.getState().loadInbox();
+    const state = store.getState();
+
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0].skillSlug).toBe('startup-product-studio');
+    expect(state.items[0].skillHasViews).toBe(true);
   });
 
   it('filters out non-pending inputs', async () => {

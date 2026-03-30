@@ -74,6 +74,7 @@ function makeVer(overrides: Partial<SkillVersion> & { id: ReturnType<typeof make
     manifest: fullManifest,
     moduleSource: 'export async function execute() { return { result: "ok" }; }',
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: null,
     secretRequirements: [],
     capabilitySummary: ['summarize'],

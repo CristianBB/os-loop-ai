@@ -2,7 +2,6 @@
 
 import { cn } from '@/lib/ui/cn';
 import type { SkillWorkspaceArtifact, SkillWorkspaceArtifactStatus } from '@/types/skill-workspace';
-import { RoadmapArtifactRenderer } from '@/components/studio/roadmap-artifact-renderer';
 
 const ARTIFACT_STATUS_CLASSES: Record<SkillWorkspaceArtifactStatus, string> = {
   draft: 'bg-gray-100 text-gray-700',
@@ -38,15 +37,9 @@ export function WorkspaceArtifactDetail({ artifact }: { artifact: SkillWorkspace
 
       <div>
         <p className="text-xs font-medium text-muted-foreground">Content</p>
-        {artifact.type === 'roadmap' ? (
-          <div className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2">
-            <RoadmapArtifactRenderer content={artifact.content} />
-          </div>
-        ) : (
-          <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 text-xs">
-            {JSON.stringify(artifact.content, null, 2)}
-          </pre>
-        )}
+        <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 text-xs">
+          {JSON.stringify(artifact.content, null, 2)}
+        </pre>
       </div>
     </div>
   );

@@ -161,6 +161,7 @@ export function makeSkillExportPackage(
     author: 'publisher-user',
     manifest: makeSkillManifest(),
     moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+    uiModuleSource: null,
     configSchema: null,
     runtimeDependencies: [],
     requiredTools: [],

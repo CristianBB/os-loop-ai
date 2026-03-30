@@ -26,7 +26,11 @@ export default function InboxPage() {
       case 'retry':
       case 'continue':
         if (item.workspaceId) {
-          router.push(`/workspaces/${item.workspaceId}`);
+          if (item.skillHasViews && item.skillSlug) {
+            router.push(`/skill/${item.skillSlug}/${item.workspaceId}`);
+          } else {
+            router.push(`/workspaces/${item.workspaceId}`);
+          }
         }
         break;
       case 'review':

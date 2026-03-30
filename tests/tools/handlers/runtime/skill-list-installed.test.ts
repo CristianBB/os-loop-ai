@@ -34,8 +34,8 @@ describe('skill_list_installed tool', () => {
 
   it('returns installed skills with correct shape', async () => {
     const installed = [
-      { id: 'skill-1', name: 'Web Search', description: 'Search the web', capabilities: ['search'], inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
-      { id: 'skill-2', name: 'Code Review', description: 'Review code', capabilities: ['review', 'lint'], inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] } },
+      { id: 'skill-1', name: 'Web Search', slug: 'web-search', description: 'Search the web', capabilities: ['search'], inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never' },
+      { id: 'skill-2', name: 'Code Review', slug: 'code-review', description: 'Review code', capabilities: ['review', 'lint'], inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] }, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never' },
     ];
     const handler = createSkillListInstalledHandler({
       listInstalled: async () => installed,
@@ -49,7 +49,7 @@ describe('skill_list_installed tool', () => {
   it('output validates against outputSchema', async () => {
     const handler = createSkillListInstalledHandler({
       listInstalled: async () => [
-        { id: 'skill-1', name: 'Test', description: 'A test skill', capabilities: ['test'], inputSchema: {} },
+        { id: 'skill-1', name: 'Test', slug: 'test', description: 'A test skill', capabilities: ['test'], inputSchema: {}, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never' },
       ],
     });
     const result = await handler.execute({}, context);
@@ -61,7 +61,7 @@ describe('skill_list_installed tool', () => {
     const schema = { type: 'object', properties: { action: { type: 'string', enum: ['list', 'get'] } }, required: ['action'] };
     const handler = createSkillListInstalledHandler({
       listInstalled: async () => [
-        { id: 'skill-1', name: 'gmail', description: 'Gmail skill', capabilities: ['email'], inputSchema: schema },
+        { id: 'skill-1', name: 'gmail', slug: 'gmail', description: 'Gmail skill', capabilities: ['email'], inputSchema: schema, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never' },
       ],
     });
     const result = (await handler.execute({}, context)) as { skills: Array<{ inputSchema: Record<string, unknown> }> };

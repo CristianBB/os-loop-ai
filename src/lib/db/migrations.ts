@@ -234,6 +234,7 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
           }),
           moduleSource: pkg.moduleSource ?? '',
           compiledModule: pkg.compiledModule ?? null,
+          uiModuleSource: null,
           configSchema: pkg.configSchema ?? null,
           secretRequirements: secretReqs,
           capabilitySummary: manifest.capabilities ?? [],

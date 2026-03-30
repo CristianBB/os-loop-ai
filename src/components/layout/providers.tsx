@@ -568,6 +568,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       userInputRequestRepo,
       workspaceRunRepo,
       bridgeStore,
+      skillSummaries: () => skillRegistry.summaries(),
     });
 
     const workspaceRunStoreInstance = createWorkspaceRunStore({

@@ -76,6 +76,7 @@ export async function createSkillVersion(
     manifest: input.manifest,
     moduleSource: input.moduleSource,
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: input.configSchema ?? null,
     secretRequirements: secretReqs,
     capabilitySummary: input.manifest.capabilities ?? [],
