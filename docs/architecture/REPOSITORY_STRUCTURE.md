@@ -145,7 +145,7 @@ src/
 │   │   └── migrations.ts             # Migration upgrade functions
 │   ├── events/                        # Internal event system
 │   │   ├── event-bus.ts              # Publish/subscribe event bus
-│   │   └── event-types.ts            # All 28 event type definitions
+│   │   └── event-types.ts            # All 90 event type definitions
 │   ├── sync/                          # Optional sync
 │   │   ├── sync-manager.ts           # Pull-then-push sync logic
 │   │   └── conflict-resolver.ts      # Last-write-wins conflict resolution

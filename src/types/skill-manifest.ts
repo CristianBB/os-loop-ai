@@ -64,7 +64,7 @@ export interface SkillOAuthDefinition {
 
 // --- LLM usage ---
 
-export type LlmUsageKind = 'classification' | 'generation' | 'extraction' | 'summarization' | 'custom';
+export type LlmUsageKind = 'classification' | 'generation' | 'extraction' | 'summarization' | 'analysis' | 'structured-output' | 'custom';
 
 export interface SkillLlmUsageDeclaration {
   purposeId: string;
@@ -144,6 +144,25 @@ export interface SkillRequiredBinding {
   oauthProviderId?: string;
 }
 
+// --- Platform & bridge requirement ---
+
+import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
+
+export type BridgeRequirement = 'never' | 'optional' | 'required';
+
+export type SkillWorkspaceSupport = 'none' | 'optional' | 'required';
+
+export type SkillExecutionMode = 'declarative' | 'flow' | 'agentic';
+
+export interface SkillAgenticConfig {
+  enabled: boolean;
+  requiresWorkspace: boolean;
+  supportsBackgroundExecution: boolean;
+  supportsRoleBasedExecution: boolean;
+  maxStepsPerRun: number | null;
+  defaultStepBudget: number | null;
+}
+
 // --- The expanded manifest ---
 
 export interface SkillRequiredMcpServer {
@@ -175,4 +194,13 @@ export interface SkillManifest {
   sandbox: SkillSandboxRequirements;
   requiredMcpServers?: SkillRequiredMcpServer[];
   requiredMcpTools?: SkillRequiredMcpTool[];
+  supportedPlatforms: BridgePlatform[];
+  bridgeRequirement: BridgeRequirement;
+  workspaceSupport: SkillWorkspaceSupport;
+  workspaceSchemaVersion: string | null;
+  longRunningSupport: 'none' | 'optional' | 'required';
+  userInputSupport: boolean;
+  artifactVersioningSupport: boolean;
+  executionMode: SkillExecutionMode;
+  agenticConfig: SkillAgenticConfig;
 }

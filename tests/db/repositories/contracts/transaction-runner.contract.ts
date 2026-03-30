@@ -83,7 +83,7 @@ export function transactionRunnerContract(
       await deps.transactionRunner.run(['skillInstances'], 'rw', async () => {
         await deps.instanceRepo.unsetDefaultForSkillDefinition('default', defId);
         const target = await deps.instanceRepo.get(makeId(2));
-        await deps.instanceRepo.put({ ...target!, isDefault: true, updatedAt: new Date().toISOString() as typeof target!.updatedAt });
+        await deps.instanceRepo.put({ ...target!, isDefault: true, updatedAt: new Date().toISOString() as (typeof target)['updatedAt'] });
       });
 
       const inst1 = await deps.instanceRepo.get(makeId(1));

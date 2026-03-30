@@ -37,7 +37,7 @@ describe('skill_search_installed tool', () => {
     const handler = createSkillSearchInstalledHandler({
       search: async () => ({
         skills: [
-          { id: 'skill-1', name: 'gmail', description: 'Email', capabilities: ['email'], inputSchema: schema, score: 0.95 },
+          { id: 'skill-1', name: 'gmail', slug: 'gmail', description: 'Email', capabilities: ['email'], inputSchema: schema, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never', score: 0.95 },
         ],
       }),
     });
@@ -54,7 +54,7 @@ describe('skill_search_installed tool', () => {
     const handler = createSkillSearchInstalledHandler({
       search: async () => ({
         skills: [
-          { id: 'skill-1', name: 'Test', description: 'A test skill', capabilities: ['test'], inputSchema: {}, score: 0.8 },
+          { id: 'skill-1', name: 'Test', slug: 'test', description: 'A test skill', capabilities: ['test'], inputSchema: {}, hasViews: false, workspaceSupport: 'none', executionMode: 'declarative', bridgeRequirement: 'never', score: 0.8 },
         ],
       }),
     });

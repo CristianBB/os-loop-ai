@@ -16,6 +16,13 @@ export type {
   WakeLockPreference,
 } from './agent';
 
+// Bridge capability routing
+export type {
+  BridgeCapabilityPreference,
+  BridgeCapabilityPreferences,
+} from './bridge';
+export { DEFAULT_BRIDGE_CAPABILITY_PREFERENCES } from './bridge';
+
 // Conversations
 export type {
   ConversationStatus,
@@ -221,6 +228,10 @@ export type {
   SkillManifest,
   SkillRequiredMcpServer,
   SkillRequiredMcpTool,
+  BridgeRequirement,
+  SkillWorkspaceSupport,
+  SkillExecutionMode,
+  SkillAgenticConfig,
 } from './skill-manifest';
 
 // Skill module
@@ -240,6 +251,13 @@ export type {
   SkillHostWasm,
   SkillHostLog,
   SkillHostFilesystem,
+  SkillHostWorkspace,
+  SkillHostBridge,
+  BridgeCommandResult,
+  BridgeInstallResult,
+  BridgeLocateResult,
+  BridgeJobOutcome,
+  SkillHostRun,
   SkillHostCapabilities,
   SkillModuleExports,
   SkillModuleExecutionResult,
@@ -362,6 +380,7 @@ export type {
   BackoffType,
   RetryPolicy,
   ScheduledTaskExecutionMode,
+  SystemToolScope,
 } from './scheduler';
 
 // Sync
@@ -423,6 +442,12 @@ export type {
   ApprovalDecisionRecord,
 } from './approvals';
 
+// Command Whitelist
+export type {
+  CommandWhitelistSource,
+  CommandWhitelistEntry,
+} from './command-whitelist';
+
 // Change Log
 export type { AgentChangeLog } from './change-log';
 
@@ -439,6 +464,7 @@ export type {
 // MCP
 export type {
   McpTransportType,
+  McpTransportMode,
   McpServerConnectionStatus,
   McpReconnectPolicy,
   McpServerConfig,
@@ -449,6 +475,45 @@ export type {
   McpCapabilityCacheRecord,
   McpToolCallAuditEntry,
 } from './mcp';
+
+// Skill Workspace
+export type {
+  SkillWorkspaceStatus,
+  SkillWorkspace,
+  SkillWorkspaceArtifactStatus,
+  SkillWorkspaceArtifact,
+  SkillWorkspaceApprovalRef,
+} from './skill-workspace';
+
+// Skill Workspace Operations
+export type {
+  CreateWorkspaceParams,
+  UpdateWorkspaceParams,
+  CreateArtifactParams,
+  UpdateArtifactParams,
+  AttachApprovalRefParams,
+  SkillWorkspaceOperations,
+} from './skill-workspace-operations';
+
+// Workspace Run
+export type {
+  WorkspaceRunStatus,
+  WorkspaceRun,
+  UserInputRequestStatus,
+  UserInputRequest,
+  BridgeJobStatus,
+  BridgeJobRef,
+  WorkspaceRunCheckpoint,
+  WorkspaceRunEvent,
+} from './workspace-run';
+
+// Inbox
+export type {
+  InboxItemKind,
+  InboxPriority,
+  InboxAction,
+  InboxItem,
+} from './inbox';
 
 // Filesystem
 export type {

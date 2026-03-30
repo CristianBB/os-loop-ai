@@ -85,14 +85,17 @@ Detailed architecture documents are in [`docs/architecture/`](./docs/architectur
 | Document | Description |
 |---|---|
 | [SOURCE_OF_TRUTH.md](./docs/architecture/SOURCE_OF_TRUTH.md) | Master reference. Product identity, agent documents, locked decisions. |
-| [DECISIONS.md](./docs/architecture/DECISIONS.md) | 16 locked architecture decision records with rationale. |
+| [DECISIONS.md](./docs/architecture/DECISIONS.md) | 17 locked architecture decision records with rationale. |
 | [REPOSITORY_STRUCTURE.md](./docs/architecture/REPOSITORY_STRUCTURE.md) | Canonical directory layout and file naming conventions. |
 | [RUNTIME_FLOW.md](./docs/architecture/RUNTIME_FLOW.md) | Agent runtime loop, tool-based execution model, provider interfaces, planner context. |
 | [CONVERSATIONS_AND_MEMORY.md](./docs/architecture/CONVERSATIONS_AND_MEMORY.md) | Conversation entities, compaction rules, memory model, retrieval. |
 | [SKILLS_AND_MARKETPLACE.md](./docs/architecture/SKILLS_AND_MARKETPLACE.md) | Skill lifecycle, marketplace operations, resolution policy. |
 | [VAULT_AND_BINDINGS.md](./docs/architecture/VAULT_AND_BINDINGS.md) | Secret encryption, binding model, security rules. |
 | [SYNC_AND_REMOTE_SERVICES.md](./docs/architecture/SYNC_AND_REMOTE_SERVICES.md) | Optional sync, Supabase integration, local-only guarantees. |
-| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 28 runtime event types, UI state machine, thinking safety rules. |
+| [STREAMING_AND_OBSERVABILITY.md](./docs/architecture/STREAMING_AND_OBSERVABILITY.md) | 92 runtime event types, UI state machine, thinking safety rules. |
+| [SKILL_WORKSPACE.md](./docs/architecture/SKILL_WORKSPACE.md) | Skill workspace model, lifecycle, persistence, and tool integration. |
+| [BRIDGE_SYSTEM_CAPABILITIES.md](./docs/architecture/BRIDGE_SYSTEM_CAPABILITIES.md) | Bridge system_info, system_tools, and install recipe capabilities, approval flow, recipe resolution, OS detection fallback. |
+| [osloop-bridge-contract.md](./docs/osloop-bridge-contract.md) | OS Loop Bridge protocol specification (discovery, session, HTTP, WebSocket). |
 
 ---
 
@@ -188,14 +191,18 @@ The `AppLayout` component (in `src/components/layout/app-layout.tsx`) wraps ever
 │                │                                      │
 │  [New Chat]    │  / → ChatView + InspectorPanel       │
 │  ConvList      │  /skills → SkillsLayout              │
-│   ConvItem     │  /settings → SettingsView (tabs)     │
+│   ConvItem     │  /settings → SettingsView (10 tabs)  │
 │   ...          │  /memory → MemoryView (filter/search)│
 │  ─────────     │  /vault → VaultView (CRUD + edit)    │
-│  Skills        │  /approvals → ApprovalsPage          │
-│  Approvals     │  /history → HistoryView              │
-│  Memory        │  /scheduler → SchedulerView          │
+│  Inbox         │  /approvals → ApprovalsPage          │
+│  Skills        │  /skill/[slug] → SkillViewHost        │
+│  (per skill)   │  /skill/[slug]/[id] → SkillViewHost  │
+│  Workspaces    │  /history → HistoryView              │
+│  Approvals     │  /scheduler → SchedulerView          │
+│  Memory        │                                      │
 │  Vault         │                                      │
 │  History       │                                      │
+│  Scheduler     │                                      │
 │  Settings      │                                      │
 └────────────────┴──────────────────────────────────────┘
 ```
@@ -213,13 +220,14 @@ os-loop-ai/
 │   └── run-recovery.spec.ts  # Run runtime & recovery E2E (navigation, reload, retry, resume)
 ├── public/                   # Static assets
 ├── src/
-│   ├── app/                  # Next.js App Router (layout, /, /skills, /settings, /memory, /vault, /approvals, /history, /scheduler)
+│   ├── app/                  # Next.js App Router (layout, /, /skills, /skill/[slug], /settings, /memory, /vault, /approvals, /history, /scheduler)
 │   ├── components/
 │   │   ├── chat/             # Chat product UI (sidebar, messages, composer, activity)
 │   │   ├── layout/           # App layout, sidebar, workspace, inspector, providers
 │   │   ├── memory/           # Memory browser UI (view, card, list)
 │   │   ├── vault/            # Vault management UI (secrets CRUD, bindings, add/edit dialogs)
 │   │   ├── primitives/       # Loading, empty state, error boundary
+│   │   ├── skill-host/        # Generic skill view hosting (SkillViewHost, context provider, resolution hook)
 │   │   ├── skills/           # Skills UI (list, editor, validation, execution, marketplace)
 │   │   └── ui/               # shadcn/ui primitives (button, skeleton)
 │   ├── hooks/                # React hooks (useRuntimeEvents)
@@ -248,7 +256,7 @@ os-loop-ai/
 │       ├── agent.ts          # 8 agent persistent document types
 │       ├── conversation.ts   # Session, message, content blocks, compaction
 │       ├── runtime.ts        # AgentRun, AgentRunStep, PlannerContext
-│       ├── events.ts         # 29 runtime event types (discriminated union)
+│       ├── events.ts         # 92 runtime event types (discriminated union)
 │       ├── tool.ts           # Tool manifest, execution, permissions
 │       ├── skill.ts          # SkillPackage, SkillManifest, lifecycle
 │       ├── memory.ts         # MemoryEntry, search, extraction
@@ -305,9 +313,9 @@ import type { AgentRun } from '@/types/runtime';
 | Agent | `agent.ts` | 8 agent documents + `AgentDocument` union |
 | Conversations | `conversation.ts` | Session, Message, ContentBlock (6 variants), Checkpoint |
 | Runtime | `runtime.ts` | `AgentRun`, `AgentRunStep`, `PlannerContext` |
-| Events | `events.ts` | 29 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
+| Events | `events.ts` | 90 `RuntimeEvent` types with `RuntimeEventPayloadMap` |
 | Tools | `tool.ts` | Manifest, execution, permissions |
-| Skills | `skill.ts` | Package, SkillManifest, module source, lifecycle states |
+| Skills | `skill.ts`, `skill-manifest.ts`, `skill-version.ts` | SkillDefinition, SkillVersion, SkillInstance, SkillPackage (legacy), SkillManifest v2.0 (execution-model fields required-explicit) |
 | Memory | `memory.ts` | Entry, search, extraction |
 | Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
@@ -332,7 +340,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v7 — 35 tables)
+### Schema (v10 — 40 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -370,6 +378,11 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `filesystemHandles` | `id` | File System Access API handle storage (structured clone) |
 | `mcpServerConfigs` | `id` | MCP server connection configurations |
 | `mcpCapabilityCache` | `id` | Cached MCP server capabilities (tools, resources, prompts) |
+| `mcpServerExposureConfigs` | `id` | MCP server exposure configuration |
+| `commandWhitelistEntries` | `id` | Command whitelist entries |
+| `skillWorkspaces` | `id` | Persistent stateful workspaces associated with skills |
+| `skillWorkspaceArtifacts` | `id` | Structured artifacts produced within skill workspaces |
+| `skillWorkspaceApprovalRefs` | `id` | Links skill workspaces to approval requests |
 
 ### Repository Pattern
 
@@ -849,13 +862,38 @@ Each `CredentialBinding` has:
 4. The corresponding secret is decrypted using the in-memory `CryptoKey`.
 5. The decrypted value is passed to the execution context and never stored beyond that scope.
 
+### Secret Placeholder System
+
+The LLM never receives raw secret values. When the agent needs to reference a secret in a command, argument, or environment variable, it uses the placeholder syntax:
+
+```
+__OSL_SECRET[<secretId>]__
+```
+
+**Flow:**
+
+1. **LLM emits placeholders**: The agent uses `__OSL_SECRET[<vaultSecretId>]__` in `system_execute_command` arguments (command, args, env, workingDirectory).
+2. **Interpolation at execution boundary**: The `secret-interpolation-service` resolves all placeholders to actual decrypted values just before sending the request to the bridge. Original placeholder values are preserved as `commandTemplate`, `argsTemplate`, `envTemplate`, `workingDirectoryTemplate` fields on the bridge request.
+3. **Bridge whitelisting uses templates**: The bridge matches permissions against template fields (with placeholders), never against resolved secret values.
+4. **Output redaction**: All model-visible output is redacted before exposure. This includes stdout/stderr in `system_get_command_run` responses and event relay streams, the `command` block (command name + args) in `system_get_command_run` responses, command/args in `system.command.started` events, and command/args in `system.command.permission.prompted` events. The `secret-redaction-service` replaces any known secret values back to their `__OSL_SECRET[...]__` placeholders.
+5. **Tracking**: The `execution-secret-tracker` maps each `runId` to the set of secrets used during interpolation, enabling redaction for that run's output. Tracking is cleaned up when the run completes.
+
+| Service | Location | Purpose |
+|---|---|---|
+| `SecretInterpolationService` | `src/lib/secrets/secret-interpolation-service.ts` | Resolves `__OSL_SECRET[id]__` placeholders in strings/arrays/records via vault decryption |
+| `SecretRedactionService` | `src/lib/secrets/secret-redaction-service.ts` | Replaces known secret values back to placeholders in output text |
+| `ExecutionSecretTracker` | `src/lib/secrets/execution-secret-tracker.ts` | Maps runId → secrets for output redaction during command lifetime |
+| `GlobalExecutionSecretTracker` | `src/lib/secrets/global-execution-secret-tracker.ts` | Singleton tracker shared across tool handlers and event relay |
+
 ### Security Guarantees
 
 - Secrets **never** appear in planner context — the LLM only sees binding metadata (name, scope, target).
+- Secrets **never** appear in LLM-visible command output — stdout/stderr are redacted before exposure.
 - Secrets **never** appear in logs or event payloads.
 - Secrets **never** appear in skill manifests or exported packages.
 - Secrets **never** sync — vault data is device-local only.
 - Binding resolution happens at execution time only — no pre-loading or caching.
+- Bridge whitelist rules store templates (with placeholders), never resolved secret values.
 
 ### Services
 
@@ -1029,8 +1067,37 @@ providerKeyStatus[vendor] = true (boolean only, no key value in store)
 | `src/lib/settings/provider-config-service.ts` | Provider API key management via vault |
 | `src/stores/settings-store.ts` | Zustand vanilla store for settings state |
 | `src/stores/settings-store-context.ts` | React context + hooks |
-| `src/components/settings/settings-view.tsx` | Tabbed settings UI |
+| `src/components/settings/settings-view.tsx` | Tabbed settings UI (10 tabs) |
+| `src/components/settings/memory-compaction-section.tsx` | Combined Memory & Compaction settings |
 | `src/app/settings/page.tsx` | Next.js route |
+| `src/components/settings/bridge-settings-section.tsx` | Bridge settings tab section |
+| `src/components/bridge/bridge-cta.tsx` | Agent-triggered bridge CTA banner |
+| `src/components/approvals/approval-summary.ts` | Approval summary parser for system tool operations |
+| `src/lib/bridge/bridge-status-display.ts` | Pure functions mapping BridgeStatus to UI display values |
+
+### Settings Tabs
+
+The settings UI has 10 tabs: General, Agent Documents, MCP Servers, Local MCP Server, File Access, Long-Running Tasks, Bridge, Memory & Compaction, Sync & Marketplace, Danger Zone.
+
+### Bridge Settings Tab
+
+The **Bridge** tab in Settings displays:
+
+- **Status**: Current bridge status (unknown / not installed / not running / connected / outdated / handshake failed / session expired), port, bridge version, and session state.
+- **Capabilities**: Compact badge row of 10 capabilities (mcp_proxy, filesystem, awake, system_info, system_tools, tool_install_recipes, command_permissions, tray_mode, health, version) showing active/inactive state.
+- **Bridge Port Configuration**: Displays and persists a single configured localhost bridge port. The default port is `47832`.
+- **Actions**: Download Bridge (OS-specific URL), Open Bridge, Connect/Reconnect Bridge, Disconnect Bridge.
+- **Command Whitelist**: Manage whitelisted commands for bridge execution.
+
+### Bridge CTA (Agent-Triggered)
+
+The `BridgeCta` component renders contextual banners when the agent recommends or requires the bridge:
+
+- **Required**: Red banner with download/retry actions, no dismiss.
+- **Recommended**: Amber banner with setup/open/retry actions and dismiss.
+- **Optional**: Not rendered.
+
+Adapts actions based on bridge status (not installed → download, outdated → update, available → connected confirmation).
 
 ---
 
@@ -1110,7 +1177,7 @@ const context = buildPlannerContext({
 The system prompt is assembled from three layers:
 
 1. **Core Agent Prompt** (`src/lib/runtime/core-agent-prompt.ts`): A static, code-defined prompt that gives the agent its product identity ("OS Loop AI"), architecture awareness (local-first, encrypted vault, etc.), and behavioral rules. This is a pure function — not a stored document — so the agent cannot self-modify its own truthfulness rules. The core prompt includes these sections:
-   - **Architecture** — local-first, encrypted vault, API key model
+   - **Architecture** — client-first, local-first, encrypted vault, API key model
    - **Operating Model** — persistent identity, memory continuity, action types, careful memory use
    - **Subsystems** — Memory, Vault, Skills, Marketplace (availability ≠ installed), Scheduler, Sync (doesn't define baseline), Voice (provider-dependent)
    - **Capability Truthfulness Rules** — strict rules about active/not_configured/unavailable states, honesty about pending approvals and uncompleted actions
@@ -1118,6 +1185,7 @@ The system prompt is assembled from three layers:
    - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
    - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_search_installed, skill_uninstall, and marketplace_get_details
    - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
+   - **Skill Dispatcher Handoff** — when a matching skill has a dedicated UI (`hasViews: true`), the agent must create a workspace and hand off to the skill UI. The agent must NOT continue the skill's workflow in chat, simulate the UI, or generate artifacts that belong in the skill view. Skills without views (`hasViews: false`) are executed inline as normal tools.
    - **Self-Modification Rules** — which agent documents can be modified and which require approval
    - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
    - **Onboarding Behavior** — conditional section included only during onboarding (stage-specific guidance)
@@ -1215,12 +1283,25 @@ The unified policy engine (`src/lib/policy/`) provides centralized policy enforc
 | MCP Server | `mcp_server.expose_tool`, `mcp_server.expose_resource`, `mcp_server.handle_request` |
 | Wake Lock | `wake_lock.acquire`, `wake_lock.release` |
 | Scheduler | `scheduler.create_task`, `scheduler.modify_task`, `scheduler.delete_task` |
+| Bridge System | `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.install_tool`, `system.execute_command`, `system.terminate_command_run`, `system.list_install_recipes`, `system.resolve_install_recipe` |
 
 **Decision outcomes:** `allow`, `deny`, `require_user_approval`
 
 Every non-allow decision includes structured explainability (reasonCode, message, matchedRule) and emits a `policy.evaluated` audit event.
 
-**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `skillPolicyOverrides`.
+**Bridge system tool policy rules:**
+- `system.get_os_info`, `system.list_tools`, `system.locate_tools`, `system.list_install_recipes`, `system.resolve_install_recipe`: auto-allowed when bridge is active, denied otherwise
+- `system.install_tool`: always requires user approval when bridge is active, denied otherwise. Recipe-based installs (`installSource: 'recipe'`) use reason code `system_install_requires_approval`. Custom installs (`installSource: 'custom'`) use reason code `system_custom_install_requires_approval` to signal elevated sensitivity (no curated recipe available).
+- `system.execute_command`: always requires user approval when bridge is active, denied otherwise
+- `system.terminate_command_run`: auto-allowed when bridge is active (safety action), denied otherwise
+
+**Recipe-first install decision logic** (`src/lib/tools/install-decision.ts`): Pure function `resolveInstallDecision()` implements the recipe-first decision tree: (1) bridge inactive → unavailable, (2) no `tool_install_recipes` capability → custom fallback, (3) recipe resolves → use recipe, (4) recipe fails with `tool_not_found` → custom fallback, (5) recipe fails with platform/arch/method error → surface error. Returns `InstallDecisionResult` discriminated union with outcomes: `unavailable`, `recipe`, `custom`, `error`.
+
+**Install source metadata** (`installSource: 'recipe' | 'custom'`): The `system_install_tool` handler requires an `installSource` field that indicates whether the install command came from a curated recipe or a custom agent proposal. This field is agent-side metadata only and is stripped before forwarding to the bridge. It flows through the policy engine (for sensitivity differentiation), approval metadata (`systemInstallProposal.installSource`), and approval UI (badge: "Curated Recipe" green / "Custom Install" amber).
+
+**Scheduled task system tool scope:** Tasks can declare `systemToolScope` to indicate they use privileged system operations (`installTools`, `executeCommands`). Creating or modifying such tasks always requires approval. Once approved, the scope is persisted with the task and future runs can use bridge-backed operations without re-approval. Tasks may optionally declare `allowedInstallSources: { recipe: boolean, custom: boolean }` to control whether recipe-based and/or custom installs are permitted.
+
+**Policy definitions** are stored as optional fields on the `PolicySet` AgentDocument: `filesystemPolicy`, `mcpClientPolicy`, `mcpServerPolicy`, `schedulerPolicy`, `systemToolsPolicy`, `skillPolicyOverrides`.
 
 ```typescript
 import { createUnifiedPolicyEngine } from '@/lib/policy';
@@ -1253,7 +1334,7 @@ The unified engine is injected as an optional dependency into each subsystem. Wh
 
 ### Runtime Event Model
 
-The runtime emits structured events through an internal event bus. All 28 event types are defined in `src/types/events.ts`.
+The runtime emits structured events through an internal event bus. All 90 event types are defined in `src/types/events.ts`.
 
 | Category | Events |
 |----------|--------|
@@ -1454,6 +1535,9 @@ The approval system gates sensitive tool calls behind user review before executi
 | `skill_uninstall` | Always requires approval (destructive operation) |
 | Sensitive tool execution | When `toolId` is in `policySet.toolApprovalRequirements` |
 | Sensitive binding usage | When `toolId` is classified as `'sensitive'` in `policySet.dataSensitivityClassifications` |
+| `bridge_system_tool_install` | `system_install_tool` always requires approval when bridge active. `gatedAction` includes `systemInstallProposal` with `toolId`, `displayName`, `installMethod`, `requestedVersion`, `reason`, `installSource` (`'recipe'` / `'custom'` / `null`). Custom installs use elevated reason code. |
+| `bridge_system_command_execute` | `system_execute_command` always requires approval when bridge active. `gatedAction` includes `systemCommandProposal` with `command`, `args`, `workingDirectory`, `reason`. |
+| Scheduled task with system tools | Creating or modifying a task with `systemToolScope.usesSystemTools: true` requires approval |
 
 ### Approval Lifecycle
 
@@ -1490,6 +1574,71 @@ Terminal states: `consumed`, `resume_failed`. The `approved`/`denied`/`cancelled
 - **Resume failure recovery**: when checkpoint validation fails (missing or wrong phase), both the run and approval transition to terminal states (`failed` / `resume_failed`). Failed runs with `resume_failed` approvals are surfaced during recovery as `retryable` (if a last user message exists), giving the user a Retry button instead of a dead-end.
 - **Error clearing**: the approval store clears stale errors at the start of each new action (approve/deny/cancel), preventing confusing leftover error messages.
 - Edge cases handled: double approval, missing checkpoint, wrong checkpoint phase, concurrent submissions, resume failure after approval, auto-resume on reload
+
+---
+
+## Skill UI Architecture
+
+**Rule: Any skill-specific UI MUST live in the skill package, never in os-loop-ai.**
+
+The web app provides generic infrastructure to host skill-provided UI. It does not contain any skill-specific routes, components, types, or domain logic.
+
+### How Skill UI Works
+
+1. Skills declare views in their `manifest.json` via the `views` array (`SkillViewDeclaration[]`)
+2. Skills ship a pre-bundled ESM module (`uiModuleSource`) containing React components
+3. Seoul evaluates the module at runtime and renders the declared entry components
+4. Skill UI receives all data and actions through `SkillUIRuntimeContext` — never via direct store imports
+
+### Generic Skill Routes
+
+| Route | Purpose |
+|-------|---------|
+| `/skill/[skillSlug]` | Loads skill by slug, renders `workspace-list` view if declared, else generic list |
+| `/skill/[skillSlug]/[workspaceId]` | Loads workspace, renders `workspace-detail` view if declared, else generic detail |
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/types/skill-ui-context.ts` | `SkillUIRuntimeContext` — the only interface between host app and skill UI |
+| `src/types/skill-manifest.ts` | `SkillViewDeclaration` — view contract (viewId, kind, entryComponent) |
+| `src/lib/skills/skill-ui-loader.ts` | Evaluates skill UI modules via Blob URL + dynamic import |
+| `src/components/skill-host/skill-view-host.tsx` | Generic view host with error boundary |
+| `src/components/skill-host/skill-ui-context-provider.tsx` | Wires Seoul stores into `SkillUIRuntimeContext` |
+| `src/components/skill-host/use-skill-resolution.ts` | Resolves skill definition + version by slug |
+| `src/app/skill/[skillSlug]/page.tsx` | Generic skill workspace list route |
+| `src/app/skill/[skillSlug]/[workspaceId]/page.tsx` | Generic skill workspace detail route |
+
+### Navigation Flow
+
+Skills → Select skill → "Open" button → Skill UI loads at `/skill/{slug}`
+
+The sidebar does **not** contain hardcoded links to specific skill routes. Skill UIs are always reached through the Skills page, where installed skills with views show an "Open" button that navigates to the generic skill route.
+
+### Skill-Aware Routing
+
+All navigation paths that lead to a workspace check whether the workspace's skill provides custom views. When views are available, users are routed to `/skill/{slug}/{workspaceId}` instead of `/workspaces/{workspaceId}`.
+
+| Surface | Behavior |
+|---------|----------|
+| **Inbox** | Items include `skillSlug` and `skillHasViews` (resolved via `skillLookup` in `deriveInboxItems`). Clicking routes to `/skill/{slug}/{id}` when views exist. |
+| **Workspaces page** (`/workspaces`) | Resolves skill definitions and versions to determine `hasViews`. Links point to `/skill/{slug}/{id}` when views exist. |
+| **Workspace detail** (`/workspaces/[id]`) | On load, checks if the workspace's skill has views. If so, redirects via `router.replace()` to `/skill/{slug}/{id}`. |
+
+### Architecture Guard Tests
+
+`src/__tests__/architecture-guards.test.ts` enforces:
+- No `src/app/studio/` directory
+- No `src/components/studio/` directory
+- No `src/types/studio.ts`
+- No imports from `@/types/studio`, `@/components/studio/`, or `@/hooks/use-studio`
+- Sidebar does not hardcode `/skill/` routes
+- Generic skill routes exist at `src/app/skill/[skillSlug]/`
+- `InboxItem` type includes `skillSlug` and `skillHasViews` fields
+- Workspaces page resolves skill views for routing
+- Inbox page routes to skill views when available
+- Generic workspace detail page redirects to skill views
 
 ---
 
@@ -1744,6 +1893,22 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 4. **Timeout**: Execution is race'd against a configurable timeout
 5. **Dispose**: Sandbox is cleaned up after execution
 
+#### Execution Mode Routing
+
+Skills declare an `executionMode` in their manifest that determines runtime orchestration:
+
+| Mode | Router Path | Description |
+|------|-------------|-------------|
+| `declarative` (default) | `executeSkillModule()` | Single invocation, no loop, no `host.run` |
+| `flow` | `executeFlowSkill()` | Step-driven with WorkspaceRun lifecycle: pause, checkpoint, user input |
+| `agentic` | `executeAgenticSkill()` | Supervised sub-run: step budgets, auto-checkpoints, role tracking |
+
+The `routeSkillExecution()` function dispatches to the appropriate engine based on `manifest.executionMode`. Flow and agentic skills receive `host.run` with lifecycle methods (pause, requestInput, checkpoint, reportStep). Agentic skills are bounded by `agenticConfig.maxStepsPerRun` (hard limit) and `agenticConfig.defaultStepBudget` (auto-checkpoint at boundary). When `maxStepsPerRun` is `null`, the runtime applies a hard ceiling of 1000 steps (`RUNTIME_MAX_STEPS_CEILING`) to prevent runaway execution. The main runtime always remains the top-level supervisor.
+
+Agentic skills integrate with runtime primitives through the expanded `host.workspace` API: `createArtifact` (with `createdByRole`, `parentArtifactId`, auto-populated `createdByRunId`), `updateArtifact`, `listArtifacts`, `setRole`, `setPhase`, and `attachApprovalRef`. The `WorkspaceRun` record carries `supportsBackgroundExecution` from `agenticConfig` so the scheduler and UI can make background execution decisions. Role transitions emit dedicated `run.role_changed` events alongside standard progress events for explicit auditability.
+
+The core agent prompt (`src/lib/runtime/core-agent-prompt.ts`) includes a **Skill Execution Modes** section that teaches the main agent about all three modes, the ownership model, agentic skill supervision, user communication patterns, safe operation framing, result state handling (budget_exceeded, paused, waiting_input, timeout, failed with recovery), workspace/run semantics, timeout awareness, role-based behavior framing, and secret placeholder rules for skill bindings. The `SkillRegistry.summaries()` method exposes `executionMode`, `supportsBackgroundExecution`, `supportsRoleBasedExecution`, and `bridgeRequirement` so the agent can reason about installed skills at runtime.
+
 ### Services
 
 | Service | File | Purpose |
@@ -1752,6 +1917,10 @@ Skills execute as TypeScript modules in a sandboxed environment via `executeSkil
 | `SkillAuthoringService` | `src/lib/skills/skill-authoring-service.ts` | Create, edit, version, mark authorship, delete drafts |
 | `SkillRegistry` | `src/lib/skills/skill-registry.ts` | Register/resolve active skills by ID, name, capability |
 | `SkillModuleExecutor` | `src/lib/skills/skill-module-executor.ts` | Execute skill modules in sandbox with host capabilities |
+| `ExecutionModeRouter` | `src/lib/skills/execution-mode-router.ts` | Route skill execution by manifest executionMode (declarative/flow/agentic) |
+| `FlowExecutionEngine` | `src/lib/skills/flow-execution-engine.ts` | Step-driven flow execution with WorkspaceRun lifecycle integration |
+| `AgenticExecutionEngine` | `src/lib/skills/agentic-execution-engine.ts` | Supervised agentic sub-run with step budgets, checkpoints, role tracking |
+| `ExecutionSignals` | `src/lib/skills/execution-signals.ts` | Sentinel errors for pause/input/budget control flow in flow/agentic engines |
 | `SkillLifecycleService` | `src/lib/skills/skill-lifecycle-service.ts` | Activate, disable, enable skills |
 | `SkillImportExportService` | `src/lib/skills/skill-import-export-service.ts` | Export/import JSON packages |
 | `SkillCompatibilityService` | `src/lib/skills/skill-compatibility-service.ts` | Check environment compatibility |
@@ -2033,6 +2202,52 @@ Marketplace operations are registered as tool handlers in the `ToolRegistry`. Th
 
 ---
 
+## SkillWorkspace
+
+SkillWorkspace is a runtime primitive for skills that need persistent, multi-instance stateful contexts. It is owned by the runtime, not by the skill implementation.
+
+### Key Concepts
+
+- A skill may have zero, one, or many workspaces
+- Workspaces are optional — many skills do not need them
+- Manifests declare workspace support via `workspaceSupport: 'none' | 'optional' | 'required'`
+- Workspace state is structured runtime data, not chat-history-only state
+- Workspaces are inspectable and resumable
+
+### Data Model
+
+- `SkillWorkspace` — persistent named instance with status, metadata, state, currentPhase, currentRole
+- `SkillWorkspaceArtifact` — structured artifact with review/approval status
+- `SkillWorkspaceApprovalRef` — links a workspace to an approval request
+
+### Runtime Operations
+
+All operations are browser-side via `SkillWorkspaceOperations` interface:
+
+`create`, `list`, `get`, `update`, `archive`, `pause`, `resume`, `setCurrentPhase`, `setCurrentRole`, `listArtifacts`, `createArtifact`, `updateArtifact`, `listApprovalRefs`, `attachApprovalRef`
+
+### Tool Handler
+
+The `workspace_manage` runtime tool exposes all 14 workspace operations to the agent via an action-discriminated interface (same pattern as `scheduler_manage`). Registered automatically in `registerDefaultTools` when the three workspace repositories are available.
+
+### Current Workspace Context
+
+`ToolExecutionContext` includes an optional `workspaceId` field, allowing tool handlers to know which workspace is active during execution. This is runtime state, not chat-history inference.
+
+### Files
+
+| Path | Purpose |
+|------|---------|
+| `src/types/skill-workspace.ts` | Domain types |
+| `src/types/skill-workspace-operations.ts` | Operations contract interface |
+| `src/lib/skill-workspace/skill-workspace-service.ts` | Service implementation |
+| `src/lib/db/repositories/skill-workspace*.repository.ts` | Dexie persistence |
+| `src/lib/db/records/skill-workspace-records.ts` | DB record types |
+| `src/lib/db/mappers/skill-workspace.mapper.ts` | Record ↔ domain mappers |
+| `src/lib/tools/handlers/runtime/workspace-manage.ts` | Runtime tool handler |
+
+---
+
 ## Skills UI
 
 The skills UI is accessible via the `/skills` route and the sidebar navigation. It uses a single-page, right-panel detail architecture with three left-panel tabs and a mode-aware detail pane.
@@ -2276,6 +2491,8 @@ Settings UI → McpRegistry → McpConnectionManager → MCP SDK Client
 | `McpAuditService` | `src/lib/mcp/audit/mcp-audit-service.ts` | Arg sanitization + result summarization |
 | `McpListToolsHandler` | `src/lib/tools/handlers/runtime/mcp-list-tools.ts` | Agent discovery tool (`mcp_list_tools`) |
 
+`McpRegistry` rejects duplicate MCP servers by normalized URL, so the same endpoint cannot be added twice through Settings or agent-driven server registration. Normalization trims whitespace, ignores URL fragments, and treats equivalent variants such as host casing or a trailing slash as the same endpoint.
+
 ### Tool Naming Convention
 
 MCP tools are registered with the name pattern `mcp_<serverName>_<toolName>`, e.g., `mcp_github_list_prs`. Names are sanitized to match `^[a-z][a-z0-9_]*$`.
@@ -2328,6 +2545,18 @@ Both layers are merged by `McpConnectionManager.resolveHeaders()` before transpo
 Skills can declare MCP requirements:
 - `requiredMcpServers`: servers that must be connected
 - `requiredMcpTools`: specific tools that must be available
+
+Skills can declare platform and bridge requirements:
+- `supportedPlatforms`: array of `BridgePlatform` (`"macos"`, `"windows"`, `"linux"`). Empty or absent means all platforms.
+- `bridgeRequirement`: `"never"` (default), `"optional"`, or `"required"`. Controls whether the OS Loop Bridge must be connected.
+
+Platform is resolved using bridge system info when available, with browser user-agent fallback. Incompatible skills are blocked from installation. Bridge-required skills are blocked from execution when the bridge is not connected.
+
+Skills declaring `compatibilityRequirements` with bridge capability names (e.g., `system_tools`, `filesystem`, `mcp_proxy`) are validated against the bridge's reported capabilities. If the bridge is not connected or lacks a required capability, the skill is marked incompatible.
+
+#### Tray Prompt Flow
+
+When the bridge has tray mode enabled (default), command execution and tool installation requests that don't match a whitelist rule are shown as approval prompts in the system tray. The user can approve (once or with whitelisting) or reject. Tool installations always prompt — they are never auto-whitelisted.
 
 ---
 
@@ -2390,6 +2619,161 @@ All outputs are sanitized before returning to external clients:
 ### Events
 
 6 MCP server event types: `mcp-server.started`, `mcp-server.stopped`, `mcp-server.tool.called`, `mcp-server.tool.denied`, `mcp-server.resource.read`, `mcp-server.resource.denied`
+
+---
+
+## OS Loop Bridge (Optional Native Companion)
+
+The OS Loop Bridge is an optional native desktop application that extends the browser-based web app with OS-level capabilities: MCP stdio/custom server proxy, native filesystem access, sleep prevention (awake), system information, system tool discovery/installation, and command execution. The bridge is entirely optional — the web app functions fully without it.
+
+### Architecture
+
+```
+Web App (browser)
+       │
+       ├── Bridge Discovery (checks configured port 47832 by default)
+       │         │
+       │         ▼
+       ├── Session Manager (handshake + token refresh)
+       │         │
+       │         ▼
+       ├── HTTP Client (typed methods for all bridge API routes)
+       │         │
+       │         ▼
+       ├── WebSocket Event Source (ws://127.0.0.1:{port}/ws/v1/events)
+       │         │
+       │         ▼
+       └── Event Relay → RuntimeEventBus (maps bridge events to existing runtime events)
+```
+
+### Protocol
+
+- **Version**: `osloop.bridge.v1`
+- **Discovery**: Single health probe at `http://127.0.0.1:{configuredPort}/api/v1/health` using the persisted configured port (`47832` by default). There is no port scanning.
+- **Custom protocol**: `osloop://` for open/focus/ensure-server/settings (not main transport)
+- **Auth**: Session token via `X-OSLOOP-BRIDGE-TOKEN` header
+- **WebSocket**: 33 event types for MCP, awake, filesystem, system tools, system commands, bridge jobs, and session lifecycle
+- **Origins**: `localhost`/`127.0.0.1` in dev; `https://osloop.ai` and `https://www.osloop.ai` in prod
+
+### Modules
+
+| Module | Path | Description |
+|---|---|---|
+| Contracts | `src/lib/bridge/contracts/` | Canonical TypeScript types matching the exact bridge protocol |
+| Config | `src/lib/bridge/config/` | Persisted bridge port validation plus exact health/handshake/refresh URL builders |
+| Discovery | `src/lib/bridge/discovery/` | Single-port health probe for the configured bridge port (returns `protocolMatch` flag) |
+| Session | `src/lib/bridge/session/` | Handshake, token management, auto-refresh at 80% TTL |
+| HTTP Client | `src/lib/bridge/client/` | Typed methods for all bridge API routes |
+| Event Source | `src/lib/bridge/events/` | WebSocket event handling + relay to RuntimeEventBus |
+| Protocol Launch | `src/lib/bridge/protocol/` | Custom protocol launch (`osloop://open`, `focus`, `settings`, `ensure-server`) |
+| Runtime | `src/lib/bridge/runtime/` | Orchestrator + MCP adapter for bridge-proxied servers |
+| Store | `src/stores/bridge-store.ts` | Zustand store with persisted bridge management state, runtime activation status, reconnect loop, and protocol launch actions |
+
+The root app provider (`src/components/layout/providers.tsx`) creates a single `bridgeStore` and publishes it through `BridgeStoreContext`, so Settings bridge panels and other bridge-aware UI consume the same discovery/session/capability state.
+
+The bridge HTTP client accepts either a bare bridge origin (`http://127.0.0.1:47832`) or the handshake-returned `session.httpBaseUrl` (`http://127.0.0.1:47832/api/v1`) and normalizes route joining so `/api/v1` is never duplicated.
+
+### Bridge Status Model
+
+The bridge runtime now tracks two complementary layers of state:
+
+1. `bridgeStatus: BridgeStatus` for transport/protocol health.
+2. `activationState: BridgeActivationState` for user-facing bridge management lifecycle.
+
+`bridgeStatus` retains the semantic protocol states below:
+
+| Status | Meaning |
+|---|---|
+| `unknown` | Initial state, no discovery attempted |
+| `not_installed` | Discovery completed, no bridge found on the configured port |
+| `not_running` | Reserved for installed-but-unavailable bridge semantics |
+| `available` | Bridge healthy, session active |
+| `outdated` | Bridge found but protocol version mismatches |
+| `handshake_failed` | Bridge found but handshake returned error |
+| `session_expired` | Session token expired |
+
+`activationState` exposes the management/runtime semantics used by the Settings UI and reconnect logic:
+
+| Activation State | Meaning |
+|---|---|
+| `not_configured` | User has never explicitly connected/configured the bridge from the web UI |
+| `connecting` | Explicit user-driven connect/activate flow is in progress |
+| `connected` | Bridge session is active and managed |
+| `reconnecting` | Managed bridge is being woken with `osloop://ensure-server` and retried on the persisted port |
+| `disconnected` | Bridge was previously configured and auto-reconnect remains enabled, but the session is currently detached |
+| `manually_disconnected` | Web app detached from the bridge and stopped auto-reconnect without shutting down the local bridge process |
+
+### Bridge Management State & Reconnect
+
+The bridge store persists a bridge management record with:
+
+- `configuredPort`
+- `bridgeConfiguredByUser`
+- `autoReconnectEnabled`
+
+Behavior:
+
+- Explicit **Connect Bridge** actions persist the configured port, set `bridgeConfiguredByUser = true`, and enable `autoReconnectEnabled = true`.
+- If the bridge was never configured by the user, the web app does **not** start the reconnect loop.
+- If the bridge was configured and auto reconnect is enabled, runtime disconnects trigger a periodic reconnect loop.
+- The reconnect loop uses `osloop://ensure-server`, waits briefly for the native bridge to wake, then retries bridge health + handshake on the persisted configured port.
+- **Disconnect Bridge** is a web-side detach only: it marks the runtime disconnected, preserves the configured port, and disables further reconnect attempts without killing the local bridge app. Manual disconnect stops auto reconnect immediately.
+
+A `loading: boolean` flag indicates when scan/connect is in progress. The pure `deriveBridgeStatus()` function still maps discovery result + session state + error code to the protocol status layer.
+
+### API Routes
+
+Unauthenticated: health, handshake, refresh. Authenticated: bridge info, capabilities, MCP CRUD + call, awake status/acquire/release, filesystem targets/select/read/write, system info, system tools list/locate/install, system commands execute/runs/terminate.
+
+### Bridge Capability Routing
+
+The runtime can route capabilities through either the browser-native implementation or the bridge desktop companion, based on per-domain preferences stored in `AgentSettings.bridgeCapabilityPreferences`.
+
+| Domain | Browser Fallback | Bridge Backend | Preference Key |
+|---|---|---|---|
+| MCP | SSE / Streamable HTTP | Bridge MCP proxy (stdio/custom support) | `mcp` |
+| Awake | `navigator.wakeLock` | Bridge native sleep prevention | `awake` |
+| Filesystem | File System Access API | Bridge native filesystem | `filesystem` |
+| System Info | `navigator.platform` / `userAgent` (limited) | Full OS info via bridge | `system_info` capability |
+| System Tools | Unavailable | Tool discovery, install, command exec | `system_tools` capability |
+| Install Recipes | Unavailable | Curated install recipes for known tools | `tool_install_recipes` capability |
+
+**Preference values:** `'auto'` (default — browser first, bridge fallback), `'prefer_bridge'`, `'prefer_browser'`.
+
+**MCP auto mode:** servers with `browserCompatibility: 'incompatible'` are automatically routed through bridge proxy. CORS failures on browser_direct trigger automatic fallback to bridge_proxy.
+
+**Scheduling** is fully owned by the web runtime (browser reconciler + IndexedDB). The bridge does not participate in scheduling.
+
+**Routers:** `src/lib/capabilities/wake-lock/wake-lock-router.ts`, `src/lib/capabilities/filesystem/filesystem-router.ts`, `src/lib/mcp/routing/mcp-transport-router.ts`.
+
+**Bridge tool handlers:** `bridge_get_status`, `bridge_get_capabilities`, `bridge_open_app`, `bridge_get_download_link`, `bridge_get_recommendation_for_task`, `system_get_os_info`, `system_list_tools`, `system_locate_tools`, `system_install_tool`, `system_execute_command`, `system_list_command_runs`, `system_get_command_run`, `system_terminate_command_run`, `system_list_install_recipes`, `system_resolve_install_recipe` (in `src/lib/tools/handlers/runtime/`).
+
+**Tool install recipes:** The bridge provides a curated catalog of install recipes for known developer tools via `GET /api/v1/system/tools/recipes` and `POST /api/v1/system/tools/recipes/resolve`. Recipes are platform- and architecture-aware and specify package manager commands, version strategies, and verification commands. The resolve endpoint returns a concrete install command for the current environment or a structured failure reason (`tool_not_found`, `platform_not_supported`, `architecture_not_supported`, `no_compatible_install_method`). The `tool_install_recipes` bridge capability must be present for recipe actions. Install strategy modes: `recipe_required` (only curated recipes allowed), `prefer_recipe_fallback_custom` (try recipe first, fall back to custom proposal), `custom_only` (direct install proposal). Default behavior: prefer recipe resolution for known tools; custom proposals remain possible for unknown tools but are approval-gated.
+
+### Bridge Agent Awareness
+
+The agent runtime is fully bridge-aware. The capability snapshot includes bridge state (status, version, capabilities, port, session validity, connection status) plus derived fields: `toolInstallationPossible`, `commandExecutionPossible`, and `osInfoSource` ('bridge' | 'browser_fallback'). The core agent prompt includes a dedicated `## OS Loop Bridge` section that:
+- Explains what the bridge is and when it's useful (MCP proxy, awake, filesystem, system tool discovery, tool installation, command execution)
+- Instructs the agent to use bridge tools to check status, get recommendations, offer downloads, and launch the app
+- Provides behavioral rules by recommendation level (required/recommended/optional)
+- Shows current bridge connection status dynamically
+- Includes a `### System Capabilities` subsection describing tool discovery, installation, command execution, and OS info resolution
+- Instructs the agent that tool installation and command execution always require user authorization
+- Instructs the agent that periodic tasks using system tools require approval at creation/modification time
+- Includes bridge rejection recovery guidance: when the bridge rejects an operation, the agent explains the rejection, offers alternatives, and continues helping
+- Includes timeout guidance: default 300s, adjustable via timeoutMs for long-running operations
+- When bridge is absent, explains what capabilities require the bridge and directs to `bridge_get_download_link`
+- Instructs the agent to reason about the OS (via `system_get_os_info`) before proposing install methods or tool variants
+
+**Capability snapshot:** `src/lib/runtime/runtime-capability-snapshot.ts` — includes `toolInstallationPossible` (bridge + system_tools), `commandExecutionPossible` (bridge + system_tools), `osInfoSource` ('bridge' when system_info available, 'browser_fallback' otherwise). The formatted prompt includes Tool Installation/Command Execution availability with authorization note and OS Info Source.
+
+**Recommendation model:** `src/lib/bridge/recommendation/bridge-recommendation.ts` — pure function `computeBridgeRecommendation()` returns `optional`, `recommended`, or `required` based on task context (MCP incompatibility, long-running tasks, filesystem needs, tool installation, command execution, local tool discovery, OS detection) and current bridge state. Tool install/execute/discovery without bridge → required. OS detection without bridge → recommended (browser fallback exists).
+
+**Explanation copy:** `src/lib/bridge/bridge-explanation.ts` — reusable user-facing text shared between agent prompt and UI. Includes `systemToolCapabilities` and `authorizationNote` keys.
+
+### Contract Document
+
+See [`docs/osloop-bridge-contract.md`](./docs/osloop-bridge-contract.md) for the full bridge protocol specification.
 
 ---
 
@@ -2578,7 +2962,7 @@ The agent can programmatically manage scheduled tasks via the `scheduler_manage`
 
 ### Observability Model
 
-All runtime activity is captured as structured events (32 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
+All runtime activity is captured as structured events (90 event types) emitted through the `RuntimeEventBus`. Events are persisted to IndexedDB (`runtimeEventLogs` table) asynchronously alongside `agentRuns` and `agentRunSteps` tables. This provides full execution traceability without any remote dependency.
 
 Event categories:
 - **Run lifecycle**: `run.created`, `run.status`, `run.completed`, `run.failed`, `run.paused`, `run.resumed`
@@ -2743,4 +3127,7 @@ Phase 23 complete: marketplace UI refactor for repository-based architecture —
 Phase 24 complete: browser OAuth flow for skills — real popup-based OAuth authorization_code flow with PKCE (RFC 7636), cryptographic state validation, token exchange, /oauth/callback page, origin-validated postMessage, popup-close detection, 5-minute timeout, browser flow initiator wired into ChatRuntimeRunner and SkillStore — 20 new OAuth tests across 2 test files, 2085 total tests across 216 test files.
 Phase 25 complete: browser OAuth flow hardening — wired real vault binding resolution (resolveBinding from vault-management-service) into ChatRuntimeRunner and SkillStore (replacing throwing stubs), switched browser runtime to persistent OAuth token store (createPersistentOAuthTokenStore, IndexedDB + vault encryption, per-skill scoping), added popup blocker detection (immediate fail-fast on window.open returning null), added binding resolution + persistent store + popup blocker tests — 5 new tests across 2 test files, 2090 total tests across 217 test files.
 Phase 26 complete: provider-agnostic OAuth resolution in skill generation — new oauth-provider-resolution-service with well-known provider registry (15 providers: Google, GitHub, Microsoft, Slack, Spotify, Dropbox, Twitter/X, Discord, Facebook, LinkedIn, Notion, Atlassian, Zoom, Stripe, Twitch), automatic enrichment of incomplete OAuth manifests from registry, smart retry logic (OAuth gaps → user clarification, non-OAuth errors → LLM retry), extended tool response contract (success | needs_user_input | error), generateSkillWithContext for retry with user-provided OAuth data, strengthened validation (permission scope and OAuth scopes array must be non-empty), updated generation prompt with OAuth rules — 29 new resolution service tests + 13 new generation service tests, 2169 total tests across 219 test files.
+Phase 27 complete: OS Loop Bridge integration contract — canonical bridge protocol types, single-port discovery (configured port, default `47832`), session management (handshake + auto-refresh), typed HTTP client for all bridge API routes, WebSocket event source with reconnect, event relay to RuntimeEventBus, Zustand bridge store, runtime orchestrator with MCP adapter, contract documentation — 107 new tests across 7 test files.
+Phase 28 complete: Bridge status model, protocol launch & store integration — semantic BridgeStatus type (unknown/not_installed/not_running/available/outdated/handshake_failed/session_expired) with pure deriveBridgeStatus mapping function, custom protocol launch functions (osloop://open, focus, settings, ensure-server) with DI for testability, discovery protocolMatch flag for outdated detection, bridge store upgraded to BridgeStatus + loading flag + protocol launch actions — 30 new tests across 10 test files, 3621 total tests across 350 test files.
+Recipe-first install logic complete: install decision module (`resolveInstallDecision` with recipe-first/custom-fallback/error decision tree), `installSource` field threaded through system_install_tool handler → policy rules (custom = elevated sensitivity) → approval metadata → approval UI (Curated Recipe / Custom Install badges) → periodic task scope (`allowedInstallSources`), README updated — 17 new tests across 4 test files, 4003 total tests across 397 test files.
 Architecture documentation is locked.

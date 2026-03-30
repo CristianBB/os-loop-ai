@@ -231,15 +231,19 @@ export function McpServersSection() {
   const handleAdd = useCallback(async () => {
     if (!newName.trim() || !newUrl.trim()) return;
 
-    await addServer({
-      name: newName.trim(),
-      url: newUrl.trim(),
-      transportType: newTransport,
-      enabled: true,
-      headers: headersToRecord(newHeaders),
-      credentialBindingIds: [],
-      reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
-    });
+    try {
+      await addServer({
+        name: newName.trim(),
+        url: newUrl.trim(),
+        transportType: newTransport,
+        enabled: true,
+        headers: headersToRecord(newHeaders),
+        credentialBindingIds: [],
+        reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
+      });
+    } catch {
+      return;
+    }
 
     setNewName('');
     setNewUrl('');
@@ -268,12 +272,16 @@ export function McpServersSection() {
   const handleSaveEdit = useCallback(async () => {
     if (!editingServerId || !editName.trim() || !editUrl.trim()) return;
 
-    await updateServer(editingServerId, {
-      name: editName.trim(),
-      url: editUrl.trim(),
-      transportType: editTransport,
-      headers: headersToRecord(editHeaders),
-    });
+    try {
+      await updateServer(editingServerId, {
+        name: editName.trim(),
+        url: editUrl.trim(),
+        transportType: editTransport,
+        headers: headersToRecord(editHeaders),
+      });
+    } catch {
+      return;
+    }
 
     setEditingServerId(null);
   }, [editingServerId, editName, editUrl, editTransport, editHeaders, updateServer]);

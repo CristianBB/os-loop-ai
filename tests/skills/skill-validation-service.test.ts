@@ -203,4 +203,245 @@ describe('validateSkillDraft', () => {
       expect(result.warnings).toHaveLength(0);
     });
   });
+
+  // --- Missing explicit fields warnings ---
+
+  describe('missing explicit fields warnings', () => {
+    it('warns when executionMode is missing', () => {
+      const draft = makeSkillDraft({
+        manifest: {
+          capabilities: ['test'],
+          inputSchema: { type: 'object' },
+          outputSchema: { type: 'object' },
+        },
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.warnings.some((w) => w.includes('executionMode') && w.includes('not explicitly declared'))).toBe(true);
+    });
+
+    it('warns when agenticConfig is missing', () => {
+      const draft = makeSkillDraft({
+        manifest: {
+          capabilities: ['test'],
+          inputSchema: { type: 'object' },
+          outputSchema: { type: 'object' },
+          executionMode: 'declarative',
+        } as any,
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.warnings.some((w) => w.includes('agenticConfig') && w.includes('not explicitly declared'))).toBe(true);
+    });
+
+    it('warns when workspaceSupport is missing', () => {
+      const draft = makeSkillDraft({
+        manifest: {
+          capabilities: ['test'],
+          inputSchema: { type: 'object' },
+          outputSchema: { type: 'object' },
+        },
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.warnings.some((w) => w.includes('workspaceSupport') && w.includes('not explicitly declared'))).toBe(true);
+    });
+
+    it('produces no missing-field warnings when all fields are explicit', () => {
+      const draft = makeSkillDraft();
+      const result = validateSkillDraft(draft, deps());
+      const implicitWarnings = result.warnings.filter((w) => w.includes('not explicitly declared'));
+      expect(implicitWarnings).toHaveLength(0);
+    });
+  });
+
+  // --- executionMode and agenticConfig validation ---
+
+  describe('executionMode and agenticConfig validation', () => {
+    const validAgenticConfig = {
+      enabled: true,
+      requiresWorkspace: false,
+      supportsBackgroundExecution: false,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: null,
+      defaultStepBudget: null,
+    };
+
+    it('passes with no executionMode (backward compat)', () => {
+      const draft = makeSkillDraft();
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+    });
+
+    it('passes with executionMode declarative and no agenticConfig', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({ executionMode: 'declarative' }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+    });
+
+    it('passes with executionMode flow and no agenticConfig', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({ executionMode: 'flow' }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+    });
+
+    it('passes with executionMode agentic and valid agenticConfig', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: validAgenticConfig,
+          workspaceSupport: 'optional',
+          longRunningSupport: 'optional',
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+    });
+
+    it('fails with invalid executionMode string', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({ executionMode: 'reactive' as any }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('executionMode'))).toBe(true);
+    });
+
+    it('fails when declarative has agenticConfig.enabled true', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'declarative',
+          agenticConfig: validAgenticConfig,
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('declarative') && e.includes('agenticConfig'))).toBe(true);
+    });
+
+    it('fails when flow has agenticConfig.enabled true', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'flow',
+          agenticConfig: validAgenticConfig,
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('flow') && e.includes('agenticConfig'))).toBe(true);
+    });
+
+    it('fails when agentic has no agenticConfig', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({ executionMode: 'agentic' }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('agentic') && e.includes('agenticConfig'))).toBe(true);
+    });
+
+    it('fails when agentic has agenticConfig.enabled false', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: { ...validAgenticConfig, enabled: false },
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('agentic') && e.includes('enabled'))).toBe(true);
+    });
+
+    it('fails when agenticConfig.requiresWorkspace is true but workspaceSupport is not required', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: { ...validAgenticConfig, requiresWorkspace: true },
+          workspaceSupport: 'optional',
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('requiresWorkspace') && e.includes('workspaceSupport'))).toBe(true);
+    });
+
+    it('warns when flow but workspaceSupport is none', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'flow',
+          workspaceSupport: 'none',
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+      expect(result.warnings.some((w) => w.includes('flow') && w.includes('workspaceSupport'))).toBe(true);
+    });
+
+    it('warns when agentic but workspaceSupport is none', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: validAgenticConfig,
+          workspaceSupport: 'none',
+          longRunningSupport: 'optional',
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+      expect(result.warnings.some((w) => w.includes('agentic') && w.includes('workspaceSupport'))).toBe(true);
+    });
+
+    it('warns when agentic but longRunningSupport is none', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: validAgenticConfig,
+          workspaceSupport: 'optional',
+          longRunningSupport: 'none',
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(true);
+      expect(result.warnings.some((w) => w.includes('agentic') && w.includes('longRunningSupport'))).toBe(true);
+    });
+
+    it('validates agenticConfig field types', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: {
+            enabled: true,
+            requiresWorkspace: 'yes' as any,
+            supportsBackgroundExecution: false,
+            supportsRoleBasedExecution: false,
+            maxStepsPerRun: null,
+            defaultStepBudget: null,
+          },
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('requiresWorkspace'))).toBe(true);
+    });
+
+    it('validates agenticConfig.maxStepsPerRun must be number or null', () => {
+      const draft = makeSkillDraft({
+        manifest: makeSkillManifest({
+          executionMode: 'agentic',
+          agenticConfig: {
+            enabled: true,
+            requiresWorkspace: false,
+            supportsBackgroundExecution: false,
+            supportsRoleBasedExecution: false,
+            maxStepsPerRun: 'unlimited' as any,
+            defaultStepBudget: null,
+          },
+        }),
+      });
+      const result = validateSkillDraft(draft, deps());
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('maxStepsPerRun'))).toBe(true);
+    });
+  });
 });

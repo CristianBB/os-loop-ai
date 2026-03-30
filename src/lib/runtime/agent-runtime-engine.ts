@@ -64,6 +64,14 @@ export function validateRunLineage(run: AgentRun): void {
  */
 const TOOL_POLICY_ACTION_MAP: Record<string, PolicyAction> = {
   mcp_request_add_server: 'mcp.request_add_server',
+  system_get_os_info: 'system.get_os_info',
+  system_list_tools: 'system.list_tools',
+  system_locate_tools: 'system.locate_tools',
+  system_install_tool: 'system.install_tool',
+  system_execute_command: 'system.execute_command',
+  system_terminate_command_run: 'system.terminate_command_run',
+  system_list_install_recipes: 'system.list_install_recipes',
+  system_resolve_install_recipe: 'system.resolve_install_recipe',
 };
 
 /**
@@ -75,6 +83,7 @@ function evaluateDomainToolPolicy(
   toolName: string,
   toolArgs: Record<string, unknown>,
   runId: UUIDv7,
+  bridgeActive?: boolean,
 ): PolicyDecision | null {
   const domainAction = TOOL_POLICY_ACTION_MAP[toolName];
   if (!domainAction) return null;
@@ -84,6 +93,7 @@ function evaluateDomainToolPolicy(
     toolArgs,
     agentRunId: runId,
     userInitiated: false,
+    bridgeActive,
   });
 
   // Only intercept deny/require_user_approval; 'allow' falls through to generic check
@@ -95,7 +105,7 @@ function evaluateDomainToolPolicy(
  * Builds gatedAction data for an approval request, enriching with domain-specific
  * metadata when applicable (e.g. mcpServerProposal for MCP server addition).
  */
-function buildGatedAction(
+export function buildGatedAction(
   toolCallId: string,
   toolName: string,
   args: Record<string, unknown>,
@@ -107,6 +117,26 @@ function buildGatedAction(
       name: args.name,
       url: args.url,
       transportType: args.transportType,
+      reason: args.reason,
+    };
+  }
+
+  if (toolName === 'system_install_tool') {
+    base.systemInstallProposal = {
+      toolId: args.toolId,
+      displayName: args.displayName,
+      installMethod: args.installMethod,
+      requestedVersion: args.requestedVersion ?? null,
+      reason: args.reason,
+      installSource: args.installSource ?? null,
+    };
+  }
+
+  if (toolName === 'system_execute_command') {
+    base.systemCommandProposal = {
+      command: args.command,
+      args: args.args,
+      workingDirectory: args.workingDirectory ?? null,
       reason: args.reason,
     };
   }
@@ -137,6 +167,7 @@ export interface AgentRuntimeEngineDeps {
   runtimeCapabilities?: RuntimeCapabilitySnapshot;
   checkpointWriter?: RunCheckpointRepository;
   abortSignal?: AbortSignal;
+  activeWorkspaceId?: UUIDv7;
 }
 
 export interface RunResult {
@@ -168,7 +199,7 @@ export async function executeRun(
     tsGen,
   } = deps;
 
-  const maxIterations = deps.maxLoopIterations ?? 50;
+  const maxIterations = deps.maxLoopIterations ?? 100;
   const runId = idGen();
   const startedAt = tsGen();
   const runPerfStart = performance.now();
@@ -433,7 +464,7 @@ export async function executeRun(
         // Policy check via unified policy engine
         if (deps.policyEngine) {
           // Domain-specific policy (e.g. mcp.request_add_server) takes precedence
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', {
               toolName: toolCall.name,
               toolArgs: toolCall.args,
@@ -536,6 +567,7 @@ export async function executeRun(
           const result = await registration.handler.execute(toolCall.args, {
             runId,
             executionId: idGen(),
+            workspaceId: deps.activeWorkspaceId ?? null,
                       });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
 
@@ -722,6 +754,7 @@ export async function executeRunFromCheckpoint(
   predecessorRunId: UUIDv7,
   trigger: RunTrigger = 'recovery',
   bypassApprovalToolCallIds: Set<string> = new Set(),
+  deniedToolCallIds: Set<string> = new Set(),
 ): Promise<RunResult> {
   // Validate checkpoint consistency before proceeding
   const validation = validateCheckpointConsistency(checkpoint);
@@ -741,7 +774,7 @@ export async function executeRunFromCheckpoint(
     tsGen,
   } = deps;
 
-  const maxIterations = deps.maxLoopIterations ?? 50;
+  const maxIterations = deps.maxLoopIterations ?? 100;
   const runId = idGen();
   const startedAt = tsGen();
   const runPerfStart = performance.now();
@@ -879,6 +912,19 @@ export async function executeRunFromCheckpoint(
             continue;
           }
 
+          if (deniedToolCallIds.has(toolCall.id)) {
+            const denyMsg = 'The user denied execution of this command. Acknowledge the denial and inform the user.';
+            toolResults.push({ callId: toolCall.id, content: denyMsg, isError: true });
+            stepNumber++;
+            run.toolCallsExecuted = stepNumber;
+            const step: AgentRunStep = { id: idGen(), runId, stepNumber, toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.args, result: denyMsg, isError: true, startedAt: tsGen(), completedAt: tsGen() };
+            steps.push(step);
+            await runStepRepo.put(step);
+            allCompletedToolCallIds.add(toolCall.id);
+            eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: 'user-denied', toolName: toolCall.name, result: denyMsg, duration: 0 } });
+            continue;
+          }
+
           const registration = toolRegistry.resolveByName(toolCall.name);
           if (!registration) {
             toolResults.push({ callId: toolCall.id, content: `Tool "${toolCall.name}" not found`, isError: true });
@@ -891,7 +937,7 @@ export async function executeRunFromCheckpoint(
           }
 
           if (deps.policyEngine) {
-            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+            const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
               ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
             if (policyDecision.outcome === 'deny') {
               const denyMsg = `Policy denied: ${policyDecision.message}`;
@@ -931,7 +977,7 @@ export async function executeRunFromCheckpoint(
           eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
 
           try {
-            const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
+            const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId, workspaceId: deps.activeWorkspaceId ?? null });
             const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
             eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
             toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });
@@ -1099,7 +1145,7 @@ export async function executeRunFromCheckpoint(
         }
 
         if (deps.policyEngine) {
-          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId)
+          const policyDecision = evaluateDomainToolPolicy(deps.policyEngine, toolCall.name, toolCall.args, runId, deps.runtimeCapabilities?.bridgeConnected)
             ?? deps.policyEngine.evaluate('tool.execute', { toolName: toolCall.name, toolArgs: toolCall.args, agentRunId: runId, userInitiated: false });
 
           if (policyDecision.outcome === 'deny') {
@@ -1143,7 +1189,7 @@ export async function executeRunFromCheckpoint(
         eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.started', payload: { toolId: registration.manifest.id, toolName: toolCall.name, args: toolCall.args } });
 
         try {
-          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId });
+          const result = await registration.handler.execute(toolCall.args, { runId, executionId: idGen(), policySet: agentState.policySet ?? null, predecessorRunId, workspaceId: deps.activeWorkspaceId ?? null });
           const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
           eventBus.emit({ eventId: idGen(), runId, timestamp: tsGen(), type: 'tool.completed', payload: { toolId: registration.manifest.id, toolName: toolCall.name, result, duration: Math.round(performance.now() - toolPerfStart) } });
           toolResults.push({ callId: toolCall.id, content: resultStr, isError: false });

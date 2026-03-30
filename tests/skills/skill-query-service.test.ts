@@ -31,6 +31,22 @@ const fullManifest: SkillManifest = {
   tools: [],
   lifecycleHooks: [],
   sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+  supportedPlatforms: [],
+  bridgeRequirement: 'never',
+  workspaceSupport: 'none',
+  workspaceSchemaVersion: null,
+  longRunningSupport: 'none',
+  userInputSupport: false,
+  artifactVersioningSupport: false,
+  executionMode: 'declarative',
+  agenticConfig: {
+    enabled: false,
+    requiresWorkspace: false,
+    supportsBackgroundExecution: false,
+    supportsRoleBasedExecution: false,
+    maxStepsPerRun: null,
+    defaultStepBudget: null,
+  },
 };
 
 function makeDef(overrides: Partial<SkillDefinition> & { id: ReturnType<typeof makeId>; slug: string }): SkillDefinition {
@@ -58,6 +74,7 @@ function makeVer(overrides: Partial<SkillVersion> & { id: ReturnType<typeof make
     manifest: fullManifest,
     moduleSource: 'export async function execute() { return { result: "ok" }; }',
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: null,
     secretRequirements: [],
     capabilitySummary: ['summarize'],

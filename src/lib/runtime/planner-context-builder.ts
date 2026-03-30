@@ -31,7 +31,14 @@ function buildSystemPreamble(
   const language = agentState.settings?.preferredLanguage ?? 'en';
   const onboardingStage = runtimeCapabilities?.onboardingStage ?? 'onboarding_complete';
 
-  parts.push(buildCoreAgentPrompt({ agentName, language, onboardingStage }));
+  parts.push(buildCoreAgentPrompt({
+    agentName,
+    language,
+    onboardingStage,
+    bridgeStatus: runtimeCapabilities?.bridgeRawStatus,
+    bridgeConnected: runtimeCapabilities?.bridgeConnected,
+    bridgeCapabilities: runtimeCapabilities?.bridgeCapabilities,
+  }));
 
   if (agentState.profile?.bio) {
     parts.push(`Bio: ${agentState.profile.bio}`);

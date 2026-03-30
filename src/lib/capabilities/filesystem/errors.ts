@@ -34,3 +34,24 @@ export class FilesystemAccessDeniedError extends Error {
     this.name = 'FilesystemAccessDeniedError';
   }
 }
+
+export class FilesystemRelinkUnavailableError extends Error {
+  readonly code = 'FILESYSTEM_RELINK_UNAVAILABLE' as const;
+
+  constructor(public readonly handleId: string) {
+    super(
+      `Handle "${handleId}" cannot be relinked in this browser. ` +
+      `The File System Access API is not available. Please re-open the file instead.`,
+    );
+    this.name = 'FilesystemRelinkUnavailableError';
+  }
+}
+
+export class FilesystemPickerCancelledError extends Error {
+  readonly code = 'FILESYSTEM_PICKER_CANCELLED' as const;
+
+  constructor() {
+    super('File picker was cancelled by the user');
+    this.name = 'FilesystemPickerCancelledError';
+  }
+}

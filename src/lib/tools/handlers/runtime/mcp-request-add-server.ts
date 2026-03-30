@@ -1,7 +1,10 @@
 import type { ToolManifest, UUIDv7, IsoDateString } from '@/types';
 import type { ToolHandler, ToolExecutionContext } from '../../tool-handler';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
-import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
+import {
+  DuplicateMcpServerUrlError,
+  type McpRegistry,
+} from '@/lib/mcp/registry/mcp-registry';
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 
 export interface McpRequestAddServerDeps {
@@ -75,19 +78,30 @@ export function createMcpRequestAddServerHandler(deps: McpRequestAddServerDeps):
       // Register and connect the server when MCP deps are available
       let serverId: string | undefined;
       if (deps.mcpRegistry) {
-        const config = await deps.mcpRegistry.registerServer({
-          name,
-          url,
-          transportType,
-          enabled: true,
-          headers,
-          credentialBindingIds: [],
-          reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
-        });
-        serverId = config.id;
+        try {
+          const config = await deps.mcpRegistry.registerServer({
+            name,
+            url,
+            transportType,
+            enabled: true,
+            headers,
+            credentialBindingIds: [],
+            reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
+          });
+          serverId = config.id;
 
-        if (deps.mcpConnectionManager) {
-          await deps.mcpConnectionManager.connect(config.id);
+          if (deps.mcpConnectionManager) {
+            await deps.mcpConnectionManager.connect(config.id);
+          }
+        } catch (error) {
+          if (error instanceof DuplicateMcpServerUrlError) {
+            return {
+              requested: false,
+              message: `Server "${error.existingServerName}" is already configured for this URL.`,
+              serverId: error.existingServerId,
+            };
+          }
+          throw error;
         }
       }
 

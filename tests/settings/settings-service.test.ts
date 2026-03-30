@@ -41,6 +41,11 @@ describe('settings-service', () => {
       expect(settings.syncPreferences.enabled).toBe(false);
       expect(settings.marketplacePreferences.autoUpdateInstalled).toBe(true);
     });
+
+    it('defaults bridgePort to 47832', () => {
+      const settings = getDefaultSettings(idGen, tsGen);
+      expect(settings.bridgePort).toBe(47832);
+    });
   });
 
   describe('loadSettings', () => {
@@ -81,6 +86,21 @@ describe('settings-service', () => {
       const settings = makeAgentSettings({
         compactionThresholds: { maxTurns: -1, maxTokenBudget: 8000, preserveRecentTurns: 10 },
       });
+      await expect(saveSettings(deps(), settings)).rejects.toThrow();
+    });
+
+    it('rejects settings with bridgePort below 1024', async () => {
+      const settings = makeAgentSettings({ bridgePort: 80 });
+      await expect(saveSettings(deps(), settings)).rejects.toThrow();
+    });
+
+    it('rejects settings with bridgePort above 65535', async () => {
+      const settings = makeAgentSettings({ bridgePort: 99999 });
+      await expect(saveSettings(deps(), settings)).rejects.toThrow();
+    });
+
+    it('rejects settings with non-integer bridgePort', async () => {
+      const settings = makeAgentSettings({ bridgePort: 47832.5 });
       await expect(saveSettings(deps(), settings)).rejects.toThrow();
     });
 

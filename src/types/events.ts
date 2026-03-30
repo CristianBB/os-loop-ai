@@ -76,7 +76,26 @@ export type RuntimeEventType =
   | 'mcp-server.resource.denied'
   | 'mcp.server_addition_requested'
   | 'policy.evaluated'
-  | 'environment.state.refreshed';
+  | 'environment.state.refreshed'
+  | 'system.tool.inventory.updated'
+  | 'system.tool.install.started'
+  | 'system.tool.install.progress'
+  | 'system.tool.install.completed'
+  | 'system.tool.install.failed'
+  | 'system.command.started'
+  | 'system.command.stdout'
+  | 'system.command.stderr'
+  | 'system.command.completed'
+  | 'system.command.failed'
+  | 'system.command.terminated'
+  | 'system.command.permission.prompted'
+  | 'system.command.permission.allowed_once'
+  | 'system.command.permission.allowed_and_whitelisted'
+  | 'system.command.permission.rejected'
+  | 'system.command.whitelist.updated'
+  | 'bridge.runtime.updated'
+  | 'bridge.job.updated'
+  | 'bridge.job.unrecoverable';
 
 // --- Payload interfaces for each event type ---
 
@@ -545,6 +564,115 @@ export interface EnvironmentStateRefreshedPayload {
   wakeLockActive: boolean;
 }
 
+// --- System event payloads ---
+
+export interface SystemToolInventoryUpdatedPayload {
+  runId: string;
+}
+
+export interface SystemToolInstallStartedPayload {
+  runId: string;
+  toolId: string;
+  displayName: string;
+}
+
+export interface SystemToolInstallProgressPayload {
+  runId: string;
+  toolId: string;
+  progress: number | null;
+  message: string;
+}
+
+export interface SystemToolInstallCompletedPayload {
+  runId: string;
+  toolId: string;
+  displayName: string;
+  version: string | null;
+}
+
+export interface SystemToolInstallFailedPayload {
+  runId: string;
+  toolId: string;
+  error: string;
+}
+
+export interface SystemCommandStartedPayload {
+  runId: string;
+  command: string;
+  args: string[];
+}
+
+export interface SystemCommandStdoutPayload {
+  runId: string;
+  chunk: string;
+}
+
+export interface SystemCommandStderrPayload {
+  runId: string;
+  chunk: string;
+}
+
+export interface SystemCommandCompletedPayload {
+  runId: string;
+  exitCode: number;
+}
+
+export interface SystemCommandFailedPayload {
+  runId: string;
+  error: string;
+  exitCode: number | null;
+}
+
+export interface SystemCommandTerminatedPayload {
+  runId: string;
+}
+
+// --- Command permission event payloads ---
+
+export interface SystemCommandPermissionPromptedPayload {
+  requestId: string;
+  command: string;
+  args: string[];
+  reason: string;
+}
+
+export interface SystemCommandPermissionAllowedOncePayload {
+  requestId: string;
+  runId: string;
+}
+
+export interface SystemCommandPermissionAllowedAndWhitelistedPayload {
+  requestId: string;
+  runId: string;
+  ruleId: string;
+}
+
+export interface SystemCommandPermissionRejectedPayload {
+  requestId: string;
+  code: string;
+  message: string;
+}
+
+export interface SystemCommandWhitelistUpdatedPayload {
+  action: 'added' | 'removed';
+  ruleId: string;
+}
+
+export interface BridgeRuntimeUpdatedPayload {
+  trayModeEnabled: boolean;
+  commandWhitelistCount: number;
+}
+
+export interface BridgeJobUpdatedPayload {
+  jobId: string;
+  status: string;
+}
+
+export interface BridgeJobUnrecoverablePayload {
+  jobId: string;
+  reason: string;
+}
+
 // --- Mapped type: event type string -> payload ---
 
 export interface RuntimeEventPayloadMap {
@@ -621,6 +749,25 @@ export interface RuntimeEventPayloadMap {
   'mcp.server_addition_requested': McpServerAdditionRequestedPayload;
   'policy.evaluated': PolicyEvaluatedPayload;
   'environment.state.refreshed': EnvironmentStateRefreshedPayload;
+  'system.tool.inventory.updated': SystemToolInventoryUpdatedPayload;
+  'system.tool.install.started': SystemToolInstallStartedPayload;
+  'system.tool.install.progress': SystemToolInstallProgressPayload;
+  'system.tool.install.completed': SystemToolInstallCompletedPayload;
+  'system.tool.install.failed': SystemToolInstallFailedPayload;
+  'system.command.started': SystemCommandStartedPayload;
+  'system.command.stdout': SystemCommandStdoutPayload;
+  'system.command.stderr': SystemCommandStderrPayload;
+  'system.command.completed': SystemCommandCompletedPayload;
+  'system.command.failed': SystemCommandFailedPayload;
+  'system.command.terminated': SystemCommandTerminatedPayload;
+  'system.command.permission.prompted': SystemCommandPermissionPromptedPayload;
+  'system.command.permission.allowed_once': SystemCommandPermissionAllowedOncePayload;
+  'system.command.permission.allowed_and_whitelisted': SystemCommandPermissionAllowedAndWhitelistedPayload;
+  'system.command.permission.rejected': SystemCommandPermissionRejectedPayload;
+  'system.command.whitelist.updated': SystemCommandWhitelistUpdatedPayload;
+  'bridge.runtime.updated': BridgeRuntimeUpdatedPayload;
+  'bridge.job.updated': BridgeJobUpdatedPayload;
+  'bridge.job.unrecoverable': BridgeJobUnrecoverablePayload;
 }
 
 // --- Generic typed event envelope ---
@@ -714,3 +861,22 @@ export type FilesystemHandleRevokedEvent = RuntimeEventOf<'filesystem.handle_rev
 export type McpServerAdditionRequestedEvent = RuntimeEventOf<'mcp.server_addition_requested'>;
 export type PolicyEvaluatedEvent = RuntimeEventOf<'policy.evaluated'>;
 export type EnvironmentStateRefreshedEvent = RuntimeEventOf<'environment.state.refreshed'>;
+export type SystemToolInventoryUpdatedEvent = RuntimeEventOf<'system.tool.inventory.updated'>;
+export type SystemToolInstallStartedEvent = RuntimeEventOf<'system.tool.install.started'>;
+export type SystemToolInstallProgressEvent = RuntimeEventOf<'system.tool.install.progress'>;
+export type SystemToolInstallCompletedEvent = RuntimeEventOf<'system.tool.install.completed'>;
+export type SystemToolInstallFailedEvent = RuntimeEventOf<'system.tool.install.failed'>;
+export type SystemCommandStartedEvent = RuntimeEventOf<'system.command.started'>;
+export type SystemCommandStdoutEvent = RuntimeEventOf<'system.command.stdout'>;
+export type SystemCommandStderrEvent = RuntimeEventOf<'system.command.stderr'>;
+export type SystemCommandCompletedEvent = RuntimeEventOf<'system.command.completed'>;
+export type SystemCommandFailedEvent = RuntimeEventOf<'system.command.failed'>;
+export type SystemCommandTerminatedEvent = RuntimeEventOf<'system.command.terminated'>;
+export type SystemCommandPermissionPromptedEvent = RuntimeEventOf<'system.command.permission.prompted'>;
+export type SystemCommandPermissionAllowedOnceEvent = RuntimeEventOf<'system.command.permission.allowed_once'>;
+export type SystemCommandPermissionAllowedAndWhitelistedEvent = RuntimeEventOf<'system.command.permission.allowed_and_whitelisted'>;
+export type SystemCommandPermissionRejectedEvent = RuntimeEventOf<'system.command.permission.rejected'>;
+export type SystemCommandWhitelistUpdatedEvent = RuntimeEventOf<'system.command.whitelist.updated'>;
+export type BridgeRuntimeUpdatedEvent = RuntimeEventOf<'bridge.runtime.updated'>;
+export type BridgeJobUpdatedEvent = RuntimeEventOf<'bridge.job.updated'>;
+export type BridgeJobUnrecoverableEvent = RuntimeEventOf<'bridge.job.unrecoverable'>;

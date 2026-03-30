@@ -43,15 +43,19 @@ export async function getSkillFamilyList(
     const instances = await deps.instanceRepo.getByDefinitionId(def.id);
 
     let latestVersion: string | null = null;
+    let latestVersionRecord = undefined as Awaited<ReturnType<typeof deps.versionRepo.get>>;
     if (def.latestVersionId) {
-      const ver = await deps.versionRepo.get(def.latestVersionId);
-      latestVersion = ver?.version ?? null;
+      latestVersionRecord = await deps.versionRepo.get(def.latestVersionId);
+      latestVersion = latestVersionRecord?.version ?? null;
     }
 
     const readyInstanceCount = instances.filter((i) => i.status === 'ready').length;
     const needsReconfigurationInstanceCount = instances.filter(
       (i) => i.status === 'needs_reconfiguration',
     ).length;
+
+    const hasViews = (latestVersionRecord?.manifest?.views?.length ?? 0) > 0
+      && latestVersionRecord?.uiModuleSource != null;
 
     results.push({
       skillDefinitionId: def.id,
@@ -65,6 +69,9 @@ export async function getSkillFamilyList(
       readyInstanceCount,
       needsReconfigurationInstanceCount,
       defaultInstanceId: def.defaultInstanceId,
+      workspaceSupport: latestVersionRecord?.manifest?.workspaceSupport ?? 'none',
+      hasViews,
+      bridgeRequirement: latestVersionRecord?.manifest?.bridgeRequirement ?? 'never',
       updatedAt: def.updatedAt,
     });
   }
@@ -102,6 +109,12 @@ export async function getSkillFamilyDetail(
     (i) => i.status === 'needs_reconfiguration',
   ).length;
 
+  // Resolve workspace support and views from latest version manifest
+  const latestVersionRecord = def.latestVersionId ? versionMap.get(def.latestVersionId) : undefined;
+  const workspaceSupport = latestVersionRecord?.manifest?.workspaceSupport ?? 'none';
+  const hasViews = (latestVersionRecord?.manifest?.views?.length ?? 0) > 0
+    && latestVersionRecord?.uiModuleSource != null;
+
   const family: SkillFamilyListItem = {
     skillDefinitionId: def.id,
     slug: def.slug,
@@ -114,6 +127,9 @@ export async function getSkillFamilyDetail(
     readyInstanceCount,
     needsReconfigurationInstanceCount,
     defaultInstanceId: def.defaultInstanceId,
+    workspaceSupport,
+    hasViews,
+    bridgeRequirement: latestVersionRecord?.manifest?.bridgeRequirement ?? 'never',
     updatedAt: def.updatedAt,
   };
 

@@ -38,6 +38,22 @@ const fullManifest: SkillManifest = {
   tools: [],
   lifecycleHooks: [],
   sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+  supportedPlatforms: [],
+  bridgeRequirement: 'never',
+  workspaceSupport: 'none',
+  workspaceSchemaVersion: null,
+  longRunningSupport: 'none',
+  userInputSupport: false,
+  artifactVersioningSupport: false,
+  executionMode: 'declarative',
+  agenticConfig: {
+    enabled: false,
+    requiresWorkspace: false,
+    supportsBackgroundExecution: false,
+    supportsRoleBasedExecution: false,
+    maxStepsPerRun: null,
+    defaultStepBudget: null,
+  },
 };
 
 describe.each(['dexie', 'in-memory'] as const)('skill-orchestration-helpers [%s]', (backend) => {
@@ -78,6 +94,7 @@ describe.each(['dexie', 'in-memory'] as const)('skill-orchestration-helpers [%s]
       manifest: fullManifest,
       moduleSource: 'export function execute() {}',
       compiledModule: null,
+      uiModuleSource: null,
       configSchema: null,
       secretRequirements: [],
       capabilitySummary: ['test'],

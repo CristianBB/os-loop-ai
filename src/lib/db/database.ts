@@ -30,6 +30,7 @@ import type {
   McpServerConfig,
   McpCapabilityCacheRecord,
 } from '@/types';
+import type { CommandWhitelistEntry } from '@/types';
 import type { McpServerExposureConfig } from './repositories/interfaces';
 import type {
   SkillDefinitionRecord,
@@ -38,6 +39,18 @@ import type {
   SecretBindingRecord,
   SkillNormalizationAuditRecordRow,
 } from './records/skill-records';
+import type {
+  SkillWorkspaceRecord,
+  SkillWorkspaceArtifactRecord,
+  SkillWorkspaceApprovalRefRecord,
+} from './records/skill-workspace-records';
+import type {
+  WorkspaceRunRecord,
+  UserInputRequestRecord,
+  BridgeJobRefRecord,
+  WorkspaceRunCheckpointRecord,
+  WorkspaceRunEventRecord,
+} from './records/workspace-run-records';
 import { SCHEMA_VERSIONS } from './schema';
 import { MIGRATIONS } from './migrations';
 
@@ -77,6 +90,15 @@ export class AppDatabase extends Dexie {
   mcpServerConfigs!: Table<McpServerConfig, string>;
   mcpCapabilityCache!: Table<McpCapabilityCacheRecord, string>;
   mcpServerExposureConfigs!: Table<McpServerExposureConfig, string>;
+  commandWhitelistEntries!: Table<CommandWhitelistEntry, string>;
+  skillWorkspaces!: Table<SkillWorkspaceRecord, string>;
+  skillWorkspaceArtifacts!: Table<SkillWorkspaceArtifactRecord, string>;
+  skillWorkspaceApprovalRefs!: Table<SkillWorkspaceApprovalRefRecord, string>;
+  workspaceRuns!: Table<WorkspaceRunRecord, string>;
+  userInputRequests!: Table<UserInputRequestRecord, string>;
+  bridgeJobRefs!: Table<BridgeJobRefRecord, string>;
+  workspaceRunCheckpoints!: Table<WorkspaceRunCheckpointRecord, string>;
+  workspaceRunEvents!: Table<WorkspaceRunEventRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

@@ -9,6 +9,7 @@ import {
   disableMarketplaceSkill,
   forkSkill,
   preparePublicationPayload,
+  searchRepositories,
   type MarketplaceServiceDeps,
 } from '@/lib/marketplace/marketplace-service';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
@@ -28,6 +29,7 @@ import {
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import type { RepositorySourceRepository } from '@/lib/db/repositories/interfaces';
 import type { RepositorySkillArtifacts, RepositoryMetadata, RepositorySkillEntry, RepositorySourceKind } from '@/types/marketplace-repository';
+import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
 
 let idCounter = 0;
 const mockIdGen = (): UUIDv7 =>
@@ -981,5 +983,149 @@ describe('source-aware install/update/fork flows', () => {
     await expect(
       installFromRepository(deps, 'any-source', 'some-skill', '1.0.0', rejection),
     ).rejects.toThrow(/rejected/i);
+  });
+});
+
+// --- Platform & bridge compatibility ---
+
+function makePlatformDeps(overrides: Partial<SkillPlatformDeps> = {}): SkillPlatformDeps {
+  return {
+    getBridgeActivationState: () => 'connected',
+    getBridgePlatform: () => 'macos',
+    getBrowserPlatform: () => 'macos',
+    getBridgeCapabilities: () => ['system_tools', 'system_info', 'tool_install_recipes', 'command_permissions', 'tray_mode', 'health', 'version', 'mcp_proxy', 'filesystem', 'awake'],
+    ...overrides,
+  };
+}
+
+describe('platform and bridge compatibility in evaluateCompatibility', () => {
+  it('marks platform-incompatible skill as incompatible', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps({
+        getBridgePlatform: () => 'windows',
+      }),
+    });
+    const manifest = makeSkillManifest({ supportedPlatforms: ['macos'] });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.status).toBe('incompatible');
+    expect(report.blockers.some((b) => b.includes('windows'))).toBe(true);
+  });
+
+  it('marks bridge-required skill without bridge as incompatible', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'not_configured',
+        getBridgePlatform: () => null,
+      }),
+    });
+    const manifest = makeSkillManifest({ bridgeRequirement: 'required' });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.status).toBe('incompatible');
+    expect(report.blockers.some((b) => b.includes('Bridge'))).toBe(true);
+  });
+
+  it('marks bridge-optional skill without bridge as partially_compatible', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'disconnected',
+        getBridgePlatform: () => null,
+      }),
+    });
+    const manifest = makeSkillManifest({ bridgeRequirement: 'optional' });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.status).toBe('partially_compatible');
+    expect(report.warnings.some((w) => w.includes('bridge'))).toBe(true);
+  });
+
+  it('returns compatible when platform matches and no bridge requirement', () => {
+    const deps = createDeps({
+      platformDeps: makePlatformDeps(),
+    });
+    const manifest = makeSkillManifest({ supportedPlatforms: ['macos', 'linux'] });
+    const report = evaluateCompatibility(deps, manifest, []);
+    expect(report.status).toBe('compatible');
+  });
+});
+
+describe('platform filtering in searchRepositories', () => {
+  it('marks platform-incompatible search results', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'macos-only-skill',
+          description: 'A macOS skill',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/macos-only-skill',
+          tags: ['macos'],
+          supportedPlatforms: ['macos'],
+          bridgeRequirement: 'required',
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'connected',
+        getBridgePlatform: () => 'windows',
+      }),
+    });
+
+    const result = await searchRepositories(deps, '', 1, 10);
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].compatibility?.status).toBe('incompatible');
+  });
+
+  it('marks bridge-required results as incompatible when bridge absent', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'bridge-skill',
+          description: 'Needs bridge',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/bridge-skill',
+          tags: [],
+          bridgeRequirement: 'required',
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      platformDeps: makePlatformDeps({
+        getBridgeActivationState: () => 'not_configured',
+        getBridgePlatform: () => null,
+        getBrowserPlatform: () => 'macos',
+      }),
+    });
+
+    const result = await searchRepositories(deps, '', 1, 10);
+    expect(result.results[0].compatibility?.status).toBe('incompatible');
+  });
+});
+
+describe('platform guard in installFromRepository', () => {
+  it('blocks install of platform-incompatible skill', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        fetchArtifactsResult: makeRepositorySkillArtifacts({
+          manifest: makeSkillManifest({ supportedPlatforms: ['linux'] }),
+        }),
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      platformDeps: makePlatformDeps({
+        getBridgePlatform: () => 'macos',
+      }),
+    });
+
+    const approval = {
+      approved: true,
+      acknowledgedPermissions: [],
+      acknowledgedBindings: [],
+      configurationAccepted: true,
+    };
+
+    await expect(
+      installFromRepository(deps, source.id, 'linux-skill', '1.0.0', approval),
+    ).rejects.toThrow(/incompatible/i);
   });
 });

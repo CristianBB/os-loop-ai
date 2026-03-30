@@ -27,7 +27,7 @@ describe('Database integration', () => {
     expect(db.isOpen()).toBe(true);
 
     const tableNames = db.tables.map((t) => t.name).sort();
-    expect(tableNames).toHaveLength(36);
+    expect(tableNames).toHaveLength(45);
   });
 
   it('persists and retrieves records across multiple tables', async () => {

@@ -16,6 +16,11 @@ import { BindingSetupStatus } from './binding-setup-status';
 import { VersionList } from './version-list';
 import { InstanceList } from './instance-list';
 import { InstanceDetail } from './instance-detail';
+import { SkillWorkspaceList } from './skill-workspace-list';
+import { CreateWorkspaceDialog } from './create-workspace-dialog';
+import { WorkspaceDetailPanel } from './workspace-detail-panel';
+import Link from 'next/link';
+import { useBridgeStore } from '@/stores/bridge-store-context';
 import type { UUIDv7 } from '@/types';
 
 export function SkillDetailPanel() {
@@ -51,13 +56,16 @@ export function SkillDetailPanel() {
 
 function FamilyDetailView() {
   const detail = useSkillStore((s) => s.selectedFamilyDetail);
+  const bridgeConnected = useBridgeStore((s) => s.activationState === 'connected');
   const [selectedInstanceId, setSelectedInstanceId] = useState<UUIDv7 | null>(null);
+  const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
 
   if (!detail) {
     return <div className="p-4 text-sm text-muted-foreground">Loading family details...</div>;
   }
 
   const { family, versions, instances } = detail;
+  const bridgeBlocked = family.bridgeRequirement === 'required' && !bridgeConnected;
   const selectedInstance = selectedInstanceId
     ? instances.find((i) => i.skillInstanceId === selectedInstanceId)
     : null;
@@ -96,7 +104,26 @@ function FamilyDetailView() {
           <SkillStateBadge state={family.lifecycleStatus} />
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{family.description}</p>
+
+        {family.hasViews && (
+          <div className="mt-3">
+            <Link href={`/skill/${family.slug}`}>
+              <Button size="sm" disabled={bridgeBlocked}>Open</Button>
+            </Link>
+          </div>
+        )}
       </div>
+
+      {bridgeBlocked && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
+          <p className="text-sm font-medium text-red-900 dark:text-red-100">
+            Bridge Required
+          </p>
+          <p className="mt-1 text-sm text-red-700 dark:text-red-300">
+            This skill requires the OS Loop Bridge. Install and connect it before continuing.
+          </p>
+        </div>
+      )}
 
       <details open>
         <summary className="cursor-pointer text-sm font-semibold">
@@ -125,6 +152,32 @@ function FamilyDetailView() {
           <h3 className="mb-2 text-sm font-semibold">Instance Detail</h3>
           <InstanceDetail instance={selectedInstance} versions={versions} />
         </div>
+      )}
+
+      {family.workspaceSupport && family.workspaceSupport !== 'none' && (
+        <>
+          <details open>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Workspaces
+            </summary>
+            <div className="mt-3">
+              <div className="mb-2">
+                <Button size="sm" variant="outline" disabled={bridgeBlocked} onClick={() => setWorkspaceDialogOpen(true)}>
+                  New Workspace
+                </Button>
+              </div>
+              <SkillWorkspaceList skillId={family.skillDefinitionId} />
+            </div>
+          </details>
+
+          <WorkspaceDetailPanel />
+
+          <CreateWorkspaceDialog
+            skillId={family.skillDefinitionId}
+            open={workspaceDialogOpen}
+            onOpenChange={setWorkspaceDialogOpen}
+          />
+        </>
       )}
     </div>
   );

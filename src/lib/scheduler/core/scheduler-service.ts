@@ -7,6 +7,7 @@ import type {
   RetryPolicy,
   MissedRunPolicy,
   ScheduledTaskExecutionMode,
+  SystemToolScope,
 } from '@/types';
 import { CronExpressionParser } from 'cron-parser';
 
@@ -21,10 +22,11 @@ export interface CreateTaskInput {
   missedRunPolicy: MissedRunPolicy;
   retryPolicy: RetryPolicy | null;
   executionMode?: ScheduledTaskExecutionMode;
+  systemToolScope?: SystemToolScope | null;
 }
 
 export type UpdateTaskInput = Partial<
-  Pick<ScheduledTask, 'name' | 'description' | 'schedule' | 'missedRunPolicy' | 'retryPolicy' | 'enabled'>
+  Pick<ScheduledTask, 'name' | 'description' | 'schedule' | 'missedRunPolicy' | 'retryPolicy' | 'enabled' | 'systemToolScope'>
 >;
 
 /**
@@ -144,6 +146,7 @@ export function createScheduledTask(
     missedRunPolicy: input.missedRunPolicy,
     retryPolicy: input.retryPolicy,
     executionMode: input.executionMode ?? 'local',
+    systemToolScope: input.systemToolScope ?? null,
     createdAt: now,
     updatedAt: now,
   };

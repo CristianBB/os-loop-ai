@@ -4,11 +4,13 @@ import type { RuntimeEvent } from '@/types';
 import { cn } from '@/lib/ui/cn';
 import { SkillSetupCard } from './skill-setup-card';
 import { McpServerProposalCard } from './mcp-server-proposal-card';
+import { SystemCommandProposalCard } from './system-command-proposal-card';
 
 export interface RuntimeActivityCardProps {
   event: RuntimeEvent;
   className?: string;
   onApprove?: (requestId: string) => void;
+  onApproveAndWhitelist?: (requestId: string, command: string) => void;
   onDeny?: (requestId: string) => void;
 }
 
@@ -16,11 +18,12 @@ export function RuntimeActivityCard({
   event,
   className,
   onApprove,
+  onApproveAndWhitelist,
   onDeny,
 }: RuntimeActivityCardProps) {
   return (
     <div className={cn('rounded-lg border border-border p-3 text-sm overflow-hidden', className)}>
-      {renderContent(event, onApprove, onDeny)}
+      {renderContent(event, onApprove, onDeny, onApproveAndWhitelist)}
     </div>
   );
 }
@@ -29,6 +32,7 @@ function renderContent(
   event: RuntimeEvent,
   onApprove?: (requestId: string) => void,
   onDeny?: (requestId: string) => void,
+  onApproveAndWhitelist?: (requestId: string, command: string) => void,
 ) {
   switch (event.type) {
     case 'thinking.started':
@@ -201,6 +205,10 @@ function renderContent(
       // Render domain-specific approval cards when gatedAction metadata is present
       if (event.payload.gatedAction?.mcpServerProposal) {
         return <McpServerProposalCard payload={event.payload} onApprove={onApprove} onDeny={onDeny} />;
+      }
+
+      if (event.payload.gatedAction?.systemCommandProposal) {
+        return <SystemCommandProposalCard payload={event.payload} onApprove={onApprove} onApproveAndWhitelist={onApproveAndWhitelist} onDeny={onDeny} />;
       }
 
       const actionLabel = formatApprovalAction(event.payload.action);

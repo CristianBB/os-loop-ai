@@ -1,7 +1,8 @@
-import type { SkillPackage } from '@/types';
+import type { SkillPackage, SkillWorkspaceSupport, SkillExecutionMode, BridgeRequirement } from '@/types';
 import type { SkillDefinition } from '@/types/skill-definition';
 import type { SkillVersion } from '@/types/skill-version';
 import type { SkillInstance } from '@/types/skill-instance';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 export interface SkillRegistration {
   definition: SkillDefinition;
@@ -24,7 +25,7 @@ export interface SkillRegistry {
   resolveByName(name: string): SkillRegistration | undefined;
   resolveByCapability(capability: string): SkillRegistration[];
   list(): SkillRegistration[];
-  summaries(): Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }>;
+  summaries(): Array<{ id: string; name: string; slug: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown>; hasViews: boolean; workspaceSupport: SkillWorkspaceSupport; executionMode: SkillExecutionMode; supportsBackgroundExecution: boolean; supportsRoleBasedExecution: boolean; bridgeRequirement: BridgeRequirement }>;
 }
 
 const REGISTRABLE_INSTANCE_STATUSES = new Set(['ready']);
@@ -150,14 +151,25 @@ export function createSkillRegistry(): SkillRegistry {
     return [...byId.values()];
   }
 
-  function summaries(): Array<{ id: string; name: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown> }> {
-    return [...byId.values()].map((reg) => ({
-      id: reg.definition.id,
-      name: reg.definition.slug,
-      description: reg.definition.description,
-      capabilities: reg.version.manifest.capabilities ?? [],
-      inputSchema: reg.version.manifest.inputSchema,
-    }));
+  function summaries(): Array<{ id: string; name: string; slug: string; description: string; capabilities: string[]; inputSchema: Record<string, unknown>; hasViews: boolean; workspaceSupport: SkillWorkspaceSupport; executionMode: SkillExecutionMode; supportsBackgroundExecution: boolean; supportsRoleBasedExecution: boolean; bridgeRequirement: BridgeRequirement }> {
+    return [...byId.values()].map((reg) => {
+      const manifest = reg.version.manifest;
+      const agenticConfig = manifest.agenticConfig;
+      return {
+        id: reg.definition.id,
+        name: reg.definition.slug,
+        slug: reg.definition.slug,
+        description: reg.definition.description,
+        capabilities: manifest.capabilities ?? [],
+        inputSchema: manifest.inputSchema,
+        hasViews: (manifest.views?.length ?? 0) > 0 && reg.version.uiModuleSource != null,
+        workspaceSupport: manifest.workspaceSupport ?? 'none',
+        executionMode: manifest.executionMode ?? 'declarative',
+        supportsBackgroundExecution: agenticConfig?.supportsBackgroundExecution ?? false,
+        supportsRoleBasedExecution: agenticConfig?.supportsRoleBasedExecution ?? false,
+        bridgeRequirement: manifest.bridgeRequirement ?? 'never',
+      };
+    });
   }
 
   return { register, registerLegacy, unregister, resolve, resolveFlexible, resolveBySlug, resolveByName, resolveByCapability, list, summaries };
@@ -177,6 +189,7 @@ function buildLegacyPackage(definition: SkillDefinition, version: SkillVersion, 
     moduleSource: version.moduleSource,
     manifest: version.manifest,
     compiledModule: version.compiledModule,
+    uiModuleSource: version.uiModuleSource ?? null,
     config: instance.configValues as Record<string, unknown> | null,
     configSchema: version.configSchema,
     runtimeDependencies: version.runtimeDependencies,
@@ -215,9 +228,10 @@ function buildFromLegacyPackage(pkg: SkillPackage): { definition: SkillDefinitio
     skillDefinitionId: pkg.id as any,
     version: pkg.version,
     status: pkg.lifecycleState === 'draft' ? 'draft' : 'ready',
-    manifest: pkg.manifest as any,
+    manifest: normalizeManifest(pkg.manifest),
     moduleSource: pkg.moduleSource,
     compiledModule: pkg.compiledModule,
+    uiModuleSource: pkg.uiModuleSource ?? null,
     configSchema: pkg.configSchema,
     secretRequirements: [],
     capabilitySummary: pkg.manifest.capabilities ?? [],

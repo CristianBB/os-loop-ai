@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMcpStore } from '@/stores/mcp-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import { DuplicateMcpServerUrlError } from '@/lib/mcp/registry/mcp-registry';
 import type { UUIDv7, IsoDateString, McpServerConfig, McpServerCapabilities } from '@/types';
 
 // Stubs
@@ -137,5 +138,52 @@ describe('McpStore – proposal feature', () => {
     );
     expect(store.getState().servers).toHaveLength(1);
     expect(store.getState().servers[0].name).toBe('my-server');
+  });
+
+  it('acceptProposal keeps the proposal and exposes an error when the URL already exists', async () => {
+    const eventBus = createRuntimeEventBus({ idGen, tsGen });
+    const registry = makeRegistry();
+    const existingServer = {
+      id: idGen(),
+      name: 'existing-server',
+      url: 'https://example.com/mcp',
+      transportType: 'streamable-http',
+      enabled: true,
+      headers: {},
+      credentialBindingIds: [],
+      reconnectPolicy: { maxRetries: 5, baseDelayMs: 1000, maxDelayMs: 30000 },
+      createdAt: tsGen(),
+      updatedAt: tsGen(),
+    } as McpServerConfig;
+    registry.registerServer.mockRejectedValueOnce(
+      new DuplicateMcpServerUrlError(existingServer.url, existingServer),
+    );
+
+    const store = createMcpStore({
+      registry,
+      connectionManager: makeConnectionManager(),
+      eventBus,
+    });
+
+    eventBus.emit({
+      eventId: idGen(),
+      runId: idGen(),
+      timestamp: tsGen(),
+      type: 'mcp.server_addition_requested',
+      payload: {
+        proposedName: 'duplicate-server',
+        proposedUrl: 'https://example.com/mcp/',
+        proposedTransportType: 'streamable-http',
+        reason: 'agent wants it',
+      },
+    });
+
+    await store.getState().acceptProposal();
+
+    expect(store.getState().pendingServerProposal).toEqual(
+      expect.objectContaining({ url: 'https://example.com/mcp/' }),
+    );
+    expect(store.getState().error).toContain('already configured');
+    expect(store.getState().servers).toHaveLength(0);
   });
 });

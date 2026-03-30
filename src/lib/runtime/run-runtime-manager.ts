@@ -39,7 +39,7 @@ export type RunChangeCallback = (
 
 export interface RunRuntimeManager {
   startRun(sessionId: UUIDv7, userMessage: string): Promise<UUIDv7>;
-  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7>;
+  resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>, deniedToolCallIds?: Set<string>): Promise<UUIDv7>;
   retryRun(sessionId: UUIDv7, failedRunId: UUIDv7, lastUserMessage: string): Promise<UUIDv7>;
   getActiveRun(sessionId: UUIDv7): ActiveRunHandle | null;
   getActiveRunById(runId: UUIDv7): ActiveRunHandle | null;
@@ -68,6 +68,8 @@ const MAX_EVENT_BUFFER = 500;
 // --- How long to keep completed handles for late reattachment (ms) ---
 
 const COMPLETED_HANDLE_TTL_MS = 30_000;
+
+const MAX_RECENTLY_COMPLETED = 100;
 
 // --- Implementation ---
 
@@ -104,6 +106,19 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
     bySession.delete(handle.sessionId);
     byRunId.delete(handle.runId);
     recentlyCompleted.set(handle.runId, handle);
+
+    // Evict oldest if over cap
+    if (recentlyCompleted.size > MAX_RECENTLY_COMPLETED) {
+      const oldestKey = recentlyCompleted.keys().next().value;
+      if (oldestKey) {
+        recentlyCompleted.delete(oldestKey);
+        const oldTimer = completedTimers.get(oldestKey);
+        if (oldTimer) {
+          clearTimeout(oldTimer);
+          completedTimers.delete(oldestKey);
+        }
+      }
+    }
 
     const timer = setTimeout(() => {
       recentlyCompleted.delete(handle.runId);
@@ -243,7 +258,7 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
       return handle.runId;
     },
 
-    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>): Promise<UUIDv7> {
+    async resumeRun(sessionId: UUIDv7, interruptedRunId: UUIDv7, checkpointId: UUIDv7, trigger?: RunTrigger, bypassApprovalToolCallIds?: Set<string>, deniedToolCallIds?: Set<string>): Promise<UUIDv7> {
       // If there's already an active run for this session, cancel it first
       const existing = bySession.get(sessionId);
       if (existing && !TERMINAL_STATUSES.has(existing.status)) {
@@ -280,6 +295,7 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
         abortSignal: abortController.signal,
         trigger,
         bypassApprovalToolCallIds,
+        deniedToolCallIds,
       }).catch((error) => {
         const errorMsg = error instanceof Error ? error.message : String(error);
         if (handle.runId === ('' as UUIDv7)) {
@@ -402,10 +418,23 @@ export function createRunRuntimeManager(deps: RunRuntimeManagerDeps): RunRuntime
 
     dispose(): void {
       unsubscribeEventBus();
-      // Abort all in-flight runs so they don't continue as orphaned promises
+      // Persist interrupted status for all in-flight runs before clearing
       for (const handle of bySession.values()) {
         if (!TERMINAL_STATUSES.has(handle.status)) {
           handle.abortController.abort();
+          if (handle.runId !== ('' as UUIDv7)) {
+            // Fire-and-forget: persist to DB so recovery service finds them
+            runRepo.get(handle.runId).then(run => {
+              if (run && !TERMINAL_STATUSES.has(run.status)) {
+                return runRepo.put({
+                  ...run,
+                  status: 'interrupted',
+                  error: 'Run interrupted by runtime dispose',
+                  completedAt: deps.tsGen(),
+                });
+              }
+            }).catch(() => {});
+          }
         }
       }
       changeListeners.clear();

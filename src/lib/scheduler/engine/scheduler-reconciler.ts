@@ -164,10 +164,12 @@ export async function reconcile(deps: ReconcilerDeps): Promise<ReconcileResult> 
       const isHighFrequency = task.schedule.type === 'interval' &&
         task.schedule.intervalMs !== null &&
         task.schedule.intervalMs < 60_000;
+      const usesSystemTools = task.systemToolScope?.usesSystemTools ?? false;
       const decision = deps.policyEngine.evaluate('scheduler.create_task', {
         userInitiated: false,
         taskFrequency: isHighFrequency ? 'high' : 'low',
-        taskHasSideEffects: false,
+        taskHasSideEffects: usesSystemTools || false,
+        taskUsesSystemTools: usesSystemTools,
       });
       if (decision.outcome === 'deny') continue;
     }

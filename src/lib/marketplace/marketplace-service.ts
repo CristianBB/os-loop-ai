@@ -28,8 +28,13 @@ import type {
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import { checkSkillCompatibility } from '@/lib/skills/skill-compatibility-service';
+import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
+import { checkPlatformCompatibility, checkBridgeRequirement, resolveCurrentPlatform } from '@/lib/skills/skill-platform-service';
 import { exportSkill } from '@/lib/skills/skill-import-export-service';
 import type { MarketplaceRepositoryAdapter } from './marketplace-repository-adapter';
+import type { BridgePlatform } from '@/lib/bridge/contracts/protocol';
+import type { BridgeRequirement } from '@/types/skill-manifest';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 export interface MarketplaceServiceDeps {
   repositoryAdapter: MarketplaceRepositoryAdapter;
@@ -40,6 +45,7 @@ export interface MarketplaceServiceDeps {
   packageRepo: SkillPackageRepository;
   skillRegistry: SkillRegistry;
   toolRegistry: ToolRegistry;
+  platformDeps?: SkillPlatformDeps;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -50,16 +56,16 @@ export function evaluateCompatibility(
   requiredTools: string[],
 ): MarketplaceCompatibilityReport {
   const localCheck = checkSkillCompatibility(
-    { toolRegistry: deps.toolRegistry },
+    { toolRegistry: deps.toolRegistry, platformDeps: deps.platformDeps },
     manifest,
     requiredTools,
   );
 
   const blockers: string[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = [...localCheck.warnings];
 
   for (const issue of localCheck.issues) {
-    if (issue.includes('not available')) {
+    if (issue.includes('not available') || issue.includes('supports') || issue.includes('requires')) {
       blockers.push(issue);
     } else {
       warnings.push(issue);
@@ -83,33 +89,16 @@ export function evaluateCompatibility(
   };
 }
 
-function evaluateCompatibilityFromRequirements(
+function evaluateCompatibilityFromEntry(
   deps: MarketplaceServiceDeps,
-  compatibilityRequirements: string[],
+  entry: RepositorySkillEntry,
 ): MarketplaceCompatibilityReport {
-  const minimalManifest: SkillManifest = {
-    schemaVersion: '2.0',
-    capabilities: [],
-    requiredBindings: [],
-    permissions: [],
-    inputSchema: {},
-    outputSchema: {},
-    compatibilityRequirements,
-    oauth: [],
-    llmUsage: [],
-    wasm: [],
-    views: [],
-    tools: [],
-    lifecycleHooks: [],
-    sandbox: {
-      isolation: 'standard',
-      maxExecutionMs: 30_000,
-      maxMemoryMB: 128,
-      allowedGlobals: [],
-      networkRules: [],
-    },
-  };
-  return evaluateCompatibility(deps, minimalManifest, compatibilityRequirements);
+  const minimalManifest: SkillManifest = normalizeManifest({
+    compatibilityRequirements: entry.compatibilityRequirements ?? [],
+    supportedPlatforms: (entry.supportedPlatforms ?? []) as BridgePlatform[],
+    bridgeRequirement: (entry.bridgeRequirement as BridgeRequirement) ?? undefined,
+  });
+  return evaluateCompatibility(deps, minimalManifest, entry.compatibilityRequirements ?? []);
 }
 
 function sourceToSkillRef(
@@ -190,8 +179,11 @@ export async function searchRepositories(
       for (const entry of matching) {
         const ref = sourceToSkillRef(source, entry);
 
-        if (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) {
-          const report = evaluateCompatibilityFromRequirements(deps, entry.compatibilityRequirements);
+        const hasCompatInfo = (entry.compatibilityRequirements && entry.compatibilityRequirements.length > 0) ||
+          (entry.supportedPlatforms && entry.supportedPlatforms.length > 0) ||
+          entry.bridgeRequirement;
+        if (hasCompatInfo) {
+          const report = evaluateCompatibilityFromEntry(deps, entry);
           ref.compatibility = { status: report.status, warnings: report.warnings };
         }
 
@@ -427,6 +419,7 @@ export async function installFromRepository(
     manifest: artifacts.manifest,
     moduleSource: artifacts.moduleSource,
     compiledModule: null,
+    uiModuleSource: null,
     config: null,
     configSchema: artifacts.configSchema,
     runtimeDependencies: [],
@@ -583,6 +576,7 @@ export async function forkSkill(
     moduleSource: pkg.moduleSource,
     manifest: pkg.manifest,
     compiledModule: null,
+    uiModuleSource: null,
     config: null,
     configSchema: pkg.configSchema,
     runtimeDependencies: [...pkg.runtimeDependencies],
@@ -625,16 +619,18 @@ export async function exportAsRepositoryArtifact(
 
   return {
     manifest: {
+      ...normalizeManifest({
+        capabilities: pkg.manifest.capabilities,
+        requiredBindings: pkg.manifest.requiredBindings,
+        permissions: pkg.manifest.permissions,
+        inputSchema: pkg.manifest.inputSchema,
+        outputSchema: pkg.manifest.outputSchema,
+        compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+      }),
       name: pkg.name,
       description: pkg.description,
       version: pkg.version,
       author: pkg.author,
-      capabilities: pkg.manifest.capabilities,
-      requiredBindings: pkg.manifest.requiredBindings,
-      permissions: pkg.manifest.permissions,
-      inputSchema: pkg.manifest.inputSchema,
-      outputSchema: pkg.manifest.outputSchema,
-      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
     },
     execution: executionDef,
     executionDefinition: executionDef,
@@ -661,16 +657,18 @@ export async function preparePublicationPayload(
     slug,
     version: pkg.version,
     manifest: {
+      ...normalizeManifest({
+        capabilities: pkg.manifest.capabilities,
+        requiredBindings: pkg.manifest.requiredBindings,
+        permissions: pkg.manifest.permissions,
+        inputSchema: pkg.manifest.inputSchema,
+        outputSchema: pkg.manifest.outputSchema,
+        compatibilityRequirements: pkg.manifest.compatibilityRequirements,
+      }),
       name: pkg.name,
       description: pkg.description,
       version: pkg.version,
       author: pkg.author,
-      capabilities: pkg.manifest.capabilities,
-      requiredBindings: pkg.manifest.requiredBindings,
-      permissions: pkg.manifest.permissions,
-      inputSchema: pkg.manifest.inputSchema,
-      outputSchema: pkg.manifest.outputSchema,
-      compatibilityRequirements: pkg.manifest.compatibilityRequirements,
     },
     executionDefinition: { moduleSource: pkg.moduleSource },
     docs: pkg.docs,

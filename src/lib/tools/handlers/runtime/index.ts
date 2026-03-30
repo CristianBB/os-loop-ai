@@ -84,3 +84,45 @@ export { createRuntimeGetCapabilitySnapshotHandler, RUNTIME_GET_CAPABILITY_SNAPS
 
 export type { RuntimeAssessLongRunningRiskDeps } from './runtime-assess-long-running-risk';
 export { createRuntimeAssessLongRunningRiskHandler, RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST } from './runtime-assess-long-running-risk';
+
+export type { WorkspaceManageDeps } from './workspace-manage';
+export { createWorkspaceManageHandler, WORKSPACE_MANAGE_MANIFEST } from './workspace-manage';
+
+export type { RunManageDeps } from './run-manage';
+export { createRunManageHandler, RUN_MANAGE_MANIFEST } from './run-manage';
+
+export type { UserInputManageDeps } from './user-input-manage';
+export { createUserInputManageHandler, USER_INPUT_MANAGE_MANIFEST } from './user-input-manage';
+
+export type { BridgeJobManageDeps } from './bridge-job-manage';
+export { createBridgeJobManageHandler, BRIDGE_JOB_MANAGE_MANIFEST } from './bridge-job-manage';
+
+export type { SystemGetOsInfoDeps } from './system-get-os-info';
+export { createSystemGetOsInfoHandler, SYSTEM_GET_OS_INFO_MANIFEST } from './system-get-os-info';
+
+export type { SystemListToolsDeps } from './system-list-tools';
+export { createSystemListToolsHandler, SYSTEM_LIST_TOOLS_MANIFEST } from './system-list-tools';
+
+export type { SystemLocateToolsDeps } from './system-locate-tools';
+export { createSystemLocateToolsHandler, SYSTEM_LOCATE_TOOLS_MANIFEST } from './system-locate-tools';
+
+export type { SystemInstallToolDeps } from './system-install-tool';
+export { createSystemInstallToolHandler, SYSTEM_INSTALL_TOOL_MANIFEST } from './system-install-tool';
+
+export type { SystemExecuteCommandDeps } from './system-execute-command';
+export { createSystemExecuteCommandHandler, SYSTEM_EXECUTE_COMMAND_MANIFEST } from './system-execute-command';
+
+export type { SystemListCommandRunsDeps } from './system-list-command-runs';
+export { createSystemListCommandRunsHandler, SYSTEM_LIST_COMMAND_RUNS_MANIFEST } from './system-list-command-runs';
+
+export type { SystemGetCommandRunDeps } from './system-get-command-run';
+export { createSystemGetCommandRunHandler, SYSTEM_GET_COMMAND_RUN_MANIFEST } from './system-get-command-run';
+
+export type { SystemTerminateCommandRunDeps } from './system-terminate-command-run';
+export { createSystemTerminateCommandRunHandler, SYSTEM_TERMINATE_COMMAND_RUN_MANIFEST } from './system-terminate-command-run';
+
+export type { SystemListInstallRecipesDeps } from './system-list-install-recipes';
+export { createSystemListInstallRecipesHandler, SYSTEM_LIST_INSTALL_RECIPES_MANIFEST } from './system-list-install-recipes';
+
+export type { SystemResolveInstallRecipeDeps } from './system-resolve-install-recipe';
+export { createSystemResolveInstallRecipeHandler, SYSTEM_RESOLVE_INSTALL_RECIPE_MANIFEST } from './system-resolve-install-recipe';

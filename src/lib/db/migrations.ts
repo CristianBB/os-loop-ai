@@ -4,6 +4,7 @@ import type { SkillVersion } from '@/types/skill-version';
 import type { SkillInstance } from '@/types/skill-instance';
 import type { SecretBinding, SecretRequirementDefinition } from '@/types/secret-binding';
 import type { IsoDateString, UUIDv7 } from '@/types';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 /** Simple migration-scoped ID generator using timestamp + counter. */
 function createMigrationIdGenerator(): () => UUIDv7 {
@@ -208,7 +209,7 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
           skillDefinitionId: defId,
           version: verStr,
           status: mapLifecycleToVersionStatus(pkg.lifecycleState as LifecycleState),
-          manifest: {
+          manifest: normalizeManifest({
             schemaVersion: manifest.schemaVersion ?? '2.0',
             capabilities: manifest.capabilities ?? [],
             requiredBindings: requiredBindings,
@@ -229,9 +230,11 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
               allowedGlobals: [],
               networkRules: [],
             },
-          },
+            ...manifest,
+          }),
           moduleSource: pkg.moduleSource ?? '',
           compiledModule: pkg.compiledModule ?? null,
+          uiModuleSource: null,
           configSchema: pkg.configSchema ?? null,
           secretRequirements: secretReqs,
           capabilitySummary: manifest.capabilities ?? [],
@@ -366,6 +369,47 @@ export const MIGRATIONS: Record<number, (tx: Transaction) => Promise<void>> = {
         await tx.table('installedSkillRecords').put({
           ...record,
           skillId: oldIdToNewInstanceId.get(record.skillId),
+        });
+      }
+    }
+  },
+
+  12: async (tx: Transaction) => {
+    // Backfill artifact versioning fields
+    const artifacts = await tx.table('skillWorkspaceArtifacts').toArray();
+    for (const artifact of artifacts) {
+      if (artifact.parentArtifactId === undefined) {
+        await tx.table('skillWorkspaceArtifacts').put({
+          ...artifact,
+          parentArtifactId: null,
+          version: 1,
+          createdByRunId: null,
+          createdByRole: null,
+        });
+      }
+    }
+
+    // Backfill workspace lockVersion
+    const workspaces = await tx.table('skillWorkspaces').toArray();
+    for (const ws of workspaces) {
+      if (ws.lockVersion === undefined) {
+        await tx.table('skillWorkspaces').put({
+          ...ws,
+          lockVersion: 0,
+        });
+      }
+    }
+
+    // Backfill workspace run reviewRequired
+    const runs = await tx.table('workspaceRuns').toArray();
+    for (const run of runs) {
+      if (run.recovery && run.recovery.reviewRequired === undefined) {
+        await tx.table('workspaceRuns').put({
+          ...run,
+          recovery: {
+            ...run.recovery,
+            reviewRequired: false,
+          },
         });
       }
     }

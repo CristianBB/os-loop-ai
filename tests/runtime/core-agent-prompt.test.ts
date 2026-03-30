@@ -162,6 +162,59 @@ describe('buildCoreAgentPrompt', () => {
     expect(reuseIdx).toBeLessThan(gapIdx);
   });
 
+  // ─── Proactive Capability Exploration ───
+
+  it('includes proactive capability exploration section', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('## Proactive Capability Exploration');
+  });
+
+  it('includes verbatim core exploration rule', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toContain('When a requested action is not immediately clear, do not assume failure.');
+  });
+
+  it('instructs agent to explore all available capabilities before asking for help', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/explore all available capabilities/i);
+  });
+
+  it('defines failure only when no reliable path exists', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/only if no reliable path/i);
+  });
+
+  it('prohibits vague clarification and requires concrete operational hints', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/never ask.*vague clarification/i);
+    expect(prompt).toMatch(/concrete operational hint/i);
+  });
+
+  it('instructs agent to consider bridge and system tools', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/bridge capabilities/i);
+    expect(prompt).toMatch(/installed system tools/i);
+  });
+
+  it('instructs agent to consider installable tools before asking for help', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/installable tools/i);
+  });
+
+  it('includes actionable follow-up question examples', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/specific tool.*CLI/i);
+  });
+
+  it('places proactive capability exploration after capability gap resolution and before modifiable documents', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    const gapIdx = prompt.indexOf('Capability Gap Resolution');
+    const explorationIdx = prompt.indexOf('Proactive Capability Exploration');
+    const documentsIdx = prompt.indexOf('Modifiable Documents');
+    expect(gapIdx).toBeLessThan(explorationIdx);
+    expect(explorationIdx).toBeLessThan(documentsIdx);
+  });
+
   // ─── Self-Modification Rules ───
 
   it('includes self-modification governance rules', () => {
@@ -330,6 +383,21 @@ describe('buildCoreAgentPrompt', () => {
   it('marks self-modification tool calls as must-execute not must-describe', () => {
     const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
     expect(prompt).toMatch(/must be EXECUTED.*not described/i);
+  });
+
+  // ─── Client-First Architecture ───
+
+  it('includes client-first architecture guidance', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/client-first/i);
+    expect(prompt).toMatch(/prefer.*browser/i);
+  });
+
+  // ─── Secret Output Prohibition ───
+
+  it('prohibits outputting actual secret values in responses', () => {
+    const prompt = buildCoreAgentPrompt({ agentName: 'Loop', language: 'en' });
+    expect(prompt).toMatch(/NEVER output.*secret values/i);
   });
 
   // ─── Communication Style ───

@@ -1,6 +1,7 @@
 import type {
   SkillModuleExecutionResult,
   SkillExecutionDefinition,
+  SkillHostRun,
   LlmProvider,
   UUIDv7,
   IsoDateString,
@@ -8,6 +9,7 @@ import type {
   RuntimeEventOf,
 } from '@/types';
 import type { SkillManifest } from '@/types/skill-manifest';
+import type { SkillWorkspaceOperations } from '@/types/skill-workspace-operations';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { OAuthTokenStore, OAuthFlowInitiator } from './host/host-oauth-capability';
@@ -16,6 +18,7 @@ import { compileSkillModule } from './sandbox/skill-compiler';
 import { createSkillSandbox } from './sandbox/skill-sandbox';
 import { createHostCapabilities } from './host';
 import { normalizeArgsToSchema } from './skill-args-normalizer';
+import { isSkillSignal } from './execution-signals';
 
 export interface SkillModuleExecutorDeps {
   toolRegistry: ToolRegistry;
@@ -35,6 +38,10 @@ export interface SkillModuleExecutorDeps {
   wasmModuleCache: WasmModuleCache;
   wasmFetchFn: (url: string) => Promise<Response>;
   fetchFn: typeof fetch;
+  workspaceService?: SkillWorkspaceOperations;
+  workspaceId?: UUIDv7;
+  /** Run lifecycle API injected by flow/agentic engines — passed through to host capabilities. */
+  _hostRunOverride?: SkillHostRun;
 }
 
 export interface SkillModulePackage {
@@ -95,6 +102,28 @@ export async function executeSkillModule(
     }),
   );
 
+  // Guard: skills with workspaceSupport 'required' must have an active workspace
+  if (pkg.manifest.workspaceSupport === 'required' && !deps.workspaceId) {
+    const errorMsg = `Skill "${pkg.skillName}" requires an active workspace but none is bound. Create a workspace first.`;
+    deps.eventBus.emit(
+      makeEvent(deps, definition.runId, 'skill.failed', {
+        skillId: definition.skillId,
+        error: errorMsg,
+        duration: performance.now() - start,
+      }),
+    );
+    return {
+      executionId: definition.executionId,
+      skillId: definition.skillId,
+      status: 'failed',
+      result: null,
+      error: errorMsg,
+      totalDuration: performance.now() - start,
+      llmCallCount: 0,
+      toolCallCount: 0,
+    };
+  }
+
   try {
     // Step 1: Compile if needed
     let compiledJs = pkg.compiledModule;
@@ -141,8 +170,11 @@ export async function executeSkillModule(
       wasmModuleCache: deps.wasmModuleCache,
       wasmFetchFn: deps.wasmFetchFn,
       fetchFn: deps.fetchFn,
+      workspaceService: deps.workspaceService,
+      workspaceId: deps.workspaceId,
       onLlmCall: () => { llmCallCount++; },
       onToolCall: () => { toolCallCount++; },
+      hostRun: deps._hostRunOverride,
     });
 
     // Step 3: Create sandbox
@@ -184,6 +216,11 @@ export async function executeSkillModule(
       toolCallCount,
     };
   } catch (err) {
+    // Re-throw skill execution signals so calling engines (flow/agentic) can handle them
+    if (isSkillSignal(err)) {
+      throw err;
+    }
+
     const duration = performance.now() - start;
     const errorMsg = err instanceof Error ? err.message : String(err);
 

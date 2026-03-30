@@ -52,6 +52,7 @@ import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { createSkillStore } from '@/stores/skill-store';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { createSettingsStore } from '@/stores/settings-store';
+import { loadSettings, updateSettings } from '@/lib/settings/settings-service';
 import { SettingsStoreContext } from '@/stores/settings-store-context';
 import { createApprovalStore } from '@/stores/approval-store';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
@@ -74,6 +75,9 @@ import {
 } from '@/lib/db/repositories/scheduler.repository';
 import { createSchedulerStore } from '@/stores/scheduler-store';
 import { SchedulerStoreContext } from '@/stores/scheduler-store-context';
+import { createSkillWorkspaceStore } from '@/stores/skill-workspace-store';
+import { SkillWorkspaceStoreContext } from '@/stores/skill-workspace-store-context';
+import { SkillWorkspaceService } from '@/lib/skill-workspace/skill-workspace-service';
 import { createSchedulerRuntimeRunner } from '@/lib/scheduler/engine/scheduler-runtime-runner';
 import { createObservabilityStore } from '@/stores/observability-store';
 import { ObservabilityStoreContext } from '@/stores/observability-store-context';
@@ -82,6 +86,8 @@ import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { recoverOrphanedState } from '@/lib/conversations/recovery-service';
 import { resumeRun, resumeRunFromCheckpoint } from '@/lib/runtime/run-resume-service';
 import { createCheckpointGarbageCollector } from '@/lib/runtime/checkpoint-garbage-collector';
+import { createPageUnloadHandler } from '@/lib/runtime/page-unload-handler';
+import { recoverOrphanedWorkspaceRuns } from '@/lib/workspace-run/workspace-run-recovery';
 import { createWakeLockManager } from '@/lib/capabilities/wake-lock/wake-lock-manager';
 import {
   DexieMcpServerConfigRepository,
@@ -101,6 +107,38 @@ import { FilesystemStoreContext } from '@/stores/filesystem-store-context';
 import { createWakeLockStore } from '@/stores/wake-lock-store';
 import { WakeLockStoreContext } from '@/stores/wake-lock-store-context';
 import { createLocalMcpServer, createBroadcastChannelTransport, createCapabilityFirewall } from '@/lib/mcp-server';
+import type { BridgeClientInfo, BridgePlatform } from '@/lib/bridge/contracts';
+import { getDefaultBridgeConfig } from '@/lib/bridge/config/bridge-config';
+import {
+  checkBridgeHealth,
+  createBridgeSessionManager,
+  createBridgeHttpClient,
+  createBridgeEventSource,
+  createBridgeEventRelay,
+  ensureBridgeServer,
+} from '@/lib/bridge';
+import { getGlobalExecutionSecretTracker } from '@/lib/secrets';
+import { createBridgeStore } from '@/stores/bridge-store';
+import { BridgeStoreContext } from '@/stores/bridge-store-context';
+import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
+import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
+import { DexieCommandWhitelistRepository } from '@/lib/db/repositories/command-whitelist.repository';
+import { DexieSkillWorkspaceRepository } from '@/lib/db/repositories/skill-workspace.repository';
+import { DexieSkillWorkspaceArtifactRepository } from '@/lib/db/repositories/skill-workspace-artifact.repository';
+import { DexieSkillWorkspaceApprovalRefRepository } from '@/lib/db/repositories/skill-workspace-approval-ref.repository';
+import {
+  DexieWorkspaceRunRepository,
+  DexieUserInputRequestRepository,
+  DexieBridgeJobRefRepository,
+  DexieWorkspaceRunCheckpointRepository,
+  DexieWorkspaceRunEventRepository,
+} from '@/lib/db/repositories/workspace-run.repository';
+import { createWorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace-run-lifecycle.service';
+import { createWorkspaceRunReconciler, type BridgeJobClient } from '@/lib/workspace-run/workspace-run-reconciler';
+import { createInboxStore } from '@/stores/inbox-store';
+import { InboxStoreContext } from '@/stores/inbox-store-context';
+import { createWorkspaceRunStore } from '@/stores/workspace-run-store';
+import { WorkspaceRunStoreContext } from '@/stores/workspace-run-store-context';
 import type { McpClient } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { UUIDv7, IsoDateString } from '@/types';
 
@@ -113,6 +151,33 @@ function generateTimestamp(): IsoDateString {
 }
 
 const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001' as UUIDv7;
+
+function detectBridgePlatform(): BridgePlatform | null {
+  if (typeof navigator === 'undefined') return null;
+
+  const platformFingerprint = [
+    navigator.userAgentData?.platform,
+    navigator.platform,
+    navigator.userAgent,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (platformFingerprint.includes('mac')) return 'macos';
+  if (platformFingerprint.includes('win')) return 'windows';
+  if (platformFingerprint.includes('linux') || platformFingerprint.includes('x11')) return 'linux';
+  return null;
+}
+
+function getBridgeClientInfo(): BridgeClientInfo {
+  return {
+    app: 'osloop-web',
+    appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? 'dev',
+    origin: window.location.origin,
+    userAgent: navigator.userAgent,
+  };
+}
 
 function createSdkMcpClient(name: string): McpClient {
   // Lazy-load the MCP SDK Client to support tree-shaking
@@ -222,6 +287,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const scheduledTaskRepo = new DexieScheduledTaskRepository(db.scheduledTasks);
     const scheduledRunRepo = new DexieScheduledRunRepository(db.scheduledRuns);
 
+    // Skill workspace repos
+    const skillWorkspaceRepo = new DexieSkillWorkspaceRepository(db.skillWorkspaces);
+    const skillWorkspaceArtifactRepo = new DexieSkillWorkspaceArtifactRepository(db.skillWorkspaceArtifacts);
+    const skillWorkspaceApprovalRefRepo = new DexieSkillWorkspaceApprovalRefRepository(db.skillWorkspaceApprovalRefs);
+
+    // Workspace run repos
+    const workspaceRunRepo = new DexieWorkspaceRunRepository(db.workspaceRuns);
+    const userInputRequestRepo = new DexieUserInputRequestRepository(db.userInputRequests);
+    const bridgeJobRefRepo = new DexieBridgeJobRefRepository(db.bridgeJobRefs);
+    const workspaceRunCheckpointRepo = new DexieWorkspaceRunCheckpointRepository(db.workspaceRunCheckpoints);
+    const workspaceRunEventRepo = new DexieWorkspaceRunEventRepository(db.workspaceRunEvents);
+
     // Local MCP server infrastructure
     const exposureConfigRepo = new DexieMcpServerExposureConfigRepository(db.mcpServerExposureConfigs);
     const localMcpTransport = createBroadcastChannelTransport('osloop-mcp-server');
@@ -233,6 +310,82 @@ export function Providers({ children }: { children: React.ReactNode }) {
       transport: localMcpTransport,
       firewall: localFirewall,
       eventBus: bus,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    // Settings + bridge store must be created before runtimeRunner so the
+    // runtime can read live bridge state via deps.bridgeStore.
+    const settings = createSettingsStore({
+      agentDocumentRepo,
+      secretRepo,
+      bindingRepo,
+      db,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    });
+
+    const settingsServiceDeps = {
+      agentDocumentRepo,
+      idGen: generateId,
+      tsGen: generateTimestamp,
+    };
+
+    const bridgeStore = createBridgeStore({
+      checkBridgeHealth: (port) => checkBridgeHealth(port),
+      getConfiguredPort: () => settings.getState().settings?.bridgePort ?? getDefaultBridgeConfig().configuredPort,
+      createSessionManager: (port, callbacks) =>
+        createBridgeSessionManager({
+          port,
+          generateNonce: () => crypto.randomUUID(),
+          getClientInfo: getBridgeClientInfo,
+          onStateChange: callbacks?.onStateChange,
+        }),
+      createHttpClient: (baseUrl, getToken) =>
+        createBridgeHttpClient({ baseUrl, getToken }),
+      createEventSource: (wsUrl, callbacks) =>
+        createBridgeEventSource({
+          wsUrl,
+          onDisconnect: callbacks?.onDisconnect,
+          onReconnected: () => workspaceRunReconciler.reconcile().catch(() => {}),
+          reconnect: { enabled: true, maxRetries: 5, baseDelayMs: 1000 },
+        }),
+      createEventRelay: (eventSource) =>
+        createBridgeEventRelay({
+          eventSource,
+          runtimeEventBus: bus,
+          idGen: generateId,
+          tsGen: generateTimestamp,
+          executionSecretTracker: getGlobalExecutionSecretTracker(),
+        }),
+      detectPlatform: detectBridgePlatform,
+      loadManagementState: async () => {
+        const current = settings.getState().settings ?? await loadSettings(settingsServiceDeps);
+        return {
+          configuredPort: current.bridgePort,
+          bridgeConfiguredByUser: current.bridgeConfiguredByUser,
+          autoReconnectEnabled: current.bridgeAutoReconnect,
+        };
+      },
+      persistManagementState: async (state) => {
+        const updated = await updateSettings(settingsServiceDeps, {
+          bridgePort: state.configuredPort,
+          bridgeConfiguredByUser: state.bridgeConfiguredByUser,
+          bridgeAutoReconnect: state.autoReconnectEnabled,
+        });
+        await settings.getState().loadSettings();
+        return {
+          configuredPort: updated.bridgePort,
+          bridgeConfiguredByUser: updated.bridgeConfiguredByUser,
+          autoReconnectEnabled: updated.bridgeAutoReconnect,
+        };
+      },
+      ensureServer: () => ensureBridgeServer(crypto.randomUUID()),
+    });
+
+    const commandWhitelistRepo = new DexieCommandWhitelistRepository(db.commandWhitelistEntries);
+    const commandWhitelistStore = createCommandWhitelistStore({
+      commandWhitelistRepo,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -271,6 +424,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       filesystemHandleRepo,
       exposureConfigRepo,
       scheduledTaskRepo,
+      skillWorkspaceRepo,
+      skillWorkspaceArtifactRepo,
+      skillWorkspaceApprovalRefRepo,
+      bridgeStore,
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -287,6 +444,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const checkpointGc = createCheckpointGarbageCollector({
       runRepo,
       checkpointRepo: runCheckpointRepo,
+      tsGen: generateTimestamp,
+    });
+
+    const pageUnloadHandler = createPageUnloadHandler({
+      runManager: runRuntimeManager,
+      runRepo,
       tsGen: generateTimestamp,
     });
 
@@ -329,15 +492,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       transactionRunner,
     });
 
-    const settings = createSettingsStore({
-      agentDocumentRepo,
-      secretRepo,
-      bindingRepo,
-      db,
-      idGen: generateId,
-      tsGen: generateTimestamp,
-    });
-
     const approval = createApprovalStore({
       approvalRequestRepo,
       approvalDecisionRepo,
@@ -345,6 +499,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       checkpointRepo: runCheckpointRepo,
       runRuntimeManager,
       eventBus: bus,
+      addCommandToWhitelist: (command, source) => commandWhitelistStore.getState().addCommand(command, source),
       idGen: generateId,
       tsGen: generateTimestamp,
     });
@@ -385,6 +540,70 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventBus: bus,
       idGen: generateId,
       tsGen: generateTimestamp,
+    });
+
+    const skillWorkspaceServiceInstance = new SkillWorkspaceService(
+      skillWorkspaceRepo,
+      skillWorkspaceArtifactRepo,
+      skillWorkspaceApprovalRefRepo,
+    );
+    const skillWorkspaceStoreInstance = createSkillWorkspaceStore({
+      workspaceService: skillWorkspaceServiceInstance,
+    });
+
+    // Workspace run lifecycle + stores
+    const workspaceRunLifecycle = createWorkspaceRunLifecycleService({
+      runRepo: workspaceRunRepo,
+      checkpointRepo: workspaceRunCheckpointRepo,
+      eventRepo: workspaceRunEventRepo,
+      inputRepo: userInputRequestRepo,
+      bridgeJobRepo: bridgeJobRefRepo,
+      workspaceRepo: skillWorkspaceRepo,
+      generateId,
+      now: generateTimestamp,
+    });
+
+    const inboxStoreInstance = createInboxStore({
+      approvalRequestRepo,
+      userInputRequestRepo,
+      workspaceRunRepo,
+      bridgeStore,
+      skillSummaries: () => skillRegistry.summaries(),
+    });
+
+    const workspaceRunStoreInstance = createWorkspaceRunStore({
+      workspaceRepo: skillWorkspaceRepo,
+      runRepo: workspaceRunRepo,
+      inputRepo: userInputRequestRepo,
+      bridgeJobRepo: bridgeJobRefRepo,
+      artifactRepo: skillWorkspaceArtifactRepo,
+      approvalRefRepo: skillWorkspaceApprovalRefRepo,
+      eventRepo: workspaceRunEventRepo,
+      checkpointRepo: workspaceRunCheckpointRepo,
+      lifecycle: workspaceRunLifecycle,
+    });
+
+    // Workspace run reconciler — adapts bridgeStore into BridgeJobClient
+    const workspaceRunReconciler = createWorkspaceRunReconciler({
+      runRepo: workspaceRunRepo,
+      bridgeJobRepo: bridgeJobRefRepo,
+      inputRepo: userInputRequestRepo,
+      checkpointRepo: workspaceRunCheckpointRepo,
+      lifecycle: workspaceRunLifecycle,
+      bridgeClient: {
+        async getJob(jobId: string) {
+          const client = bridgeStore.getState().getHttpClient();
+          if (!client) return null;
+          try { return await client.getJob(jobId); }
+          catch { return null; }
+        },
+        async listJobs() {
+          const client = bridgeStore.getState().getHttpClient();
+          if (!client) throw new Error('Bridge unavailable');
+          return client.listJobs();
+        },
+      } satisfies BridgeJobClient,
+      now: generateTimestamp,
     });
 
     const observability = createObservabilityStore({
@@ -454,6 +673,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       settingsStore: settings,
       approvalStore: approval,
       schedulerStore: scheduler,
+      skillWorkspaceStore: skillWorkspaceStoreInstance,
       observabilityStore: observability,
       onboardingStore: onboarding,
       memoryStore: memory,
@@ -463,26 +683,39 @@ export function Providers({ children }: { children: React.ReactNode }) {
       localMcpServerStore,
       filesystemStore,
       wakeLockStore,
+      bridgeStore,
+      commandWhitelistStore,
+      inboxStore: inboxStoreInstance,
+      workspaceRunStore: workspaceRunStoreInstance,
       eventBus: bus,
       runRuntimeManager,
       checkpointGc,
+      pageUnloadHandler,
+      workspaceRunReconciler,
       messageRepo,
       runRepo,
       runCheckpointRepo,
       approvalRequestRepo,
       approvalDecisionRepo,
       wakeLockManager,
+      workspaceRunRepo,
+      userInputRequestRepo,
+      workspaceRunCheckpointRepo,
+      workspaceRunLifecycle,
     };
   }, []);
 
   const {
     chatStore, skillStore, settingsStore, approvalStore,
-    schedulerStore, observabilityStore, onboardingStore,
+    schedulerStore, skillWorkspaceStore, observabilityStore, onboardingStore,
     memoryStore, agentDocumentStore, vaultStore,
-    mcpStore, localMcpServerStore, filesystemStore, wakeLockStore,
+    mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, bridgeStore, commandWhitelistStore,
+    inboxStore, workspaceRunStore,
     eventBus,
-    runRuntimeManager, checkpointGc, messageRepo, runRepo, runCheckpointRepo,
+    runRuntimeManager, checkpointGc, pageUnloadHandler, workspaceRunReconciler,
+    messageRepo, runRepo, runCheckpointRepo,
     approvalRequestRepo, approvalDecisionRepo, wakeLockManager,
+    workspaceRunRepo, userInputRequestRepo, workspaceRunCheckpointRepo, workspaceRunLifecycle,
   } = stores;
 
   // Auto-release wake lock when a run reaches a terminal state
@@ -518,6 +751,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return () => unsubs.forEach((u) => u());
   }, [eventBus, skillStore]);
 
+  // Auto-refresh inbox when relevant events occur
+  useEffect(() => {
+    const refreshInbox = () => { inboxStore.getState().loadInbox(); };
+    const unsubs = [
+      eventBus.subscribe('run.completed', refreshInbox),
+      eventBus.subscribe('run.failed', refreshInbox),
+      eventBus.subscribe('approval.created', refreshInbox),
+      eventBus.subscribe('approval.resolved', refreshInbox),
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, [eventBus, inboxStore]);
+
   useEffect(() => {
     let loaded = false;
     const runLoaders = () => {
@@ -552,15 +797,31 @@ export function Providers({ children }: { children: React.ReactNode }) {
         // GC stale checkpoints from previously interrupted runs (>24h old)
         await checkpointGc.collectStaleCheckpoints();
 
+        // Recover orphaned workspace runs (running/waiting after page reload)
+        await recoverOrphanedWorkspaceRuns({
+          runRepo: workspaceRunRepo,
+          inputRepo: userInputRequestRepo,
+          checkpointRepo: workspaceRunCheckpointRepo,
+          lifecycle: workspaceRunLifecycle,
+          now: generateTimestamp,
+        }).catch(() => {/* non-fatal */});
+
         chatStore.getState().loadSessions();
         skillStore.getState().loadPackages();
         skillStore.getState().loadInstalledRecords();
         skillStore.getState().loadRepositorySources();
         skillStore.getState().loadFamilies('default');
         settingsStore.getState().loadSettings();
+        bridgeStore.getState().initialize();
+        commandWhitelistStore.getState().loadEntries();
         approvalStore.getState().loadPendingApprovals();
         schedulerStore.getState().loadTasks();
         schedulerStore.getState().startReconciler();
+        // Install page unload handler for last-ditch interrupted state persistence
+        pageUnloadHandler.install();
+
+        // Start workspace-run reconciler (periodic bridge job sync + stale run detection)
+        workspaceRunReconciler.reconcile().catch(() => {/* ignore initial errors */});
         memoryStore.getState().loadEntries();
         vaultStore.getState().loadSecrets();
         vaultStore.getState().loadBindings();
@@ -569,6 +830,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         localMcpServerStore.getState().loadExposure();
         filesystemStore.getState().loadHandles();
         wakeLockStore.getState().loadState();
+        inboxStore.getState().loadInbox();
       });
     };
 
@@ -583,11 +845,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }
     });
 
+    // Periodic workspace-run reconciliation (every 30s)
+    const wsReconcilerInterval = setInterval(() => {
+      workspaceRunReconciler.reconcile().catch(() => {/* swallow periodic errors */});
+    }, 30_000);
+
     return () => {
       unsub();
       schedulerStore.getState().stopReconciler();
+      pageUnloadHandler.uninstall();
+      clearInterval(wsReconcilerInterval);
     };
-  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus]);
+  }, [chatStore, skillStore, settingsStore, approvalStore, schedulerStore, onboardingStore, memoryStore, agentDocumentStore, vaultStore, mcpStore, localMcpServerStore, filesystemStore, wakeLockStore, commandWhitelistStore, inboxStore, messageRepo, runRepo, runCheckpointRepo, approvalRequestRepo, approvalDecisionRepo, runRuntimeManager, eventBus, workspaceRunReconciler, pageUnloadHandler, workspaceRunRepo, userInputRequestRepo, workspaceRunCheckpointRepo, workspaceRunLifecycle]);
 
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
@@ -596,28 +865,38 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <SettingsStoreContext.Provider value={settingsStore}>
             <ApprovalStoreContext.Provider value={approvalStore}>
               <SchedulerStoreContext.Provider value={schedulerStore}>
+              <SkillWorkspaceStoreContext.Provider value={skillWorkspaceStore}>
                 <ObservabilityStoreContext.Provider value={observabilityStore}>
                   <MemoryStoreContext.Provider value={memoryStore}>
                     <AgentDocumentStoreContext.Provider value={agentDocumentStore}>
                       <VaultStoreContext.Provider value={vaultStore}>
-                        <McpStoreContext.Provider value={mcpStore}>
-                          <LocalMcpServerStoreContext.Provider value={localMcpServerStore}>
-                            <FilesystemStoreContext.Provider value={filesystemStore}>
-                              <WakeLockStoreContext.Provider value={wakeLockStore}>
-                                <EventBusContext.Provider value={eventBus}>
-                                  <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
-                                    <RuntimeEventConnector />
-                                    {children}
-                                  </RunRuntimeManagerContext.Provider>
-                                </EventBusContext.Provider>
-                              </WakeLockStoreContext.Provider>
-                            </FilesystemStoreContext.Provider>
-                          </LocalMcpServerStoreContext.Provider>
-                        </McpStoreContext.Provider>
+                        <BridgeStoreContext.Provider value={bridgeStore}>
+                          <CommandWhitelistStoreContext.Provider value={commandWhitelistStore}>
+                          <McpStoreContext.Provider value={mcpStore}>
+                            <LocalMcpServerStoreContext.Provider value={localMcpServerStore}>
+                              <FilesystemStoreContext.Provider value={filesystemStore}>
+                                <WakeLockStoreContext.Provider value={wakeLockStore}>
+                                  <EventBusContext.Provider value={eventBus}>
+                                    <InboxStoreContext.Provider value={inboxStore}>
+                                      <WorkspaceRunStoreContext.Provider value={workspaceRunStore}>
+                                        <RunRuntimeManagerContext.Provider value={runRuntimeManager}>
+                                          <RuntimeEventConnector />
+                                          {children}
+                                        </RunRuntimeManagerContext.Provider>
+                                      </WorkspaceRunStoreContext.Provider>
+                                    </InboxStoreContext.Provider>
+                                  </EventBusContext.Provider>
+                                </WakeLockStoreContext.Provider>
+                              </FilesystemStoreContext.Provider>
+                            </LocalMcpServerStoreContext.Provider>
+                          </McpStoreContext.Provider>
+                          </CommandWhitelistStoreContext.Provider>
+                        </BridgeStoreContext.Provider>
                       </VaultStoreContext.Provider>
                     </AgentDocumentStoreContext.Provider>
                   </MemoryStoreContext.Provider>
                 </ObservabilityStoreContext.Provider>
+              </SkillWorkspaceStoreContext.Provider>
               </SchedulerStoreContext.Provider>
             </ApprovalStoreContext.Provider>
           </SettingsStoreContext.Provider>

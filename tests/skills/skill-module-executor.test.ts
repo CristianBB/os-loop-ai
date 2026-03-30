@@ -283,4 +283,98 @@ describe('SkillModuleExecutor', () => {
       expect(result.totalDuration).toBeGreaterThanOrEqual(0);
     });
   });
+
+  describe('workspace support', () => {
+    it('rejects execution of required-workspace skill when no workspaceId is provided', async () => {
+      const deps = makeDeps();
+      const pkg = makePackage({
+        manifest: { ...makeSkillManifest(), workspaceSupport: 'required' },
+        compiledModule: 'exports.execute = async function(args, host) { return host.workspace.getState(); };',
+      });
+      const result = await executeSkillModule(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('requires an active workspace');
+    });
+
+    it('allows execution of required-workspace skill when workspaceId is provided', async () => {
+      const mockService = {
+        get: vi.fn().mockResolvedValue({ state: { data: 1 } }),
+        update: vi.fn(),
+        create: vi.fn(),
+        list: vi.fn(),
+        archive: vi.fn(),
+        pause: vi.fn(),
+        resume: vi.fn(),
+        setCurrentPhase: vi.fn(),
+        setCurrentRole: vi.fn(),
+        listArtifacts: vi.fn(),
+        createArtifact: vi.fn(),
+        updateArtifact: vi.fn(),
+        listApprovalRefs: vi.fn(),
+        attachApprovalRef: vi.fn(),
+      };
+      const deps = makeDeps({
+        workspaceService: mockService,
+        workspaceId: makeSkillId(),
+      });
+      const pkg = makePackage({
+        manifest: { ...makeSkillManifest(), workspaceSupport: 'required' },
+        compiledModule: 'exports.execute = async function(args, host) { return await host.workspace.getState(); };',
+      });
+      const result = await executeSkillModule(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('completed');
+      expect(result.result).toEqual({ data: 1 });
+    });
+
+    it('does not inject host.workspace when no workspaceId is provided', async () => {
+      const deps = makeDeps();
+      const pkg = makePackage({
+        manifest: { ...makeSkillManifest(), workspaceSupport: 'optional' },
+        compiledModule: 'exports.execute = async function(args, host) { return { hasWorkspace: !!host.workspace }; };',
+      });
+      const result = await executeSkillModule(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('completed');
+      expect(result.result).toEqual({ hasWorkspace: false });
+    });
+
+    it('injects host.workspace when workspaceId and service are provided', async () => {
+      const mockService = {
+        get: vi.fn().mockResolvedValue({ state: {} }),
+        update: vi.fn(),
+        create: vi.fn(),
+        list: vi.fn(),
+        archive: vi.fn(),
+        pause: vi.fn(),
+        resume: vi.fn(),
+        setCurrentPhase: vi.fn(),
+        setCurrentRole: vi.fn(),
+        listArtifacts: vi.fn(),
+        createArtifact: vi.fn(),
+        updateArtifact: vi.fn(),
+        listApprovalRefs: vi.fn(),
+        attachApprovalRef: vi.fn(),
+      };
+      const deps = makeDeps({
+        workspaceService: mockService,
+        workspaceId: makeSkillId(),
+      });
+      const pkg = makePackage({
+        manifest: { ...makeSkillManifest(), workspaceSupport: 'optional' },
+        compiledModule: 'exports.execute = async function(args, host) { return { hasWorkspace: !!host.workspace }; };',
+      });
+      const result = await executeSkillModule(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('completed');
+      expect(result.result).toEqual({ hasWorkspace: true });
+    });
+
+    it('allows stateless skills without workspace', async () => {
+      const deps = makeDeps();
+      const pkg = makePackage({
+        manifest: { ...makeSkillManifest(), workspaceSupport: 'none' },
+        compiledModule: 'exports.execute = async function(args, host) { return "ok"; };',
+      });
+      const result = await executeSkillModule(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('completed');
+    });
+  });
 });

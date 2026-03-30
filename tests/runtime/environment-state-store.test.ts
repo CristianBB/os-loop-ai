@@ -124,6 +124,7 @@ describe('EnvironmentStateStore', () => {
           missedRunPolicy: 'skip',
           retryPolicy: null,
           executionMode: 'local',
+          systemToolScope: null,
           createdAt: tsGen(),
           updatedAt: tsGen(),
         },

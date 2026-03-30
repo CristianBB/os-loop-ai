@@ -4,6 +4,7 @@ import type {
   McpServerConfig,
   McpServerConnectionStatus,
   McpServerCapabilities,
+  McpTransportMode,
   McpDiscoveredTool,
   McpDiscoveredResource,
   McpDiscoveredPrompt,
@@ -12,6 +13,8 @@ import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { McpCapabilityCacheRepository } from '@/lib/db/repositories/interfaces';
 import type { McpRegistry } from '../registry/mcp-registry';
 import type { McpTransport } from './mcp-transport-factory';
+import type { McpTransportRouter } from '../routing/mcp-transport-router';
+import type { BridgeMcpAdapter } from '@/lib/bridge/runtime/bridge-mcp-adapter';
 import type { UnifiedPolicyEngine } from '@/lib/policy/types';
 import { PolicyApprovalRequiredError } from '@/lib/policy/errors';
 
@@ -37,6 +40,8 @@ export interface McpConnectionManagerDeps {
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
   policyEngine?: UnifiedPolicyEngine;
+  transportRouter?: McpTransportRouter;
+  bridgeMcpAdapter?: BridgeMcpAdapter;
 }
 
 interface ServerConnection {
@@ -47,6 +52,7 @@ interface ServerConnection {
   capabilities: McpServerCapabilities | null;
   retryCount: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  transportMode: McpTransportMode;
 }
 
 export interface McpConnectionManager {
@@ -114,6 +120,10 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       try { await existing.client.close(); } catch { /* ignore */ }
     }
 
+    const resolvedTransportMode = deps.transportRouter
+      ? deps.transportRouter.resolveTransportMode(config)
+      : 'browser_direct' as McpTransportMode;
+
     const conn: ServerConnection = {
       client: deps.createClient(config.name),
       transport: null as unknown as McpTransport,
@@ -122,12 +132,15 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       capabilities: null,
       retryCount: preservedRetryCount,
       retryTimer: null,
+      transportMode: resolvedTransportMode,
     };
     connections.set(serverId, conn);
 
     try {
       const resolvedHeaders = await resolveHeaders(config);
-      conn.transport = deps.createTransport(config, resolvedHeaders);
+      conn.transport = deps.transportRouter
+        ? deps.transportRouter.createTransport(config, resolvedHeaders)
+        : deps.createTransport(config, resolvedHeaders);
       await conn.client.connect(conn.transport);
       conn.status = 'connected';
       conn.retryCount = 0;
@@ -203,7 +216,21 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
 
   function scheduleReconnect(serverId: UUIDv7, conn: ServerConnection, lastError?: unknown): void {
     const policy = conn.config.reconnectPolicy;
-    if (conn.retryCount >= policy.maxRetries || isNonRetryableError(lastError)) {
+
+    // Auto-fallback: if CORS error on browser_direct and transport router is available,
+    // flip to bridge_proxy for the next attempt
+    if (
+      isNonRetryableError(lastError) &&
+      conn.transportMode === 'browser_direct' &&
+      deps.transportRouter &&
+      deps.bridgeMcpAdapter
+    ) {
+      conn.transportMode = 'bridge_proxy';
+      // Reset retry count so bridge_proxy gets a fresh chance
+      conn.retryCount = 0;
+    }
+
+    if (conn.retryCount >= policy.maxRetries || (isNonRetryableError(lastError) && conn.transportMode === 'browser_direct')) {
       conn.status = 'error';
       return;
     }
@@ -306,6 +333,22 @@ export function createMcpConnectionManager(deps: McpConnectionManagerDeps): McpC
       if (decision.outcome === 'require_user_approval') {
         throw new PolicyApprovalRequiredError(decision.reasonCode, decision.message);
       }
+    }
+
+    // Route through bridge adapter for bridge_proxy connections
+    if (conn.transportMode === 'bridge_proxy' && deps.bridgeMcpAdapter) {
+      const bridgeResult = await deps.bridgeMcpAdapter.callTool({
+        serverId,
+        toolName,
+        args,
+      });
+      if ('ok' in bridgeResult && bridgeResult.ok) {
+        return bridgeResult.result;
+      }
+      if ('ok' in bridgeResult && !bridgeResult.ok) {
+        throw new Error(`Bridge MCP tool error: ${bridgeResult.error.message}`);
+      }
+      return bridgeResult;
     }
 
     const result = await conn.client.callTool({

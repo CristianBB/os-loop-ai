@@ -33,10 +33,14 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       const instances = await this.instanceRepo.getByDefinitionId(def.id);
 
       let latestVersion: string | null = null;
+      let latestVer: SkillVersion | undefined;
       if (def.latestVersionId) {
-        const ver = await this.versionRepo.get(def.latestVersionId);
-        latestVersion = ver?.version ?? null;
+        latestVer = await this.versionRepo.get(def.latestVersionId);
+        latestVersion = latestVer?.version ?? null;
       }
+
+      const hasViews = (latestVer?.manifest?.views?.length ?? 0) > 0
+        && latestVer?.uiModuleSource != null;
 
       results.push({
         skillDefinitionId: def.id,
@@ -51,6 +55,9 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
         needsReconfigurationInstanceCount: instances.filter((i) => i.status === 'needs_reconfiguration').length,
         defaultInstanceId: def.defaultInstanceId,
         updatedAt: def.updatedAt,
+        workspaceSupport: latestVer?.manifest?.workspaceSupport ?? 'none',
+        hasViews,
+        bridgeRequirement: latestVer?.manifest?.bridgeRequirement ?? 'never',
       });
     }
 
@@ -74,6 +81,10 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       latestVersion = ver?.version ?? null;
     }
 
+    const latestVer = def.latestVersionId ? versionMap.get(def.latestVersionId) : undefined;
+    const hasViews = (latestVer?.manifest?.views?.length ?? 0) > 0
+      && latestVer?.uiModuleSource != null;
+
     const family: SkillFamilyListItem = {
       skillDefinitionId: def.id,
       slug: def.slug,
@@ -87,6 +98,9 @@ export class CompositeSkillReadRepository implements SkillReadRepository {
       needsReconfigurationInstanceCount: instances.filter((i) => i.status === 'needs_reconfiguration').length,
       defaultInstanceId: def.defaultInstanceId,
       updatedAt: def.updatedAt,
+      workspaceSupport: latestVer?.manifest?.workspaceSupport ?? 'none',
+      hasViews,
+      bridgeRequirement: latestVer?.manifest?.bridgeRequirement ?? 'never',
     };
 
     const versionItems = this.buildVersionListItems(versions);

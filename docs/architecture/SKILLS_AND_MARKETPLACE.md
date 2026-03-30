@@ -38,27 +38,61 @@
 
 ### SkillManifest
 
+The runtime manifest declares the skill's capabilities, permissions, execution model, and sandbox constraints. It is embedded in `SkillVersion.manifest` (new model) and `SkillPackage.manifest` (legacy). Package-level metadata (`name`, `description`, `version`, `author`) lives on `SkillDefinition` / `SkillPackage`, not on the manifest itself. Registry-level metadata (`tags`, `category`) lives on the index/registry, not on the manifest.
+
 ```typescript
 interface SkillManifest {
-  capabilities: string[];                   // What the skill can do (e.g., ['web-search', 'summarize'])
-  requiredBindings: RequiredBinding[];      // Secrets/API keys the skill needs
-  permissions: SkillPermission[];           // What the skill is allowed to access
-  inputSchema: Record<string, unknown>;     // JSON Schema for skill input
-  outputSchema: Record<string, unknown>;    // JSON Schema for skill output
-  compatibilityRequirements: string[];      // Environment requirements (e.g., ['web-crypto'])
+  schemaVersion: '2.0';
+  capabilities: string[];                        // What the skill can do (e.g., ['web-search', 'summarize'])
+  requiredBindings: SkillRequiredBinding[];      // Secrets/API keys the skill needs
+  permissions: SkillPermission[];                // What the skill is allowed to access
+  inputSchema: Record<string, unknown>;          // JSON Schema for skill input
+  outputSchema: Record<string, unknown>;         // JSON Schema for skill output
+  compatibilityRequirements: string[];           // Environment requirements (e.g., ['web-crypto', 'system_tools'])
+  oauth: SkillOAuthDefinition[];                 // OAuth provider configurations
+  llmUsage: SkillLlmUsageDeclaration[];          // Declared LLM usage purposes
+  wasm: SkillWasmDefinition[];                   // WASM module declarations
+  views: SkillViewDeclaration[];                 // UI view declarations
+  tools: SkillToolDeclaration[];                 // Tool registrations
+  lifecycleHooks: SkillLifecycleHook[];          // Declared lifecycle hooks
+  sandbox: SkillSandboxRequirements;             // Sandbox configuration
+  requiredMcpServers?: SkillRequiredMcpServer[]; // Required MCP servers
+  requiredMcpTools?: SkillRequiredMcpTool[];     // Required MCP tools
+
+  // Execution-model fields (all required-explicit in v2.0)
+  supportedPlatforms: BridgePlatform[];          // Empty array = all platforms
+  bridgeRequirement: 'never' | 'optional' | 'required';
+  workspaceSupport: 'none' | 'optional' | 'required';
+  workspaceSchemaVersion: string | null;         // null when workspaceSupport is 'none'
+  longRunningSupport: 'none' | 'optional' | 'required';
+  userInputSupport: boolean;
+  artifactVersioningSupport: boolean;
+  executionMode: 'declarative' | 'flow' | 'agentic';
+  agenticConfig: SkillAgenticConfig;
 }
 
-interface RequiredBinding {
+interface SkillRequiredBinding {
   name: string;           // Binding name (e.g., 'api_key')
   scope: string;          // Binding scope (e.g., 'openai_api_key')
   description: string;    // What the binding is used for
   required: boolean;      // Whether the skill can function without this binding
+  oauthProviderId?: string; // Links to an oauth entry
 }
 
 interface SkillPermission {
-  type: 'network' | 'storage' | 'vault' | 'conversation';
+  kind: 'network' | 'storage' | 'vault' | 'conversation' | 'llm' | 'browser' | 'wasm' | 'filesystem';
   scope: string;          // e.g., 'https://api.example.com/*' for network
   description: string;
+  browserPermissions?: BrowserPermissionKind[];
+}
+
+interface SkillAgenticConfig {
+  enabled: boolean;                     // true for agentic skills, false otherwise
+  requiresWorkspace: boolean;           // if true, workspaceSupport must be 'required'
+  supportsBackgroundExecution: boolean;  // can run in background
+  supportsRoleBasedExecution: boolean;   // switches between named roles
+  maxStepsPerRun: number | null;        // hard step limit (runtime ceiling: 1000 if null)
+  defaultStepBudget: number | null;     // soft step limit (auto-checkpoint)
 }
 ```
 
@@ -158,6 +192,7 @@ The `host` object exposes only what the skill's manifest declares:
 | `tools` | `SkillHostTools` | Invoke other registered tools (model-facing primitive) |
 | `wasm` | `SkillHostWASM` | Load and execute WASM modules (source-first model) |
 | `log` | `SkillHostLog` | Structured logging |
+| `workspace` | `SkillHostWorkspace` | Workspace CRUD, artifact management, approval ref attachment (see [SKILL_WORKSPACE.md](./SKILL_WORKSPACE.md)) |
 
 Each capability is instantiated per-execution with the skill's ID and manifest, ensuring isolation. Secrets are resolved at execution time (vault must be unlocked). Execution is time-limited (configurable timeout, default 30 seconds). Results are returned to the runtime loop as observations.
 
@@ -235,11 +270,10 @@ Each skill in a marketplace repository lives in its own folder with declarative 
 
 ```
 skill-name/
-  manifest.json         — name, description, version, author, capabilities, permissions, bindings, schemas, compatibilityRequirements
+  manifest.json         — package metadata + SkillManifest v2.0 fields (all execution-model fields required-explicit)
   module.ts             — TypeScript runtime module (compiled to JS in browser sandbox)
-  docs.md               — documentation
-  config-schema.json    — optional JSON Schema for configuration
-  assets/               — optional static assets
+  docs.md               — optional user-facing documentation
+  config-schema.json    — optional JSON Schema for user configuration
 ```
 
 **No `package.json`. Skills are not npm packages.** They are source-first browser-executed artifacts. The `module.ts` file is compiled at install time using sucrase (TS→JS) and runs in a sandboxed `new Function()` context with governed host capabilities.
@@ -375,3 +409,6 @@ This order is **mandatory** and **not configurable**. It enforces reuse over gen
 | `skillUpdateRecords` | `id` | Skill version update records (includes `sourceRepositoryId`, `sourceRepositoryUrl`) |
 | `marketplaceCachedMeta` | `[sourceRepositoryId+skillSlug]` | Cached marketplace metadata (`MarketplaceRepositorySkillRef`) |
 | `repositorySources` | `id` | Marketplace repository sources (`MarketplaceRepositorySource`) |
+| `skillWorkspaces` | `id` | Skill workspace instances (indexed by `skillId`, `status`, `name`) |
+| `skillWorkspaceArtifacts` | `id` | Workspace artifacts (indexed by `workspaceId`, `skillId`, `status`) |
+| `skillWorkspaceApprovalRefs` | `id` | Workspace-to-approval linkage (indexed by `workspaceId`, `approvalId`) |

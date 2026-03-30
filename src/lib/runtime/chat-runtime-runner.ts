@@ -23,6 +23,9 @@ import type {
   SkillInstanceRepository,
   SecretBindingRepository,
   ScheduledTaskRepository,
+  SkillWorkspaceRepository,
+  SkillWorkspaceArtifactRepository,
+  SkillWorkspaceApprovalRefRepository,
 } from '@/lib/db/repositories/interfaces';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { getSessionWithDetails } from '@/lib/conversations/session-service';
@@ -52,6 +55,7 @@ import {
   createFilesystemReadFileHandler,
   createFilesystemWriteFileHandler,
   createSchedulerManageHandler,
+  createWorkspaceManageHandler,
 } from '@/lib/tools';
 import { createDeviceRequestWakeLockHandler } from '@/lib/tools/handlers/runtime/device-request-wake-lock';
 import { createDeviceReleaseWakeLockHandler } from '@/lib/tools/handlers/runtime/device-release-wake-lock';
@@ -64,7 +68,9 @@ import { createRuntimeGetWakeLockStatusHandler } from '@/lib/tools/handlers/runt
 import { createMcpServerListExposedHandler } from '@/lib/tools/handlers/runtime/mcp-server-list-exposed';
 import type { McpServerExposureConfigRepository } from '@/lib/db/repositories/interfaces';
 import { searchInstalledSkills } from '@/lib/skills/skill-search-service';
+import { SkillWorkspaceService } from '@/lib/skill-workspace/skill-workspace-service';
 import { executeRun, executeRunFromCheckpoint } from '@/lib/runtime/agent-runtime-engine';
+import { createUnifiedPolicyEngine } from '@/lib/policy';
 import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace-repository-adapter';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
@@ -85,13 +91,17 @@ import {
   createBrowserOAuthFlowInitiator,
   createInMemoryWasmCache,
 } from '@/lib/skills/runtime-adapters';
-import { resolveBinding } from '@/lib/vault/vault-management-service';
+import { resolveBinding, decryptSecret as decryptSecretFromVault } from '@/lib/vault/vault-management-service';
+import { getGlobalExecutionSecretTracker } from '@/lib/secrets';
 import { createApprovalRequest } from '@/lib/runtime/approval-workflow-service';
 import { runCompaction } from '@/lib/conversations/compaction-service';
 import type { CompactionConfig, Summarizer } from '@/lib/conversations/compaction-service';
 import type { FilesystemHandleRepository } from '@/lib/db/repositories/interfaces';
 import { createPermissionManager } from '@/lib/capabilities/filesystem/permission-manager';
 import { createFileSystemCapabilityProvider } from '@/lib/capabilities/filesystem/filesystem-capability-provider';
+import { createFilesystemRouter } from '@/lib/capabilities/filesystem/filesystem-router';
+import { createInputElementProvider } from '@/lib/capabilities/filesystem/input-element-provider';
+import { isFileSystemAccessSupported } from '@/lib/capabilities/filesystem/filesystem-api-detection';
 import type { McpConnectionManager } from '@/lib/mcp/connection-manager/mcp-connection-manager';
 import type { McpRegistry } from '@/lib/mcp/registry/mcp-registry';
 import { registerMcpTools } from '@/lib/mcp/bridge/mcp-tool-registrar';
@@ -100,6 +110,26 @@ import { mcpToolName } from '@/lib/mcp/bridge/mcp-tool-manifest-converter';
 import { createEnvironmentStateStore } from '@/lib/runtime/environment-state';
 import { createRuntimeGetCapabilitySnapshotHandler } from '@/lib/tools/handlers/runtime/runtime-get-capability-snapshot';
 import { createRuntimeAssessLongRunningRiskHandler } from '@/lib/tools/handlers/runtime/runtime-assess-long-running-risk';
+import { createBridgeGetStatusHandler } from '@/lib/tools/handlers/runtime/bridge-get-status';
+import { createBridgeGetCapabilitiesHandler } from '@/lib/tools/handlers/runtime/bridge-get-capabilities';
+import { createBridgeGetDownloadLinkHandler } from '@/lib/tools/handlers/runtime/bridge-get-download-link';
+import { createBridgeOpenAppHandler } from '@/lib/tools/handlers/runtime/bridge-open-app';
+import { createBridgeGetRecommendationForTaskHandler } from '@/lib/tools/handlers/runtime/bridge-get-recommendation-for-task';
+import { createSystemGetOsInfoHandler } from '@/lib/tools/handlers/runtime/system-get-os-info';
+import { createSystemListToolsHandler } from '@/lib/tools/handlers/runtime/system-list-tools';
+import { createSystemLocateToolsHandler } from '@/lib/tools/handlers/runtime/system-locate-tools';
+import { createSystemInstallToolHandler } from '@/lib/tools/handlers/runtime/system-install-tool';
+import { createSystemExecuteCommandHandler } from '@/lib/tools/handlers/runtime/system-execute-command';
+import { createSystemListCommandRunsHandler } from '@/lib/tools/handlers/runtime/system-list-command-runs';
+import { createSystemGetCommandRunHandler } from '@/lib/tools/handlers/runtime/system-get-command-run';
+import { createSystemTerminateCommandRunHandler } from '@/lib/tools/handlers/runtime/system-terminate-command-run';
+import { createSystemListInstallRecipesHandler } from '@/lib/tools/handlers/runtime/system-list-install-recipes';
+import { createSystemResolveInstallRecipeHandler } from '@/lib/tools/handlers/runtime/system-resolve-install-recipe';
+import { createRunManageHandler } from '@/lib/tools/handlers/runtime/run-manage';
+import { createUserInputManageHandler } from '@/lib/tools/handlers/runtime/user-input-manage';
+import { createBridgeJobManageHandler } from '@/lib/tools/handlers/runtime/bridge-job-manage';
+import { createWorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace-run-lifecycle.service';
+import { isActiveStatus } from '@/lib/workspace-run/workspace-run-state-machine';
 import {
   createScheduledTask as buildScheduledTask,
   computeNextRunAt,
@@ -110,6 +140,7 @@ export interface ChatRuntimeRunInput {
   userMessage: string;
   abortSignal?: AbortSignal;
   retriedFromRunId?: UUIDv7;
+  activeWorkspaceId?: UUIDv7;
 }
 
 export interface ChatRuntimeResumeInput {
@@ -119,6 +150,7 @@ export interface ChatRuntimeResumeInput {
   abortSignal?: AbortSignal;
   trigger?: import('@/types').RunTrigger;
   bypassApprovalToolCallIds?: Set<string>;
+  deniedToolCallIds?: Set<string>;
 }
 
 export interface ChatRuntimeRunner {
@@ -160,7 +192,16 @@ export interface ChatRuntimeRunnerDeps {
   mcpConnectionManager?: McpConnectionManager;
   mcpRegistry?: McpRegistry;
   scheduledTaskRepo?: ScheduledTaskRepository;
+  skillWorkspaceRepo?: SkillWorkspaceRepository;
+  skillWorkspaceArtifactRepo?: SkillWorkspaceArtifactRepository;
+  skillWorkspaceApprovalRefRepo?: SkillWorkspaceApprovalRefRepository;
   exposureConfigRepo?: McpServerExposureConfigRepository;
+  workspaceRunRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunRepository;
+  userInputRequestRepo?: import('@/lib/db/repositories/interfaces').UserInputRequestRepository;
+  bridgeJobRefRepo?: import('@/lib/db/repositories/interfaces').BridgeJobRefRepository;
+  workspaceRunCheckpointRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunCheckpointRepository;
+  workspaceRunEventRepo?: import('@/lib/db/repositories/interfaces').WorkspaceRunEventRepository;
+  bridgeStore?: import('@/stores/bridge-store').BridgeStore;
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
 }
@@ -337,6 +378,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             result: execResult.result,
             error: execResult.error ?? null,
             duration: execResult.totalDuration,
+            hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
+            slug: skill.definition.slug,
+            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
           };
         },
       }));
@@ -668,22 +712,47 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {
-        const fsPermissionManager = createPermissionManager({
+        const fsRunId = deps.idGen();
+        const browserApiAvailable = isFileSystemAccessSupported();
+
+        const browserProvider = browserApiAvailable
+          ? createFileSystemCapabilityProvider({
+              handleRepo: deps.filesystemHandleRepo,
+              permissionManager: createPermissionManager({
+                eventBus: deps.eventBus,
+                idGen: deps.idGen,
+                tsGen: deps.tsGen,
+                runId: fsRunId,
+              }),
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+              runId: fsRunId,
+              showOpenFilePicker: () => window.showOpenFilePicker(),
+              showDirectoryPicker: () => window.showDirectoryPicker(),
+            })
+          : createInputElementProvider({
+              eventBus: deps.eventBus,
+              idGen: deps.idGen,
+              tsGen: deps.tsGen,
+              runId: fsRunId,
+            });
+
+        const fsProvider = createFilesystemRouter({
+          browserProvider,
+          bridgeClient: deps.bridgeStore?.getState().getHttpClient?.() ?? null,
+          getBridgeAvailable: deps.bridgeStore
+            ? () => deps.bridgeStore!.getState().sessionState === 'active'
+            : () => false,
+          getPreference: () =>
+            agentState.settings?.bridgeCapabilityPreferences?.filesystem ?? 'auto',
+          isBrowserApiAvailable: () => browserApiAvailable,
           eventBus: deps.eventBus,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
-          runId: deps.idGen(),
+          runId: fsRunId,
         });
-        const fsProvider = createFileSystemCapabilityProvider({
-          handleRepo: deps.filesystemHandleRepo,
-          permissionManager: fsPermissionManager,
-          eventBus: deps.eventBus,
-          idGen: deps.idGen,
-          tsGen: deps.tsGen,
-          runId: deps.idGen(),
-          showOpenFilePicker: () => window.showOpenFilePicker(),
-          showDirectoryPicker: () => window.showDirectoryPicker(),
-        });
+
         const fsSkillId = deps.agentId;
         toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
         toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
@@ -710,11 +779,111 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           mcpConnectionManager: deps.mcpConnectionManager,
+          getBridgeStatus: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeStatus : undefined,
+          getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
+          getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
+          getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().configuredPort : undefined,
+          getBridgeConfiguredByUser: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeConfiguredByUser : undefined,
+          getBridgeAutoReconnectEnabled: deps.bridgeStore ? () => deps.bridgeStore!.getState().autoReconnectEnabled : undefined,
+          getBridgeActivationState: deps.bridgeStore ? () => deps.bridgeStore!.getState().activationState : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Bridge tools
+      if (deps.bridgeStore) {
+        const bs = deps.bridgeStore;
+        toolRegistry.register(createBridgeGetStatusHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeHealth: () => bs.getState().bridgeHealth,
+          getCapabilities: () => bs.getState().capabilities,
+          getActivationState: () => bs.getState().activationState,
+          getConfiguredPort: () => bs.getState().configuredPort,
+          getRuntimePort: () => bs.getState().port,
+          getBridgeConfiguredByUser: () => bs.getState().bridgeConfiguredByUser,
+          getAutoReconnectEnabled: () => bs.getState().autoReconnectEnabled,
+        }));
+        toolRegistry.register(createBridgeGetCapabilitiesHandler({
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetDownloadLinkHandler({
+          getDownloadUrl: () => bs.getState().downloadUrl,
+          getPlatform: () => bs.getState().bridgeHealth?.os?.platform ?? null,
+        }));
+        toolRegistry.register(createBridgeOpenAppHandler({
+          launchBridge: () => bs.getState().launchBridge(),
+        }));
+        toolRegistry.register(createBridgeGetRecommendationForTaskHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeConnected: () => bs.getState().sessionState === 'active',
+          getBridgeCapabilities: () => bs.getState().capabilities,
+          getMcpServersWithIncompatibility: () => [],
+          getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
+        }));
+
+        // System info handler (always registered — has browser fallback)
+        const isBridgeSystemInfoCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_info');
+        const isBridgeSystemToolsCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
+
+        const executionSecretTracker = getGlobalExecutionSecretTracker();
+
+        toolRegistry.register(createSystemGetOsInfoHandler({
+          getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
+          getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
+          isBridgeCapable: isBridgeSystemInfoCapable,
+        }));
+
+        // System tools handlers (require bridge + system_tools capability)
+        toolRegistry.register(createSystemListToolsHandler({
+          listSystemTools: () => bs.getState().getHttpClient()!.listSystemTools(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemLocateToolsHandler({
+          locateSystemTools: (req) => bs.getState().getHttpClient()!.locateSystemTools(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemInstallToolHandler({
+          installSystemTool: (req) => bs.getState().getHttpClient()!.installSystemTool(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemExecuteCommandHandler({
+          executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+          decryptSecret: (secretId) => decryptSecretFromVault(secretId as import('@/types').UUIDv7, deps.secretRepo),
+          executionSecretTracker,
+        }));
+        toolRegistry.register(createSystemListCommandRunsHandler({
+          listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemGetCommandRunHandler({
+          getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+          executionSecretTracker,
+        }));
+        toolRegistry.register(createSystemTerminateCommandRunHandler({
+          terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+
+        // Tool install recipes handlers (require bridge + tool_install_recipes capability)
+        const isBridgeToolInstallRecipesCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('tool_install_recipes');
+
+        toolRegistry.register(createSystemListInstallRecipesHandler({
+          listToolRecipes: () => bs.getState().getHttpClient()!.listToolRecipes(),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
+        }));
+        toolRegistry.register(createSystemResolveInstallRecipeHandler({
+          resolveToolRecipe: (req) => bs.getState().getHttpClient()!.resolveToolRecipe(req),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
         }));
       }
 
@@ -731,6 +900,59 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
       const isProviderConfigured = llmProvider.id !== 'local-fallback';
+
+      // Query active workspaces for the capability snapshot
+      const activeWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }> = [];
+      if (deps.skillWorkspaceRepo) {
+        const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
+        for (const ws of allActive) {
+          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          activeWorkspaces.push({
+            workspaceId: ws.id,
+            skillId: ws.skillId,
+            skillName: skill?.definition?.slug ?? 'unknown',
+            name: ws.name,
+            status: ws.status,
+            currentPhase: ws.currentPhase,
+          });
+        }
+      }
+
+      // Query active workspace runs, pending inputs, and bridge jobs for the snapshot
+      const activeWorkspaceRuns: Array<{
+        runId: string; workspaceId: string; skillId: string; status: string;
+        currentPhase: string | null; currentStep: string | null;
+        waitingFor: { kind: string; prompt: string | null };
+        recovery: { recoverable: boolean; dirty: boolean };
+      }> = [];
+      let pendingUserInputRequestCount = 0;
+      let activeBridgeJobCount = 0;
+      if (deps.workspaceRunRepo) {
+        const allRuns = await deps.workspaceRunRepo.getAll();
+        for (const run of allRuns) {
+          if (isActiveStatus(run.status)) {
+            activeWorkspaceRuns.push({
+              runId: run.id,
+              workspaceId: run.workspaceId,
+              skillId: run.skillId,
+              status: run.status,
+              currentPhase: run.currentPhase,
+              currentStep: run.currentStep,
+              waitingFor: { kind: run.waitingFor.kind, prompt: run.waitingFor.prompt },
+              recovery: { recoverable: run.recovery.recoverable, dirty: run.recovery.dirty },
+            });
+          }
+        }
+      }
+      if (deps.userInputRequestRepo) {
+        const allInputs = await deps.userInputRequestRepo.getAll();
+        pendingUserInputRequestCount = allInputs.filter((r) => r.status === 'pending').length;
+      }
+      if (deps.bridgeJobRefRepo) {
+        const allJobs = await deps.bridgeJobRefRepo.getAll();
+        activeBridgeJobCount = allJobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+      }
+
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
         settings: agentState.settings,
@@ -746,6 +968,31 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        activeWorkspaces,
+        activeWorkspaceRuns,
+        pendingUserInputRequestCount,
+        activeBridgeJobCount,
+        bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
+        bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
+        bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
+        bridgePort: deps.bridgeStore?.getState().port,
+        bridgeConfiguredPort: deps.bridgeStore?.getState().configuredPort,
+        bridgeActivationState: deps.bridgeStore?.getState().activationState,
+        bridgeConfiguredByUser: deps.bridgeStore?.getState().bridgeConfiguredByUser,
+        bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
+        bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
+        bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
+      });
+
+      const policyEngine = createUnifiedPolicyEngine({
+        policyConfigProvider: () => ({
+          policySet: agentState.policySet,
+          agentSettings: agentState.settings,
+          skillOverrides: {},
+        }),
+        eventBus: deps.eventBus,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
       });
 
       await executeRun(
@@ -762,6 +1009,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           agentState,
           agentId: deps.agentId,
           runtimeCapabilities,
+          policyEngine,
           approvalRequestRepo: deps.approvalRequestRepo,
           approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
@@ -771,6 +1019,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
+
+          activeWorkspaceId: input.activeWorkspaceId,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -897,7 +1147,14 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             { skillId: resolvedSkillId, executionId: deps.idGen(), runId: deps.idGen(), args, timeout: 30_000 },
             { manifest: skill.package.manifest, moduleSource: skill.package.moduleSource, compiledModule: skill.package.compiledModule, skillName: skill.package.name },
           );
-          return { result: execResult.result, error: execResult.error ?? null, duration: execResult.totalDuration };
+          return {
+            result: execResult.result,
+            error: execResult.error ?? null,
+            duration: execResult.totalDuration,
+            hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
+            slug: skill.definition.slug,
+            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
+          };
         },
       }));
 
@@ -1050,15 +1307,35 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
 
       // Filesystem capability tools
       if (deps.filesystemHandleRepo) {
-        const fsPermissionManager = createPermissionManager({
-          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
+        const fsRunId = deps.idGen();
+        const browserApiAvailable = isFileSystemAccessSupported();
+
+        const browserProvider = browserApiAvailable
+          ? createFileSystemCapabilityProvider({
+              handleRepo: deps.filesystemHandleRepo,
+              permissionManager: createPermissionManager({
+                eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+              }),
+              eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+              showOpenFilePicker: () => window.showOpenFilePicker(),
+              showDirectoryPicker: () => window.showDirectoryPicker(),
+            })
+          : createInputElementProvider({
+              eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
+            });
+
+        const fsProvider = createFilesystemRouter({
+          browserProvider,
+          bridgeClient: deps.bridgeStore?.getState().getHttpClient?.() ?? null,
+          getBridgeAvailable: deps.bridgeStore
+            ? () => deps.bridgeStore!.getState().sessionState === 'active'
+            : () => false,
+          getPreference: () =>
+            agentState.settings?.bridgeCapabilityPreferences?.filesystem ?? 'auto',
+          isBrowserApiAvailable: () => browserApiAvailable,
+          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: fsRunId,
         });
-        const fsProvider = createFileSystemCapabilityProvider({
-          handleRepo: deps.filesystemHandleRepo, permissionManager: fsPermissionManager,
-          eventBus: deps.eventBus, idGen: deps.idGen, tsGen: deps.tsGen, runId: deps.idGen(),
-          showOpenFilePicker: () => window.showOpenFilePicker(),
-          showDirectoryPicker: () => window.showDirectoryPicker(),
-        });
+
         const fsSkillId = deps.agentId;
         toolRegistry.register(createFilesystemOpenFileHandler({ provider: fsProvider, skillId: fsSkillId }));
         toolRegistry.register(createFilesystemOpenDirectoryHandler({ provider: fsProvider, skillId: fsSkillId }));
@@ -1085,11 +1362,110 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           mcpConnectionManager: deps.mcpConnectionManager,
+          getBridgeStatus: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeStatus : undefined,
+          getBridgeHealth: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeHealth : undefined,
+          getBridgeCapabilities: deps.bridgeStore ? () => deps.bridgeStore!.getState().capabilities : undefined,
+          getBridgeConnected: deps.bridgeStore ? () => deps.bridgeStore!.getState().sessionState === 'active' : undefined,
+          getBridgePort: deps.bridgeStore ? () => deps.bridgeStore!.getState().configuredPort : undefined,
+          getBridgeConfiguredByUser: deps.bridgeStore ? () => deps.bridgeStore!.getState().bridgeConfiguredByUser : undefined,
+          getBridgeAutoReconnectEnabled: deps.bridgeStore ? () => deps.bridgeStore!.getState().autoReconnectEnabled : undefined,
+          getBridgeActivationState: deps.bridgeStore ? () => deps.bridgeStore!.getState().activationState : undefined,
         }));
         toolRegistry.register(createRuntimeAssessLongRunningRiskHandler({
           wakeLockManager: deps.wakeLockManager,
           getWakeLockPreference: () => agentState.settings?.wakeLockPreference ?? 'ask_every_time',
           wakeLockAvailable: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        }));
+      }
+
+      // Bridge tools (resume path)
+      if (deps.bridgeStore) {
+        const bs = deps.bridgeStore;
+        toolRegistry.register(createBridgeGetStatusHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeHealth: () => bs.getState().bridgeHealth,
+          getCapabilities: () => bs.getState().capabilities,
+          getActivationState: () => bs.getState().activationState,
+          getConfiguredPort: () => bs.getState().configuredPort,
+          getRuntimePort: () => bs.getState().port,
+          getBridgeConfiguredByUser: () => bs.getState().bridgeConfiguredByUser,
+          getAutoReconnectEnabled: () => bs.getState().autoReconnectEnabled,
+        }));
+        toolRegistry.register(createBridgeGetCapabilitiesHandler({
+          getCapabilities: () => bs.getState().capabilities,
+        }));
+        toolRegistry.register(createBridgeGetDownloadLinkHandler({
+          getDownloadUrl: () => bs.getState().downloadUrl,
+          getPlatform: () => bs.getState().bridgeHealth?.os?.platform ?? null,
+        }));
+        toolRegistry.register(createBridgeOpenAppHandler({
+          launchBridge: () => bs.getState().launchBridge(),
+        }));
+        toolRegistry.register(createBridgeGetRecommendationForTaskHandler({
+          getBridgeStatus: () => bs.getState().bridgeStatus,
+          getBridgeConnected: () => bs.getState().sessionState === 'active',
+          getBridgeCapabilities: () => bs.getState().capabilities,
+          getMcpServersWithIncompatibility: () => [],
+          getFilesystemHandleCount: () => environmentState.getState().filesystemHandles.size,
+        }));
+
+        // System info handler (resume path — always registered, has browser fallback)
+        const isBridgeSystemInfoCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_info');
+        const isBridgeSystemToolsCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('system_tools');
+
+        const executionSecretTracker = getGlobalExecutionSecretTracker();
+
+        toolRegistry.register(createSystemGetOsInfoHandler({
+          getSystemInfo: () => bs.getState().getHttpClient()!.getSystemInfo(),
+          getBrowserOsInfo: () => ({ platform: navigator.platform, userAgent: navigator.userAgent }),
+          isBridgeCapable: isBridgeSystemInfoCapable,
+        }));
+
+        toolRegistry.register(createSystemListToolsHandler({
+          listSystemTools: () => bs.getState().getHttpClient()!.listSystemTools(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemLocateToolsHandler({
+          locateSystemTools: (req) => bs.getState().getHttpClient()!.locateSystemTools(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemInstallToolHandler({
+          installSystemTool: (req) => bs.getState().getHttpClient()!.installSystemTool(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemExecuteCommandHandler({
+          executeSystemCommand: (req) => bs.getState().getHttpClient()!.executeSystemCommand(req),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+          decryptSecret: (secretId) => decryptSecretFromVault(secretId as import('@/types').UUIDv7, deps.secretRepo),
+          executionSecretTracker,
+        }));
+        toolRegistry.register(createSystemListCommandRunsHandler({
+          listCommandRuns: () => bs.getState().getHttpClient()!.listCommandRuns(),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+        toolRegistry.register(createSystemGetCommandRunHandler({
+          getCommandRun: (runId) => bs.getState().getHttpClient()!.getCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+          executionSecretTracker,
+        }));
+        toolRegistry.register(createSystemTerminateCommandRunHandler({
+          terminateCommandRun: (runId) => bs.getState().getHttpClient()!.terminateCommandRun(runId),
+          isBridgeCapable: isBridgeSystemToolsCapable,
+        }));
+
+        // Tool install recipes handlers (require bridge + tool_install_recipes capability)
+        const isBridgeToolInstallRecipesCapable = () =>
+          bs.getState().sessionState === 'active' && bs.getState().capabilities.includes('tool_install_recipes');
+
+        toolRegistry.register(createSystemListInstallRecipesHandler({
+          listToolRecipes: () => bs.getState().getHttpClient()!.listToolRecipes(),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
+        }));
+        toolRegistry.register(createSystemResolveInstallRecipeHandler({
+          resolveToolRecipe: (req) => bs.getState().getHttpClient()!.resolveToolRecipe(req),
+          isBridgeCapable: isBridgeToolInstallRecipesCapable,
         }));
       }
 
@@ -1100,6 +1476,54 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         status: s.status,
         toolCount: s.toolCount,
       }));
+
+      // Query active workspaces for the capability snapshot
+      const resumeActiveWorkspaces: Array<{ workspaceId: string; skillId: string; skillName: string; name: string; status: string; currentPhase: string | null }> = [];
+      if (deps.skillWorkspaceRepo) {
+        const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
+        for (const ws of allActive) {
+          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          resumeActiveWorkspaces.push({
+            workspaceId: ws.id,
+            skillId: ws.skillId,
+            skillName: skill?.definition?.slug ?? 'unknown',
+            name: ws.name,
+            status: ws.status,
+            currentPhase: ws.currentPhase,
+          });
+        }
+      }
+
+      // Query active workspace runs, pending inputs, and bridge jobs for the resume snapshot
+      const resumeActiveRuns: Array<{
+        runId: string; workspaceId: string; skillId: string; status: string;
+        currentPhase: string | null; currentStep: string | null;
+        waitingFor: { kind: string; prompt: string | null };
+        recovery: { recoverable: boolean; dirty: boolean };
+      }> = [];
+      let resumePendingInputCount = 0;
+      let resumeActiveBridgeJobCount = 0;
+      if (deps.workspaceRunRepo) {
+        const allRuns = await deps.workspaceRunRepo.getAll();
+        for (const run of allRuns) {
+          if (isActiveStatus(run.status)) {
+            resumeActiveRuns.push({
+              runId: run.id, workspaceId: run.workspaceId, skillId: run.skillId,
+              status: run.status, currentPhase: run.currentPhase, currentStep: run.currentStep,
+              waitingFor: { kind: run.waitingFor.kind, prompt: run.waitingFor.prompt },
+              recovery: { recoverable: run.recovery.recoverable, dirty: run.recovery.dirty },
+            });
+          }
+        }
+      }
+      if (deps.userInputRequestRepo) {
+        const allInputs = await deps.userInputRequestRepo.getAll();
+        resumePendingInputCount = allInputs.filter((r) => r.status === 'pending').length;
+      }
+      if (deps.bridgeJobRefRepo) {
+        const allJobs = await deps.bridgeJobRefRepo.getAll();
+        resumeActiveBridgeJobCount = allJobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+      }
 
       const runtimeCapabilities = buildRuntimeCapabilitySnapshot({
         llmProvider,
@@ -1116,6 +1540,31 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         mcpServers: mcpServerSummaries,
         filesystemHandleCount: envState.filesystemHandles.size,
         schedulerTaskCount: envState.schedulerTasks.size,
+        activeWorkspaces: resumeActiveWorkspaces,
+        activeWorkspaceRuns: resumeActiveRuns,
+        pendingUserInputRequestCount: resumePendingInputCount,
+        activeBridgeJobCount: resumeActiveBridgeJobCount,
+        bridgeStatus: deps.bridgeStore?.getState().bridgeStatus,
+        bridgeVersion: deps.bridgeStore?.getState().bridgeHealth?.bridgeVersion ?? null,
+        bridgeCapabilities: deps.bridgeStore?.getState().capabilities,
+        bridgePort: deps.bridgeStore?.getState().port,
+        bridgeConfiguredPort: deps.bridgeStore?.getState().configuredPort,
+        bridgeActivationState: deps.bridgeStore?.getState().activationState,
+        bridgeConfiguredByUser: deps.bridgeStore?.getState().bridgeConfiguredByUser,
+        bridgeAutoReconnectEnabled: deps.bridgeStore?.getState().autoReconnectEnabled,
+        bridgeSessionValid: deps.bridgeStore?.getState().sessionState === 'active',
+        bridgeConnected: deps.bridgeStore?.getState().sessionState === 'active',
+      });
+
+      const resumePolicyEngine = createUnifiedPolicyEngine({
+        policyConfigProvider: () => ({
+          policySet: agentState.policySet,
+          agentSettings: agentState.settings,
+          skillOverrides: {},
+        }),
+        eventBus: deps.eventBus,
+        idGen: deps.idGen,
+        tsGen: deps.tsGen,
       });
 
       await executeRunFromCheckpoint(
@@ -1132,6 +1581,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           agentState,
           agentId: deps.agentId,
           runtimeCapabilities,
+          policyEngine: resumePolicyEngine,
           approvalRequestRepo: deps.approvalRequestRepo,
           approvalDecisionRepo: deps.approvalDecisionRepo,
           compactionConfig: {
@@ -1141,6 +1591,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           summarizer: createDefaultSummarizer(),
           checkpointWriter: deps.runCheckpointRepo,
           abortSignal: input.abortSignal,
+
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -1149,6 +1600,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         input.interruptedRunId,
         input.trigger ?? 'recovery',
         input.bypassApprovalToolCallIds ?? new Set(),
+        input.deniedToolCallIds ?? new Set(),
       );
     },
   };
@@ -1255,6 +1707,44 @@ function registerDefaultTools(
   if (deps.exposureConfigRepo) {
     toolRegistry.register(createMcpServerListExposedHandler({
       exposureConfigRepo: deps.exposureConfigRepo,
+    }));
+  }
+
+  // Skill workspace management
+  if (deps.skillWorkspaceRepo && deps.skillWorkspaceArtifactRepo && deps.skillWorkspaceApprovalRefRepo) {
+    const workspaceService = new SkillWorkspaceService(
+      deps.skillWorkspaceRepo,
+      deps.skillWorkspaceArtifactRepo,
+      deps.skillWorkspaceApprovalRefRepo,
+    );
+    toolRegistry.register(createWorkspaceManageHandler({ workspaceService }));
+  }
+
+  // Workspace run management tools
+  if (deps.workspaceRunRepo && deps.userInputRequestRepo && deps.bridgeJobRefRepo
+      && deps.workspaceRunCheckpointRepo && deps.workspaceRunEventRepo) {
+    const lifecycleService = createWorkspaceRunLifecycleService({
+      runRepo: deps.workspaceRunRepo,
+      checkpointRepo: deps.workspaceRunCheckpointRepo,
+      eventRepo: deps.workspaceRunEventRepo,
+      inputRepo: deps.userInputRequestRepo,
+      bridgeJobRepo: deps.bridgeJobRefRepo,
+      generateId: deps.idGen,
+      now: deps.tsGen,
+    });
+
+    toolRegistry.register(createRunManageHandler({
+      lifecycleService,
+      runRepo: deps.workspaceRunRepo,
+    }));
+
+    toolRegistry.register(createUserInputManageHandler({
+      lifecycleService,
+      inputRepo: deps.userInputRequestRepo,
+    }));
+
+    toolRegistry.register(createBridgeJobManageHandler({
+      bridgeJobRepo: deps.bridgeJobRefRepo,
     }));
   }
 }

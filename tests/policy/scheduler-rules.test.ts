@@ -80,6 +80,44 @@ describe('schedulerCreateTaskRule', () => {
     const result = schedulerCreateTaskRule.evaluate('scheduler.create_task', ctx, config);
     expect(result).toBeNull();
   });
+
+  it('requires approval when task uses system tools', () => {
+    const config = makeUnifiedPolicyConfig({
+      policySet: makePolicySet({
+        schedulerPolicy: {
+          agentTaskRequiresApproval: false,
+          highFrequencyRequiresApproval: false,
+          sideEffectTaskRequiresApproval: false,
+        },
+      }),
+    });
+    const ctx = makePolicyEvaluationContext({
+      userInitiated: false,
+      taskUsesSystemTools: true,
+    });
+    const result = schedulerCreateTaskRule.evaluate('scheduler.create_task', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+    expect(result!.reasonCode).toBe('system_tool_task_requires_approval');
+  });
+
+  it('skips system tool check when user initiated', () => {
+    const config = makeUnifiedPolicyConfig({
+      policySet: makePolicySet({
+        schedulerPolicy: {
+          agentTaskRequiresApproval: false,
+          highFrequencyRequiresApproval: false,
+          sideEffectTaskRequiresApproval: false,
+        },
+      }),
+    });
+    const ctx = makePolicyEvaluationContext({
+      userInitiated: true,
+      taskUsesSystemTools: true,
+    });
+    const result = schedulerCreateTaskRule.evaluate('scheduler.create_task', ctx, config);
+    expect(result).toBeNull();
+  });
 });
 
 describe('schedulerModifyTaskRule', () => {
@@ -102,6 +140,26 @@ describe('schedulerModifyTaskRule', () => {
     expect(result).not.toBeNull();
     expect(result!.outcome).toBe('require_user_approval');
     expect(result!.reasonCode).toBe('non_owner_modify_requires_approval');
+  });
+
+  it('requires approval when modifying task that uses system tools', () => {
+    const config = makeUnifiedPolicyConfig({
+      policySet: makePolicySet({
+        schedulerPolicy: {
+          agentTaskRequiresApproval: false,
+          highFrequencyRequiresApproval: false,
+          sideEffectTaskRequiresApproval: false,
+        },
+      }),
+    });
+    const ctx = makePolicyEvaluationContext({
+      userInitiated: false,
+      taskUsesSystemTools: true,
+    });
+    const result = schedulerModifyTaskRule.evaluate('scheduler.modify_task', ctx, config);
+    expect(result).not.toBeNull();
+    expect(result!.outcome).toBe('require_user_approval');
+    expect(result!.reasonCode).toBe('system_tool_task_modify_requires_approval');
   });
 
   it('returns null for owner modification', () => {

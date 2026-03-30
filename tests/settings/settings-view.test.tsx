@@ -72,37 +72,45 @@ describe('SettingsView', () => {
     expect(screen.getByLabelText(/default provider/i)).toBeInTheDocument();
   });
 
-  it('switches to Compaction tab', async () => {
+  it('switches to Memory & Compaction tab showing both sections', async () => {
     const user = userEvent.setup();
     render(
       <SettingsTestWrapper store={store}>
         <SettingsView />
       </SettingsTestWrapper>,
     );
-    await user.click(screen.getByRole('tab', { name: /compaction/i }));
+    await user.click(screen.getByRole('tab', { name: /memory & compaction/i }));
     expect(screen.getByLabelText(/max turns/i)).toBeInTheDocument();
-  });
-
-  it('switches to Memory tab', async () => {
-    const user = userEvent.setup();
-    render(
-      <SettingsTestWrapper store={store}>
-        <SettingsView />
-      </SettingsTestWrapper>,
-    );
-    await user.click(screen.getByRole('tab', { name: /memory/i }));
     expect(screen.getByLabelText(/max results/i)).toBeInTheDocument();
   });
 
-  it('switches to Sync tab', async () => {
+  it('switches to Sync & Marketplace tab', async () => {
     const user = userEvent.setup();
     render(
       <SettingsTestWrapper store={store}>
         <SettingsView />
       </SettingsTestWrapper>,
     );
-    await user.click(screen.getByRole('tab', { name: /sync/i }));
+    await user.click(screen.getByRole('tab', { name: /sync & marketplace/i }));
     expect(screen.getByLabelText(/enable sync/i)).toBeInTheDocument();
+  });
+
+  it('does not render Scheduler tab', () => {
+    render(
+      <SettingsTestWrapper store={store}>
+        <SettingsView />
+      </SettingsTestWrapper>,
+    );
+    expect(screen.queryByRole('tab', { name: /^scheduler$/i })).not.toBeInTheDocument();
+  });
+
+  it('does not render Capabilities tab', () => {
+    render(
+      <SettingsTestWrapper store={store}>
+        <SettingsView />
+      </SettingsTestWrapper>,
+    );
+    expect(screen.queryByRole('tab', { name: /^capabilities$/i })).not.toBeInTheDocument();
   });
 
   it('loads persisted settings on mount', () => {

@@ -29,6 +29,22 @@ const fullManifest: SkillManifest = {
   tools: [],
   lifecycleHooks: [],
   sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+  supportedPlatforms: [],
+  bridgeRequirement: 'never',
+  workspaceSupport: 'none',
+  workspaceSchemaVersion: null,
+  longRunningSupport: 'none',
+  userInputSupport: false,
+  artifactVersioningSupport: false,
+  executionMode: 'declarative',
+  agenticConfig: {
+    enabled: false,
+    requiresWorkspace: false,
+    supportsBackgroundExecution: false,
+    supportsRoleBasedExecution: false,
+    maxStepsPerRun: null,
+    defaultStepBudget: null,
+  },
 };
 
 function makeDefinition(overrides: Partial<SkillDefinition> = {}): SkillDefinition {
@@ -61,6 +77,7 @@ function makeVersion(defId: UUIDv7, overrides: Partial<SkillVersion> = {}): Skil
     manifest: fullManifest,
     moduleSource: 'export async function execute() { return {}; }',
     compiledModule: null,
+    uiModuleSource: null,
     configSchema: null,
     secretRequirements: [],
     capabilitySummary: ['test-capability'],
@@ -197,10 +214,86 @@ describe('SkillRegistry', () => {
       expect(sums[0]).toEqual({
         id: def.id,
         name: 'my-skill',
+        slug: 'my-skill',
         description: def.description,
         capabilities: ['test-capability'],
         inputSchema: {},
+        hasViews: false,
+        workspaceSupport: 'none',
+        executionMode: 'declarative',
+        supportsBackgroundExecution: false,
+        supportsRoleBasedExecution: false,
+        bridgeRequirement: 'never',
       });
+    });
+
+    it('returns supportsBackgroundExecution and supportsRoleBasedExecution from agentic config', () => {
+      const def = makeDefinition({ slug: 'agentic-skill' });
+      const ver = makeVersion(def.id, {
+        manifest: {
+          ...fullManifest,
+          executionMode: 'agentic',
+          workspaceSupport: 'required',
+          agenticConfig: {
+            enabled: true,
+            requiresWorkspace: true,
+            supportsBackgroundExecution: true,
+            supportsRoleBasedExecution: true,
+            maxStepsPerRun: 100,
+            defaultStepBudget: 50,
+          },
+        },
+      });
+      const inst = makeInstance(def.id, ver.id, { instanceKey: 'agentic-skill', displayName: 'Agentic Skill' });
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].executionMode).toBe('agentic');
+      expect(sums[0].supportsBackgroundExecution).toBe(true);
+      expect(sums[0].supportsRoleBasedExecution).toBe(true);
+    });
+
+    it('defaults supportsBackgroundExecution and supportsRoleBasedExecution to false for declarative skills', () => {
+      const { def, ver, inst } = makeTriple('declarative-skill');
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].supportsBackgroundExecution).toBe(false);
+      expect(sums[0].supportsRoleBasedExecution).toBe(false);
+    });
+
+    it('returns bridgeRequirement from manifest', () => {
+      const def = makeDefinition({ slug: 'bridge-skill' });
+      const ver = makeVersion(def.id, {
+        manifest: { ...fullManifest, bridgeRequirement: 'required' },
+      });
+      const inst = makeInstance(def.id, ver.id, { instanceKey: 'bridge-skill', displayName: 'Bridge Skill' });
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].bridgeRequirement).toBe('required');
+    });
+
+    it('defaults bridgeRequirement to never when manifest omits it', () => {
+      const { def, ver, inst } = makeTriple('no-bridge-skill');
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].bridgeRequirement).toBe('never');
+    });
+
+    it('returns workspaceSupport in summaries when manifest declares it', () => {
+      const def = makeDefinition({ slug: 'ws-skill' });
+      const ver = makeVersion(def.id, {
+        manifest: { ...fullManifest, workspaceSupport: 'required', workspaceSchemaVersion: '1.0.0' },
+      });
+      const inst = makeInstance(def.id, ver.id, { instanceKey: 'ws-skill', displayName: 'WS Skill' });
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].workspaceSupport).toBe('required');
+    });
+
+    it('defaults workspaceSupport to none when manifest omits it', () => {
+      const { def, ver, inst } = makeTriple('no-ws-skill');
+      registry.register(def, ver, inst);
+      const sums = registry.summaries();
+      expect(sums[0].workspaceSupport).toBe('none');
     });
 
     it('throws on duplicate slug', () => {

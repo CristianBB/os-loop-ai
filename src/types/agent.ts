@@ -1,10 +1,12 @@
 import type { IsoDateString, UUIDv7, Timestamped, Versioned } from './common';
 import type { SyncPreferences } from './sync';
+import type { BridgeCapabilityPreferences } from './bridge';
 import type {
   FilesystemPolicyConfig,
   McpClientPolicyConfig,
   McpServerPolicyConfig,
   SchedulerPolicyConfig,
+  SystemToolsPolicyConfig,
   SkillPolicyOverride,
 } from '@/lib/policy/types';
 
@@ -67,6 +69,7 @@ export interface PolicySet extends Timestamped, Versioned {
   mcpClientPolicy?: McpClientPolicyConfig;
   mcpServerPolicy?: McpServerPolicyConfig;
   schedulerPolicy?: SchedulerPolicyConfig;
+  systemToolsPolicy?: SystemToolsPolicyConfig;
   skillPolicyOverrides?: Record<string, SkillPolicyOverride>;
 }
 
@@ -97,6 +100,10 @@ export interface AgentSettings extends Timestamped, Versioned {
     allowPrerelease: boolean;
   };
   wakeLockPreference: WakeLockPreference;
+  bridgeCapabilityPreferences: BridgeCapabilityPreferences;
+  bridgePort: number;
+  bridgeConfiguredByUser: boolean;
+  bridgeAutoReconnect: boolean;
 }
 
 export interface BootDefinition extends Timestamped, Versioned {

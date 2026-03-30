@@ -88,6 +88,93 @@ export interface SkillHostFilesystem {
   listHandles(): Promise<Array<{ id: string; kind: 'file' | 'directory'; name: string }>>;
 }
 
+/** Host workspace API — present when an active workspace is bound to the execution. */
+export interface SkillHostWorkspace {
+  getState(): Promise<Record<string, unknown>>;
+  setState(state: Record<string, unknown>): Promise<void>;
+  createArtifact(artifact: {
+    type: string;
+    title: string;
+    content: Record<string, unknown>;
+    parentArtifactId?: string;
+    createdByRole?: string;
+  }): Promise<{ id: string }>;
+  updateArtifact(artifactId: string, params: {
+    title?: string;
+    status?: string;
+    content?: Record<string, unknown>;
+  }): Promise<void>;
+  listArtifacts(): Promise<Array<{
+    id: string;
+    type: string;
+    title: string;
+    status: string;
+    version: number;
+  }>>;
+  setPhase(phase: string): Promise<void>;
+  setRole(role: string): Promise<void>;
+  attachApprovalRef(approvalId: string, kind: string): Promise<void>;
+}
+
+// --- Bridge capability types ---
+
+export type BridgeCommandResult =
+  | { accepted: true; bridgeRunId: string; requestId: string }
+  | { accepted: false; code: string; message: string };
+
+export type BridgeInstallResult =
+  | { accepted: true; bridgeRunId: string }
+  | { accepted: false; code: string; message: string };
+
+export interface BridgeLocateResult {
+  tools: Array<{ id: string; status: string; version: string | null; path: string | null }>;
+}
+
+export type BridgeJobOutcome =
+  | { status: 'completed'; exitCode: number; stdout: string; stderr: string }
+  | { status: 'failed'; reason: string }
+  | { status: 'terminated' };
+
+/** Bridge capability — present when the bridge is connected and available. */
+export interface SkillHostBridge {
+  /** Whether the bridge is currently connected and usable. */
+  isAvailable(): boolean;
+  /** Execute a system command via the bridge. Returns acceptance or rejection. */
+  executeCommand(opts: {
+    command: string;
+    args: string[];
+    workingDirectory: string | null;
+    env?: Record<string, string>;
+    reason: string;
+    timeoutMs?: number;
+  }): Promise<BridgeCommandResult>;
+  /** Install a system tool via the bridge. Returns acceptance or rejection. */
+  installTool(opts: {
+    toolId: string;
+    reason: string;
+  }): Promise<BridgeInstallResult>;
+  /** Locate system tools by name. */
+  locateTools(toolNames: string[]): Promise<BridgeLocateResult>;
+  /** Wait for a bridge job to reach terminal status. Polls until completed/failed/terminated. */
+  waitForJob(bridgeRunId: string): Promise<BridgeJobOutcome>;
+}
+
+/** Run lifecycle API — present in flow and agentic skill executions. */
+export interface SkillHostRun {
+  /** Pause the current run. The module should return/yield after calling this. */
+  pause(reason: string): Promise<void>;
+  /** Request user input. Returns the user's response when answered. */
+  requestInput(opts: { title: string; message: string; inputSchema: Record<string, unknown> }): Promise<Record<string, unknown>>;
+  /** Create a checkpoint of the current workspace + run state. */
+  checkpoint(): Promise<void>;
+  /** Report a step in a flow/agentic execution. For agentic skills, this increments the step counter. */
+  reportStep(label: string, role?: string): void;
+  /** Get the current agentic step count (0 for flow skills). */
+  getStepCount(): number;
+  /** Get the step budget (null = unlimited). */
+  getStepBudget(): number | null;
+}
+
 /** Complete host API surface injected into every skill module */
 export interface SkillHostCapabilities {
   llm: SkillHostLlm;
@@ -100,6 +187,11 @@ export interface SkillHostCapabilities {
   wasm: SkillHostWasm;
   log: SkillHostLog;
   filesystem?: SkillHostFilesystem;
+  workspace?: SkillHostWorkspace;
+  /** Bridge capability — present when bridge is connected. */
+  bridge?: SkillHostBridge;
+  /** Run lifecycle API — present for flow and agentic skill executions. */
+  run?: SkillHostRun;
   skillId: UUIDv7;
   executionId: UUIDv7;
   runId: UUIDv7;
@@ -123,7 +215,7 @@ export interface SkillModuleExports {
 export interface SkillModuleExecutionResult {
   readonly executionId: UUIDv7;
   readonly skillId: UUIDv7;
-  status: 'completed' | 'failed' | 'timeout';
+  status: 'completed' | 'failed' | 'timeout' | 'paused' | 'waiting_input' | 'waiting_bridge_job' | 'budget_exceeded';
   result: unknown;
   error: string | null;
   totalDuration: number;

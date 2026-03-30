@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { GeneralSettingsSection } from './general-settings-section';
-import { CompactionSettingsSection } from './compaction-settings-section';
-import { MemorySettingsSection } from './memory-settings-section';
+import { MemoryCompactionSection } from './memory-compaction-section';
 import { SyncPreferencesSection } from './sync-preferences-section';
 import { DangerZoneSection } from './danger-zone-section';
 import { AgentDocumentsSection } from './agent-documents-section';
@@ -11,8 +10,7 @@ import { McpServersSection } from './mcp-servers-section';
 import { LocalMcpServerSection } from './local-mcp-server-section';
 import { FileAccessSection } from './file-access-section';
 import { LongRunningTasksSection } from './long-running-tasks-section';
-import { SchedulerSection } from './scheduler-section';
-import { CapabilityOverviewSection } from './capability-overview-section';
+import { BridgeSettingsSection } from './bridge-settings-section';
 import { useSettingsStore } from '@/stores/settings-store-context';
 import { cn } from '@/lib/ui/cn';
 
@@ -23,11 +21,9 @@ const TABS = [
   { id: 'local-mcp-server', label: 'Local MCP Server' },
   { id: 'file-access', label: 'File Access' },
   { id: 'long-running-tasks', label: 'Long-Running Tasks' },
-  { id: 'scheduler', label: 'Scheduler' },
-  { id: 'capabilities', label: 'Capabilities' },
-  { id: 'compaction', label: 'Compaction' },
-  { id: 'memory', label: 'Memory' },
-  { id: 'sync', label: 'Sync' },
+  { id: 'bridge', label: 'Bridge' },
+  { id: 'memory-compaction', label: 'Memory & Compaction' },
+  { id: 'sync', label: 'Sync & Marketplace' },
   { id: 'danger', label: 'Danger Zone' },
 ] as const;
 
@@ -72,10 +68,8 @@ export function SettingsView() {
         {activeTab === 'local-mcp-server' && <LocalMcpServerSection />}
         {activeTab === 'file-access' && <FileAccessSection />}
         {activeTab === 'long-running-tasks' && <LongRunningTasksSection />}
-        {activeTab === 'scheduler' && <SchedulerSection />}
-        {activeTab === 'capabilities' && <CapabilityOverviewSection />}
-        {activeTab === 'compaction' && <CompactionSettingsSection />}
-        {activeTab === 'memory' && <MemorySettingsSection />}
+        {activeTab === 'bridge' && <BridgeSettingsSection />}
+        {activeTab === 'memory-compaction' && <MemoryCompactionSection />}
         {activeTab === 'sync' && <SyncPreferencesSection />}
         {activeTab === 'danger' && <DangerZoneSection />}
       </div>

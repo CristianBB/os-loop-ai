@@ -89,6 +89,7 @@ export async function createSkillDefinition(
           manifest: iv.manifest,
           moduleSource: iv.moduleSource,
           compiledModule: null,
+          uiModuleSource: null,
           configSchema: iv.configSchema ?? null,
           secretRequirements: secretReqs,
           capabilitySummary: iv.manifest.capabilities ?? [],

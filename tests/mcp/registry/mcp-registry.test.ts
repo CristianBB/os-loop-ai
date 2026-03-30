@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createMcpRegistry } from '@/lib/mcp/registry/mcp-registry';
+import {
+  createMcpRegistry,
+  DuplicateMcpServerUrlError,
+} from '@/lib/mcp/registry/mcp-registry';
 import {
   makeMcpId,
   makeTimestamp,
@@ -144,6 +147,56 @@ describe('McpRegistry', () => {
     const updated = await registry.updateServer(config.id, { enabled: false });
     expect(updated.enabled).toBe(false);
     expect(updated.name).toBe('github');
+  });
+
+  it('rejects registering a duplicate server URL after normalization', async () => {
+    await registry.registerServer({
+      name: 'github',
+      url: 'https://example.com/mcp/',
+      transportType: 'streamable-http',
+      enabled: true,
+      headers: {},
+      credentialBindingIds: [],
+      reconnectPolicy: { maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000 },
+    });
+
+    await expect(
+      registry.registerServer({
+        name: 'github-copy',
+        url: 'https://EXAMPLE.com/mcp',
+        transportType: 'streamable-http',
+        enabled: true,
+        headers: {},
+        credentialBindingIds: [],
+        reconnectPolicy: { maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000 },
+      }),
+    ).rejects.toBeInstanceOf(DuplicateMcpServerUrlError);
+  });
+
+  it('rejects updating a server to a URL already used by another server', async () => {
+    const first = await registry.registerServer({
+      name: 'github',
+      url: 'https://example.com/mcp',
+      transportType: 'streamable-http',
+      enabled: true,
+      headers: {},
+      credentialBindingIds: [],
+      reconnectPolicy: { maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000 },
+    });
+
+    const second = await registry.registerServer({
+      name: 'slack',
+      url: 'https://slack.example.com/mcp',
+      transportType: 'sse',
+      enabled: true,
+      headers: {},
+      credentialBindingIds: [],
+      reconnectPolicy: { maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000 },
+    });
+
+    await expect(
+      registry.updateServer(second.id, { url: `${first.url}/` }),
+    ).rejects.toBeInstanceOf(DuplicateMcpServerUrlError);
   });
 
   it('removeServer deletes config and clears capability cache', async () => {

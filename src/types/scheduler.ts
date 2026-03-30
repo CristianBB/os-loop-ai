@@ -13,6 +13,18 @@ export interface ScheduleDefinition {
   scheduledAt: IsoDateString | null;
 }
 
+export interface SystemToolScope {
+  readonly usesSystemTools: boolean;
+  readonly allowedSystemOperations: {
+    readonly installTools: boolean;
+    readonly executeCommands: boolean;
+  };
+  readonly allowedInstallSources?: {
+    readonly recipe: boolean;
+    readonly custom: boolean;
+  };
+}
+
 export interface ScheduledTask extends Timestamped {
   readonly id: UUIDv7;
   name: string;
@@ -24,6 +36,7 @@ export interface ScheduledTask extends Timestamped {
   missedRunPolicy: MissedRunPolicy;
   retryPolicy: RetryPolicy | null;
   executionMode: ScheduledTaskExecutionMode;
+  systemToolScope: SystemToolScope | null;
 }
 
 export type ScheduledRunStatus = 'pending' | 'running' | 'completed' | 'failed';

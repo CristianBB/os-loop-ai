@@ -38,6 +38,7 @@ function makePkg(overrides: Partial<SkillPackage> & { id: UUIDv7; name: string }
     },
     moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
     compiledModule: null,
+    uiModuleSource: null,
     config: null,
     configSchema: null,
     runtimeDependencies: [],

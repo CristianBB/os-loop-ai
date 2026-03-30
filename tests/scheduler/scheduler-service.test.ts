@@ -259,6 +259,40 @@ describe('scheduler-service', () => {
       expect(task.updatedAt).toBeTruthy();
     });
 
+    it('preserves systemToolScope with allowedSystemOperations and allowedInstallSources', () => {
+      const input = makeCreateTaskInput({
+        systemToolScope: {
+          usesSystemTools: true,
+          allowedSystemOperations: {
+            installTools: true,
+            executeCommands: true,
+          },
+          allowedInstallSources: {
+            recipe: true,
+            custom: false,
+          },
+        },
+      });
+      const idGen = makeIdGen();
+      const tsGen = makeTsGen();
+      const task = createScheduledTask(input, idGen, tsGen);
+
+      expect(task.systemToolScope).not.toBeNull();
+      expect(task.systemToolScope!.usesSystemTools).toBe(true);
+      expect(task.systemToolScope!.allowedSystemOperations.installTools).toBe(true);
+      expect(task.systemToolScope!.allowedSystemOperations.executeCommands).toBe(true);
+      expect(task.systemToolScope!.allowedInstallSources).toEqual({ recipe: true, custom: false });
+    });
+
+    it('defaults systemToolScope to null when not provided', () => {
+      const input = makeCreateTaskInput();
+      const idGen = makeIdGen();
+      const tsGen = makeTsGen();
+      const task = createScheduledTask(input, idGen, tsGen);
+
+      expect(task.systemToolScope).toBeNull();
+    });
+
     it('computes nextRunAt for once schedule', () => {
       const input = makeCreateTaskInput({
         schedule: {

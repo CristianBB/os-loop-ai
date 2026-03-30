@@ -6,7 +6,9 @@ import type { SkillInstance, SkillInstanceStatus } from '@/types/skill-instance'
 import type { SecretRequirementDefinition, SecretBinding, SecretKind, SecretBindingStatus } from '@/types/secret-binding';
 import type { VersionCompatibilityResult } from '@/types/skill-compatibility';
 import type { SkillConfigSchema } from '@/types/skill-config-schema';
-import type { SkillManifest } from '@/types/skill-manifest';
+import type { SkillManifest, LlmUsageKind } from '@/types/skill-manifest';
+import type { SkillExecutionResult } from '@/types/skill';
+import type { SkillModuleExecutionResult } from '@/types/skill-module';
 
 const ts = '2025-01-15T10:30:00.000Z' as IsoDateString;
 const id1 = '01942e8f-8e3a-7000-8000-000000000001' as UUIDv7;
@@ -29,6 +31,22 @@ const fullManifest: SkillManifest = {
   tools: [],
   lifecycleHooks: [],
   sandbox: { isolation: 'standard', maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
+  supportedPlatforms: [],
+  bridgeRequirement: 'never',
+  workspaceSupport: 'none',
+  workspaceSchemaVersion: null,
+  longRunningSupport: 'none',
+  userInputSupport: false,
+  artifactVersioningSupport: false,
+  executionMode: 'declarative',
+  agenticConfig: {
+    enabled: false,
+    requiresWorkspace: false,
+    supportsBackgroundExecution: false,
+    supportsRoleBasedExecution: false,
+    maxStepsPerRun: null,
+    defaultStepBudget: null,
+  },
 };
 
 describe('SkillDefinition', () => {
@@ -71,6 +89,7 @@ describe('SkillVersion', () => {
       manifest: fullManifest,
       moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
       compiledModule: null,
+      uiModuleSource: null,
       configSchema: null,
       secretRequirements: [],
       capabilitySummary: ['summarize'],
@@ -113,6 +132,7 @@ describe('SkillVersion', () => {
       manifest: fullManifest,
       moduleSource: '',
       compiledModule: null,
+      uiModuleSource: null,
       configSchema: null,
       secretRequirements: [req],
       capabilitySummary: [],
@@ -237,6 +257,39 @@ describe('VersionCompatibilityResult', () => {
     expect(result.requiredUserAction).toBe(true);
     expect(result.missingRequirements).toContain('new-secret');
     expect(result.invalidatedBindings).toContain('old-secret');
+  });
+});
+
+describe('SkillExecutionResult status alignment', () => {
+  it('SkillExecutionResult.status covers all SkillModuleExecutionResult statuses', () => {
+    // Every status that SkillModuleExecutionResult can produce must be representable
+    // in SkillExecutionResult so that consumers can handle flow/agentic results.
+    const moduleStatuses: SkillModuleExecutionResult['status'][] = [
+      'completed', 'failed', 'timeout', 'paused', 'waiting_input', 'budget_exceeded',
+    ];
+    const publicStatuses: SkillExecutionResult['status'][] = [
+      'completed', 'failed', 'timeout', 'paused', 'waiting_input', 'budget_exceeded',
+    ];
+
+    for (const status of moduleStatuses) {
+      expect(publicStatuses).toContain(status);
+    }
+  });
+});
+
+describe('LlmUsageKind', () => {
+  it('includes all kinds used by production and example skills', () => {
+    // These kinds are used in os-loop-skills manifests and must remain valid
+    const usedKinds: LlmUsageKind[] = [
+      'classification',
+      'generation',
+      'extraction',
+      'summarization',
+      'analysis',
+      'structured-output',
+      'custom',
+    ];
+    expect(usedKinds).toHaveLength(7);
   });
 });
 

@@ -4,18 +4,28 @@ import { cosineSimilarity } from '@/lib/memory/vector-math';
 export interface SkillSummary {
   id: string;
   name: string;
+  slug: string;
   description: string;
   capabilities: string[];
   inputSchema: Record<string, unknown>;
+  hasViews: boolean;
+  workspaceSupport: string;
+  executionMode: string;
+  bridgeRequirement: string;
 }
 
 export interface SkillSearchResult {
   skills: Array<{
     id: string;
     name: string;
+    slug: string;
     description: string;
     capabilities: string[];
     inputSchema: Record<string, unknown>;
+    hasViews: boolean;
+    workspaceSupport: string;
+    executionMode: string;
+    bridgeRequirement: string;
     score: number;
   }>;
 }
@@ -109,9 +119,14 @@ export async function searchInstalledSkills(
     return {
       id: skill.id,
       name: skill.name,
+      slug: skill.slug,
       description: skill.description,
       capabilities: skill.capabilities,
       inputSchema: skill.inputSchema,
+      hasViews: skill.hasViews,
+      workspaceSupport: skill.workspaceSupport,
+      executionMode: skill.executionMode,
+      bridgeRequirement: skill.bridgeRequirement,
       score: Math.round(combinedScore * 1000) / 1000, // 3 decimal places
     };
   });

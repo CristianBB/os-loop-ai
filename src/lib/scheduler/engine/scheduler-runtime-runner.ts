@@ -230,6 +230,9 @@ export function createSchedulerRuntimeRunner(
           result: execResult.result,
           error: execResult.error ?? null,
           duration: execResult.totalDuration,
+          hasViews: false,
+          slug: skill.definition.slug,
+          workspaceId: null,
         };
       },
     }));

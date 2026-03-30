@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
-import type { AgentSettings, UUIDv7, IsoDateString, WakeLockPreference } from '@/types';
+import type { AgentSettings, UUIDv7, IsoDateString, WakeLockPreference, BridgeCapabilityPreferences } from '@/types';
 import type {
   AgentDocumentRepository,
   SecretRecordRepository,
@@ -46,6 +46,12 @@ export interface SettingsStoreState {
     prefs: Partial<AgentSettings['marketplacePreferences']>,
   ) => Promise<void>;
   updateWakeLockPreference: (pref: WakeLockPreference) => Promise<void>;
+  updateBridgeCapabilityPreferences: (
+    prefs: Partial<BridgeCapabilityPreferences>,
+  ) => Promise<void>;
+  updateBridgePort: (port: number) => Promise<void>;
+  updateBridgeConfiguredByUser: (configured: boolean) => Promise<void>;
+  updateBridgeAutoReconnect: (enabled: boolean) => Promise<void>;
   saveProviderApiKey: (vendor: string, apiKey: string) => Promise<void>;
   removeProviderApiKey: (vendor: string) => Promise<void>;
   checkProviderApiKeys: () => Promise<void>;
@@ -199,6 +205,54 @@ export function createSettingsStore(deps: SettingsStoreDeps): StoreApi<SettingsS
       set({ saving: true, validationErrors: [] });
       try {
         const updated = await updateSettings(settingsDeps, { wakeLockPreference: pref });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgeCapabilityPreferences(prefs: Partial<BridgeCapabilityPreferences>) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const current = get().settings;
+        if (!current) return;
+        const updated = await updateSettings(settingsDeps, {
+          bridgeCapabilityPreferences: { ...current.bridgeCapabilityPreferences, ...prefs },
+        });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgePort(port: number) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgePort: port });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgeConfiguredByUser(configured: boolean) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgeConfiguredByUser: configured });
+        set({ settings: updated, saving: false, validationErrors: [] });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ saving: false, validationErrors: [message] });
+      }
+    },
+
+    async updateBridgeAutoReconnect(enabled: boolean) {
+      set({ saving: true, validationErrors: [] });
+      try {
+        const updated = await updateSettings(settingsDeps, { bridgeAutoReconnect: enabled });
         set({ settings: updated, saving: false, validationErrors: [] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
