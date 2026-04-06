@@ -19,7 +19,7 @@ export interface BridgeGetStatusDeps {
 }
 
 export const BRIDGE_GET_STATUS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000400' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-007000000001' as UUIDv7,
   name: 'bridge_get_status',
   description:
     'Get the current status of the OS Loop bridge desktop companion app. Returns runtime connection state, configured reconnect state, platform info, version, and available capabilities.',

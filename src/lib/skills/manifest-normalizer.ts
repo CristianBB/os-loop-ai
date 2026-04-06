@@ -30,6 +30,24 @@ const DEFAULT_SANDBOX: SkillSandboxRequirements = {
  * marketplace-loaded and legacy manifests that may lack fields.
  */
 export function normalizeManifest(partial: Partial<SkillManifest>): SkillManifest {
+  const executionMode = partial.executionMode ?? 'declarative';
+
+  // When executionMode is 'agentic', ensure agenticConfig.enabled is true —
+  // a skill declaring executionMode 'agentic' clearly intends agentic execution,
+  // even if the manifest omits or under-specifies agenticConfig.
+  let agenticConfig: SkillAgenticConfig;
+  if (partial.agenticConfig) {
+    agenticConfig = {
+      ...DEFAULT_AGENTIC_CONFIG,
+      ...partial.agenticConfig,
+      enabled: partial.agenticConfig.enabled ?? (executionMode === 'agentic'),
+    };
+  } else if (executionMode === 'agentic') {
+    agenticConfig = { ...DEFAULT_AGENTIC_CONFIG, enabled: true, requiresWorkspace: true };
+  } else {
+    agenticConfig = { ...DEFAULT_AGENTIC_CONFIG };
+  }
+
   return {
     schemaVersion: partial.schemaVersion ?? '2.0',
     capabilities: partial.capabilities ?? [],
@@ -54,7 +72,7 @@ export function normalizeManifest(partial: Partial<SkillManifest>): SkillManifes
     longRunningSupport: partial.longRunningSupport ?? 'none',
     userInputSupport: partial.userInputSupport ?? false,
     artifactVersioningSupport: partial.artifactVersioningSupport ?? false,
-    executionMode: partial.executionMode ?? 'declarative',
-    agenticConfig: partial.agenticConfig ?? { ...DEFAULT_AGENTIC_CONFIG },
+    executionMode,
+    agenticConfig,
   };
 }

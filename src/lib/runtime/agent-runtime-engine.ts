@@ -272,6 +272,7 @@ export async function executeRun(
 
   // Build tool definitions from registry
   const tools = buildToolDefinitions(toolRegistry);
+  console.info('[executeRun] Tool definitions for LLM (%d), workspace_manage=%s', tools.length, tools.some(t => t.name === 'workspace_manage'));
 
   let exitReason: 'completed' | 'paused' | 'max_iterations' | 'cancelled' = 'max_iterations';
 

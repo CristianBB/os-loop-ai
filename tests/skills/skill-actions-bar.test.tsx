@@ -5,6 +5,7 @@ import { SkillActionsBar } from '@/components/skills/skill-actions-bar';
 import { SkillStoreContext } from '@/stores/skill-store-context';
 import { createSkillStore, type SkillStoreDeps } from '@/stores/skill-store';
 import { createTestSkillStoreDeps, makeSkillDraft, makeSkillManifest, makeSkillPackage } from './skill-store-test-helpers';
+import { buildFromLegacyPackage } from './skill-test-helpers';
 import type { StoreApi } from 'zustand/vanilla';
 import type { SkillStoreState } from '@/stores/skill-store';
 import React from 'react';
@@ -70,7 +71,8 @@ describe('SkillActionsBar', () => {
   it('shows disable button for installed package', async () => {
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.registerLegacy(pkg);
+    const { definition, version, instance } = buildFromLegacyPackage(pkg);
+    deps.skillRegistry.register(definition, version, instance);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 
@@ -81,7 +83,8 @@ describe('SkillActionsBar', () => {
   it('shows delete button for installed package', async () => {
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.registerLegacy(pkg);
+    const { definition, version, instance } = buildFromLegacyPackage(pkg);
+    deps.skillRegistry.register(definition, version, instance);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 
@@ -93,7 +96,8 @@ describe('SkillActionsBar', () => {
     const user = userEvent.setup();
     const pkg = makeSkillPackage({ lifecycleState: 'installed' });
     await deps.packageRepo.put(pkg);
-    deps.skillRegistry.registerLegacy(pkg);
+    const { definition, version, instance } = buildFromLegacyPackage(pkg);
+    deps.skillRegistry.register(definition, version, instance);
     await store.getState().loadPackages();
     store.getState().selectSkill(pkg.id);
 

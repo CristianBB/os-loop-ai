@@ -7,7 +7,7 @@ export interface DeviceRequestWakeLockDeps {
 }
 
 export const DEVICE_REQUEST_WAKE_LOCK_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000301' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-004000000001' as UUIDv7,
   name: 'device_request_wake_lock',
   description:
     'Request a screen wake lock to prevent the device from sleeping during a long-running operation. Returns whether the lock was successfully acquired. Use this when you expect a task to take a long time.',

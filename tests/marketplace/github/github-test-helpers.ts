@@ -111,6 +111,19 @@ export const MOCK_INDEX_JSON = JSON.stringify([
   },
 ]);
 
+export const MOCK_UI_MODULE_SOURCE = 'export function WorkspaceListView() { return null; }\nexport function WorkspaceDetailView() { return null; }';
+
+export const MOCK_MANIFEST_WITH_VIEWS: typeof MOCK_MANIFEST = {
+  ...MOCK_MANIFEST,
+  name: 'skill-with-views',
+  views: [
+    { viewId: 'workspace-list', kind: 'panel', entryComponent: 'WorkspaceListView', description: 'Workspace list' },
+    { viewId: 'workspace-detail', kind: 'panel', entryComponent: 'WorkspaceDetailView', description: 'Workspace detail' },
+  ],
+};
+
+export const MOCK_MANIFEST_WITH_VIEWS_JSON = JSON.stringify(MOCK_MANIFEST_WITH_VIEWS);
+
 export const MOCK_CONTENTS_API_RESPONSE = [
   { name: 'summarize-text', type: 'dir', path: 'skills/summarize-text' },
   { name: 'translate-text', type: 'dir', path: 'skills/translate-text' },

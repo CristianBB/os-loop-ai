@@ -8,7 +8,7 @@ export interface SystemLocateToolsDeps {
 }
 
 export const SYSTEM_LOCATE_TOOLS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000502' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000003' as UUIDv7,
   name: 'system_locate_tools',
   description:
     'Locate specific tools on the host machine by name. Returns installation status, version, and path for each requested tool.',

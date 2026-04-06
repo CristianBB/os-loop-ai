@@ -24,6 +24,7 @@ describe('createOfficialGitHubMarketplaceAdapter', () => {
     expect(typeof adapter.getSkillDocs).toBe('function');
     expect(typeof adapter.fetchSkillArtifacts).toBe('function');
     expect(typeof adapter.getRepositoryMetadata).toBe('function');
+    expect(typeof adapter.getSkillVersion).toBe('function');
   });
 
   it('can list skills from the official repository', async () => {

@@ -19,6 +19,8 @@ const ACTION_LABELS: Record<InboxAction, string> = {
   continue: 'Continue',
   connect_bridge: 'Connect',
   dismiss: 'Dismiss',
+  mark_read: 'Mark as read',
+  delete: 'Delete',
 };
 
 const ACTION_STYLES: Record<string, string> = {
@@ -29,6 +31,8 @@ const ACTION_STYLES: Record<string, string> = {
   dismiss: 'text-muted-foreground hover:text-foreground hover:bg-muted',
   open_workspace: 'text-muted-foreground hover:text-foreground hover:bg-muted',
   continue: 'bg-primary text-primary-foreground hover:bg-primary/90',
+  mark_read: 'text-muted-foreground hover:text-foreground hover:bg-muted',
+  delete: 'text-destructive hover:text-destructive hover:bg-destructive/10',
 };
 
 const PRIORITY_INDICATOR: Record<string, string> = {
@@ -46,7 +50,7 @@ export function InboxCard({ item, onAction }: InboxCardProps) {
   return (
     <div
       data-testid="inbox-card"
-      className={`rounded-lg border border-l-4 ${PRIORITY_INDICATOR[item.priority]} bg-card p-4 space-y-2`}
+      className={`rounded-lg border border-l-4 ${PRIORITY_INDICATOR[item.priority]} bg-card p-4 space-y-2 ${item.read ? 'opacity-60' : ''}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { UUIDv7, IsoDateString, MarketplaceRepositorySource, MarketplaceSkillEmbeddingCache } from '@/types';
 import {
   evaluateCompatibility,
   createRepositoryInstallPlan,
@@ -7,13 +7,20 @@ import {
   installFromRepository,
   updateFromRepository,
   disableMarketplaceSkill,
+  uninstallMarketplaceSkill,
   forkSkill,
+  exportAsRepositoryArtifact,
   preparePublicationPayload,
   searchRepositories,
+  djb2Hash,
   type MarketplaceServiceDeps,
 } from '@/lib/marketplace/marketplace-service';
+import { checkSkillCompatibility } from '@/lib/skills/skill-compatibility-service';
+import type { MarketplaceSkillEmbeddingCacheRepository } from '@/lib/db/repositories/interfaces';
+import type { EmbeddingProvider } from '@/types/providers';
 import { createNoopRepositoryAdapter } from '@/lib/marketplace/noop-repository-adapter';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { buildFromLegacyPackage } from '../skills/skill-test-helpers';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { makeSkillPackage, makeSkillManifest } from '../skills/skill-test-helpers';
 import {
@@ -30,6 +37,11 @@ import type { MarketplaceRepositoryAdapter } from '@/lib/marketplace/marketplace
 import type { RepositorySourceRepository } from '@/lib/db/repositories/interfaces';
 import type { RepositorySkillArtifacts, RepositoryMetadata, RepositorySkillEntry, RepositorySourceKind } from '@/types/marketplace-repository';
 import type { SkillPlatformDeps } from '@/lib/skills/skill-platform-service';
+import {
+  createInMemoryDefinitionRepo,
+  createInMemoryVersionRepo,
+  createInMemoryInstanceRepo,
+} from '../skills/skill-store-test-helpers';
 
 let idCounter = 0;
 const mockIdGen = (): UUIDv7 =>
@@ -133,6 +145,10 @@ function createStubRepositoryAdapter(
     async getRepositoryMetadata(_repoUrl: string): Promise<RepositoryMetadata> {
       return config.metadataResult ?? { stars: 42, lastCommitAt: mpTs };
     },
+    async getSkillVersion(): Promise<string> {
+      if (config.fetchArtifactsError) throw config.fetchArtifactsError;
+      return config.fetchArtifactsResult?.version ?? '1.0.0';
+    },
   };
 }
 
@@ -142,6 +158,7 @@ function makeRepositorySkillArtifacts(
   return {
     manifest: makeSkillManifest(),
     moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+    uiModuleSource: null,
     docs: null,
     configSchema: null,
     version: '1.0.0',
@@ -164,6 +181,9 @@ function createDeps(
     packageRepo: createInMemorySkillPackageRepo(),
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
+    definitionRepo: createInMemoryDefinitionRepo(),
+    versionRepo: createInMemoryVersionRepo(),
+    instanceRepo: createInMemoryInstanceRepo(),
     idGen: mockIdGen,
     tsGen: mockTsGen,
     ...overrides,
@@ -291,10 +311,49 @@ describe('installFromRepository', () => {
     expect(result.version).toBe('1.0.0');
     expect(result.sourceRepositoryId).toBe('repo-install-001');
     expect(result.sourceRepositoryUrl).toBe(source.remoteUrl);
+    expect(result.slug).toBe('install-skill');
+    expect(result.name).toBe('install-skill');
+    expect(result.hasViews).toBe(false);
+    expect(result.workspaceSupport).toBe('none');
+    expect(result.executionMode).toBe('declarative');
     const pkg = await packageRepo.get(result.skillId);
     expect(pkg).toBeDefined();
     expect(pkg!.sourceType).toBe('marketplace');
     expect(pkg!.sourceRepositoryUrl).toBe(source.remoteUrl);
+  });
+
+  it('returns hasViews and workspaceSupport from manifest when present', async () => {
+    const source = makeRepositorySource({ id: 'repo-install-views-001' });
+    const artifacts = makeRepositorySkillArtifacts({
+      name: 'studio-skill',
+      version: '2.0.0',
+      manifest: makeSkillManifest({
+        views: [{ viewId: 'workspace-list', entryComponent: 'WorkspaceList' }],
+        workspaceSupport: 'required',
+        executionMode: 'agentic',
+      }),
+      uiModuleSource: 'export function WorkspaceList() { return null; }',
+    });
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'repo-install-views-001', 'studio-skill');
+    const result = await installFromRepository(
+      deps,
+      'repo-install-views-001',
+      'studio-skill',
+      'latest',
+      approveInstallPlan(plan),
+    );
+
+    expect(result.hasViews).toBe(true);
+    expect(result.workspaceSupport).toBe('required');
+    expect(result.executionMode).toBe('agentic');
+    expect(result.slug).toBe('studio-skill');
+    expect(result.name).toBe('studio-skill');
   });
 
   it('creates InstalledSkillRecord with sourceRepositoryId and skillSlug', async () => {
@@ -346,7 +405,7 @@ describe('installFromRepository', () => {
 
     const resolved = skillRegistry.resolve(result.skillId);
     expect(resolved).toBeDefined();
-    expect(resolved!.package.sourceType).toBe('marketplace');
+    expect(resolved!.definition.sourceType).toBe('marketplace');
   });
 
   it('sets trustMetadata on SkillPackage', async () => {
@@ -509,7 +568,8 @@ describe('updateFromRepository', () => {
     });
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.registerLegacy(existingPkg);
+    const { definition, version, instance } = buildFromLegacyPackage(existingPkg);
+    skillRegistry.register(definition, version, instance);
 
     const deps = createDeps({
       repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: newArtifacts }),
@@ -556,7 +616,8 @@ describe('updateFromRepository', () => {
     );
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.registerLegacy((await packageRepo.get(skillId))!);
+    const { definition: def2, version: ver2, instance: inst2 } = buildFromLegacyPackage((await packageRepo.get(skillId))!);
+    skillRegistry.register(def2, ver2, inst2);
 
     const deps = createDeps({
       repositoryAdapter: createStubRepositoryAdapter({
@@ -585,6 +646,60 @@ describe('updateFromRepository', () => {
       updateFromRepository(deps, '01942e8f-0000-7000-8000-000000000099' as UUIDv7),
     ).rejects.toThrow(/not found/i);
   });
+
+  it('updates uiModuleSource from new artifacts', async () => {
+    const skillId = mockIdGen();
+    const source = makeRepositorySource({ id: 'repo-update-ui-001' });
+    const packageRepo = createInMemorySkillPackageRepo();
+    const installedSkillRepo = createInMemoryInstalledSkillRepo();
+    const updateRecordRepo = createInMemorySkillUpdateRecordRepo();
+
+    const existingPkg = makeSkillPackage({
+      id: skillId,
+      name: 'ui-update-skill',
+      version: '1.0.0',
+      sourceType: 'marketplace',
+      sourceRepositoryUrl: source.remoteUrl,
+      uiModuleSource: null,
+    });
+    await packageRepo.put(existingPkg);
+    await installedSkillRepo.put(
+      makeInstalledSkillRecord({
+        skillId,
+        sourceRepositoryId: 'repo-update-ui-001',
+        sourceRepositoryUrl: source.remoteUrl,
+        skillSlug: 'ui-update-skill',
+        installedVersion: '1.0.0',
+      }),
+    );
+
+    const newUiSource = 'export function Panel() { return null; }';
+    const newArtifacts = makeRepositorySkillArtifacts({
+      version: '1.1.0',
+      uiModuleSource: newUiSource,
+      manifest: makeSkillManifest({
+        views: [{ viewId: 'main', kind: 'panel', entryComponent: 'Panel', description: 'Main' }],
+      }),
+    });
+
+    const skillRegistry = createSkillRegistry();
+    const { definition: defUi, version: verUi, instance: instUi } = buildFromLegacyPackage(existingPkg);
+    skillRegistry.register(defUi, verUi, instUi);
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: newArtifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+      installedSkillRepo,
+      updateRecordRepo,
+      skillRegistry,
+    });
+
+    await updateFromRepository(deps, skillId);
+
+    const updatedPkg = await packageRepo.get(skillId);
+    expect(updatedPkg!.uiModuleSource).toBe(newUiSource);
+  });
 });
 
 // --- disableMarketplaceSkill ---
@@ -601,7 +716,8 @@ describe('disableMarketplaceSkill', () => {
       lifecycleState: 'installed',
     });
     await packageRepo.put(pkg);
-    skillRegistry.registerLegacy(pkg);
+    const { definition: defDis, version: verDis, instance: instDis } = buildFromLegacyPackage(pkg);
+    skillRegistry.register(defDis, verDis, instDis);
 
     const deps = createDeps({ packageRepo, skillRegistry });
 
@@ -795,6 +911,7 @@ describe('source-aware install/update/fork flows', () => {
         return v2Artifacts;
       },
       async getRepositoryMetadata() { return { stars: 10, lastCommitAt: mpTs }; },
+      async getSkillVersion() { return v2Artifacts.version; },
     };
 
     const deps = createDeps({
@@ -874,6 +991,10 @@ describe('source-aware install/update/fork flows', () => {
       async getRepositoryMetadata() {
         if (shouldFail) throw new Error('Network error');
         return { stars: 10, lastCommitAt: mpTs };
+      },
+      async getSkillVersion() {
+        if (shouldFail) throw new Error('Network error');
+        return artifacts.version;
       },
     };
 
@@ -1126,6 +1247,217 @@ describe('platform filtering in searchRepositories', () => {
   });
 });
 
+describe('lexical pre-filter uses token matching', () => {
+  it('finds skill when query tokens match hyphenated name', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'startup-product-studio',
+          description: 'Build and launch products',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/startup-product-studio',
+          tags: ['startup', 'product', 'builder'],
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const result = await searchRepositories(deps, 'startup studio product builder', 1, 10);
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].skillSlug).toBe('startup-product-studio');
+  });
+
+  it('finds skill when single query token matches a tag', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'my-custom-tool',
+          description: 'A general purpose tool',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/my-custom-tool',
+          tags: ['automation', 'workflow'],
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const result = await searchRepositories(deps, 'workflow automation helper', 1, 10);
+    expect(result.results).toHaveLength(1);
+  });
+
+  it('excludes skill when no query token matches at all', async () => {
+    const source = makeRepositorySource();
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'email-sender',
+          description: 'Send emails via SMTP',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/email-sender',
+          tags: ['email'],
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+    });
+
+    const result = await searchRepositories(deps, 'database migration tool', 1, 10);
+    expect(result.results).toHaveLength(0);
+  });
+});
+
+function createInMemoryEmbeddingCacheRepo(): MarketplaceSkillEmbeddingCacheRepository {
+  const store = new Map<string, MarketplaceSkillEmbeddingCache>();
+  return {
+    async get(id: string) { return store.get(id); },
+    async getAll() { return [...store.values()]; },
+    async put(entity: MarketplaceSkillEmbeddingCache) { store.set(entity.id, entity); return entity.id; },
+    async bulkPut(entities: MarketplaceSkillEmbeddingCache[]) { return entities.map((e) => { store.set(e.id, e); return e.id; }); },
+    async delete(id: string) { store.delete(id); },
+    async count() { return store.size; },
+    async clear() { store.clear(); },
+    async getBySourceRepository(sourceRepositoryId: string) {
+      return [...store.values()].filter((e) => e.sourceRepositoryId === sourceRepositoryId);
+    },
+  };
+}
+
+function createMockEmbeddingProvider(): EmbeddingProvider {
+  let callCount = 0;
+  return {
+    model: 'test-model',
+    dimensions: 3,
+    async embed(text: string) {
+      // Deterministic pseudo-embedding based on text length
+      const v = text.length % 10;
+      return new Float32Array([v / 10, (v + 1) / 10, (v + 2) / 10]);
+    },
+    async embedBatch(texts: string[]) {
+      callCount++;
+      return texts.map((t) => {
+        const v = t.length % 10;
+        return new Float32Array([v / 10, (v + 1) / 10, (v + 2) / 10]);
+      });
+    },
+    get _callCount() { return callCount; },
+  } as EmbeddingProvider & { _callCount: number };
+}
+
+describe('embedding cache in searchRepositories', () => {
+  it('caches embeddings and reuses them on second search', async () => {
+    const source = makeRepositorySource();
+    const embeddingCacheRepo = createInMemoryEmbeddingCacheRepo();
+    const embeddingProvider = createMockEmbeddingProvider();
+    const embedBatchSpy = vi.spyOn(embeddingProvider, 'embedBatch');
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'test-skill',
+          description: 'A test skill',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/test-skill',
+          tags: ['test'],
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      embeddingProvider,
+      embeddingCacheRepo,
+    });
+
+    // First search: should embed and cache
+    await searchRepositories(deps, 'test query', 1, 10);
+    expect(embedBatchSpy).toHaveBeenCalledTimes(1);
+    // Batch includes query + 1 miss = 2 texts
+    expect(embedBatchSpy.mock.calls[0][0]).toHaveLength(2);
+
+    // Second search: should use cache, only embed query + 0 misses = 1 text
+    embedBatchSpy.mockClear();
+    await searchRepositories(deps, 'another query', 1, 10);
+    expect(embedBatchSpy).toHaveBeenCalledTimes(1);
+    // Batch includes query only (+ 0 misses) = 1 text
+    expect(embedBatchSpy.mock.calls[0][0]).toHaveLength(1);
+  });
+
+  it('re-embeds when content hash changes', async () => {
+    const source = makeRepositorySource();
+    const embeddingCacheRepo = createInMemoryEmbeddingCacheRepo();
+    const embeddingProvider = createMockEmbeddingProvider();
+    const embedBatchSpy = vi.spyOn(embeddingProvider, 'embedBatch');
+
+    const skillEntry: RepositorySkillEntry = {
+      name: 'evolving-skill',
+      description: 'Original description',
+      version: '1.0.0',
+      author: 'test',
+      folderPath: 'skills/evolving-skill',
+      tags: [],
+    };
+
+    const adapter = createStubRepositoryAdapter({ listSkillsResult: [skillEntry] });
+
+    const deps = createDeps({
+      repositoryAdapter: adapter,
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      embeddingProvider,
+      embeddingCacheRepo,
+    });
+
+    // First search caches the embedding
+    await searchRepositories(deps, 'test', 1, 10);
+    expect(embedBatchSpy).toHaveBeenCalledTimes(1);
+    expect(embedBatchSpy.mock.calls[0][0]).toHaveLength(2);
+
+    // Mutate the skill description (simulating repo update)
+    skillEntry.description = 'Updated description with new info';
+
+    embedBatchSpy.mockClear();
+    await searchRepositories(deps, 'test', 1, 10);
+    expect(embedBatchSpy).toHaveBeenCalledTimes(1);
+    // Should re-embed since content hash changed: query + 1 miss = 2
+    expect(embedBatchSpy.mock.calls[0][0]).toHaveLength(2);
+  });
+
+  it('works without embeddingCacheRepo (no cache, on-the-fly)', async () => {
+    const source = makeRepositorySource();
+    const embeddingProvider = createMockEmbeddingProvider();
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({
+        listSkillsResult: [{
+          name: 'test-skill',
+          description: 'A test skill',
+          version: '1.0.0',
+          author: 'test',
+          folderPath: 'skills/test-skill',
+          tags: ['test'],
+        }],
+      }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      embeddingProvider,
+      // No embeddingCacheRepo
+    });
+
+    const result = await searchRepositories(deps, 'test', 1, 10);
+    expect(result.results).toHaveLength(1);
+  });
+});
+
+describe('djb2Hash', () => {
+  it('produces consistent output for same input', () => {
+    expect(djb2Hash('hello world')).toBe(djb2Hash('hello world'));
+  });
+
+  it('produces different output for different input', () => {
+    expect(djb2Hash('hello')).not.toBe(djb2Hash('world'));
+  });
+});
+
 describe('platform guard in installFromRepository', () => {
   it('blocks install of platform-incompatible skill', async () => {
     const source = makeRepositorySource();
@@ -1151,5 +1483,280 @@ describe('platform guard in installFromRepository', () => {
     await expect(
       installFromRepository(deps, source.id, 'linux-skill', '1.0.0', approval),
     ).rejects.toThrow(/incompatible/i);
+  });
+});
+
+// --- uiModuleSource and manifest preservation ---
+
+describe('installFromRepository preserves uiModuleSource', () => {
+  it('stores uiModuleSource from artifacts on the installed package', async () => {
+    const source = makeRepositorySource({ id: 'ui-source-001' });
+    const artifacts = makeRepositorySkillArtifacts({
+      uiModuleSource: 'export default function Panel() { return "hello"; }',
+      manifest: makeSkillManifest({
+        views: [{ viewId: 'main-panel', kind: 'panel', entryComponent: 'Panel', description: 'Main panel' }],
+      }),
+    });
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'ui-source-001', 'test-skill');
+    const result = await installFromRepository(deps, 'ui-source-001', 'test-skill', 'latest', approveInstallPlan(plan));
+
+    const pkg = await packageRepo.get(result.skillId);
+    expect(pkg!.uiModuleSource).toBe('export default function Panel() { return "hello"; }');
+  });
+
+  it('stores null uiModuleSource when artifacts have none', async () => {
+    const source = makeRepositorySource({ id: 'ui-source-002' });
+    const artifacts = makeRepositorySkillArtifacts({ uiModuleSource: null });
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'ui-source-002', 'test-skill');
+    const result = await installFromRepository(deps, 'ui-source-002', 'test-skill', 'latest', approveInstallPlan(plan));
+
+    const pkg = await packageRepo.get(result.skillId);
+    expect(pkg!.uiModuleSource).toBeNull();
+  });
+});
+
+describe('forkSkill preserves uiModuleSource', () => {
+  it('copies uiModuleSource from original package to forked draft', async () => {
+    const skillId = mockIdGen();
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    await packageRepo.put(
+      makeSkillPackage({
+        id: skillId,
+        sourceType: 'marketplace',
+        uiModuleSource: 'export default function Panel() { return "forked"; }',
+      }),
+    );
+
+    const deps = createDeps({ packageRepo });
+    const draft = await forkSkill(deps, skillId);
+
+    expect(draft.uiModuleSource).toBe('export default function Panel() { return "forked"; }');
+  });
+
+  it('preserves null uiModuleSource when original has none', async () => {
+    const skillId = mockIdGen();
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    await packageRepo.put(
+      makeSkillPackage({ id: skillId, sourceType: 'marketplace', uiModuleSource: null }),
+    );
+
+    const deps = createDeps({ packageRepo });
+    const draft = await forkSkill(deps, skillId);
+
+    expect(draft.uiModuleSource).toBeNull();
+  });
+});
+
+describe('exportAsRepositoryArtifact preserves full manifest', () => {
+  it('preserves views, workspaceSupport, executionMode, and bridgeRequirement', async () => {
+    const skillId = mockIdGen();
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    await packageRepo.put(
+      makeSkillPackage({
+        id: skillId,
+        sourceType: 'local',
+        manifest: makeSkillManifest({
+          views: [{ viewId: 'panel-1', kind: 'panel', entryComponent: 'App', description: 'Main' }],
+          workspaceSupport: 'required',
+          executionMode: 'agentic',
+          bridgeRequirement: 'required',
+          agenticConfig: {
+            enabled: true,
+            requiresWorkspace: true,
+            supportsBackgroundExecution: true,
+            supportsRoleBasedExecution: false,
+            maxStepsPerRun: 100,
+            defaultStepBudget: 50,
+          },
+        }),
+      }),
+    );
+
+    const deps = createDeps({ packageRepo });
+    const exported = await exportAsRepositoryArtifact(deps, skillId);
+
+    expect(exported.manifest.views).toEqual([{ viewId: 'panel-1', kind: 'panel', entryComponent: 'App', description: 'Main' }]);
+    expect(exported.manifest.workspaceSupport).toBe('required');
+    expect(exported.manifest.executionMode).toBe('agentic');
+    expect(exported.manifest.bridgeRequirement).toBe('required');
+    expect(exported.manifest.agenticConfig).toEqual({
+      enabled: true,
+      requiresWorkspace: true,
+      supportsBackgroundExecution: true,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: 100,
+      defaultStepBudget: 50,
+    });
+  });
+});
+
+describe('preparePublicationPayload preserves full manifest', () => {
+  it('preserves views, workspaceSupport, executionMode, and bridgeRequirement', async () => {
+    const skillId = mockIdGen();
+    const packageRepo = createInMemorySkillPackageRepo();
+
+    await packageRepo.put(
+      makeSkillPackage({
+        id: skillId,
+        sourceType: 'local',
+        manifest: makeSkillManifest({
+          views: [{ viewId: 'dialog-1', kind: 'dialog', entryComponent: 'Dialog', description: 'Config dialog' }],
+          workspaceSupport: 'optional',
+          executionMode: 'flow',
+          bridgeRequirement: 'optional',
+        }),
+      }),
+    );
+
+    const deps = createDeps({ packageRepo });
+    const payload = await preparePublicationPayload(deps, skillId, 'published-skill');
+
+    expect(payload.manifest.views).toEqual([{ viewId: 'dialog-1', kind: 'dialog', entryComponent: 'Dialog', description: 'Config dialog' }]);
+    expect(payload.manifest.workspaceSupport).toBe('optional');
+    expect(payload.manifest.executionMode).toBe('flow');
+    expect(payload.manifest.bridgeRequirement).toBe('optional');
+  });
+});
+
+describe('bridge capability requirements include all known capabilities', () => {
+  it('recognizes health as a valid bridge capability', () => {
+    const result = checkSkillCompatibility(
+      {
+        toolRegistry: createToolRegistry(),
+        platformDeps: makePlatformDeps({
+          getBridgeActivationState: () => 'connected',
+          getBridgeCapabilities: () => ['health'],
+        }),
+      },
+      makeSkillManifest({ compatibilityRequirements: ['health'] }),
+      [],
+    );
+
+    expect(result.compatible).toBe(true);
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('recognizes version as a valid bridge capability', () => {
+    const result = checkSkillCompatibility(
+      {
+        toolRegistry: createToolRegistry(),
+        platformDeps: makePlatformDeps({
+          getBridgeActivationState: () => 'connected',
+          getBridgeCapabilities: () => ['version'],
+        }),
+      },
+      makeSkillManifest({ compatibilityRequirements: ['version'] }),
+      [],
+    );
+
+    expect(result.compatible).toBe(true);
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('recognizes tray_mode as a valid bridge capability', () => {
+    const result = checkSkillCompatibility(
+      {
+        toolRegistry: createToolRegistry(),
+        platformDeps: makePlatformDeps({
+          getBridgeActivationState: () => 'connected',
+          getBridgeCapabilities: () => ['tray_mode'],
+        }),
+      },
+      makeSkillManifest({ compatibilityRequirements: ['tray_mode'] }),
+      [],
+    );
+
+    expect(result.compatible).toBe(true);
+    expect(result.issues).toHaveLength(0);
+  });
+});
+
+// --- uninstallMarketplaceSkill ---
+
+describe('uninstallMarketplaceSkill', () => {
+  it('removes both SkillPackage and InstalledSkillRecord', async () => {
+    const source = makeRepositorySource({ id: 'uninstall-source' });
+    const artifacts = makeRepositorySkillArtifacts({ version: '1.0.0' });
+    const packageRepo = createInMemorySkillPackageRepo();
+    const installedSkillRepo = createInMemoryInstalledSkillRepo();
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+      installedSkillRepo,
+    });
+
+    const plan = await createRepositoryInstallPlan(deps, 'uninstall-source', 'test-skill');
+    const result = await installFromRepository(deps, 'uninstall-source', 'test-skill', 'latest', approveInstallPlan(plan));
+
+    // Verify installed
+    expect(await packageRepo.get(result.skillId)).toBeDefined();
+    expect(await installedSkillRepo.get(result.skillId)).toBeDefined();
+
+    // Uninstall
+    const uninstallResult = await uninstallMarketplaceSkill(deps, result.skillId as UUIDv7);
+    expect(uninstallResult.status).toBe('uninstalled');
+
+    // Both records are gone
+    expect(await packageRepo.get(result.skillId)).toBeUndefined();
+    expect(await installedSkillRepo.get(result.skillId)).toBeUndefined();
+  });
+
+  it('allows reinstalling a previously uninstalled skill', async () => {
+    const source = makeRepositorySource({ id: 'reinstall-source' });
+    const artifacts = makeRepositorySkillArtifacts({ version: '1.0.0' });
+    const packageRepo = createInMemorySkillPackageRepo();
+    const installedSkillRepo = createInMemoryInstalledSkillRepo();
+
+    const deps = createDeps({
+      repositoryAdapter: createStubRepositoryAdapter({ fetchArtifactsResult: artifacts }),
+      repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      packageRepo,
+      installedSkillRepo,
+    });
+
+    // Install
+    const plan1 = await createRepositoryInstallPlan(deps, 'reinstall-source', 'test-skill');
+    const result1 = await installFromRepository(deps, 'reinstall-source', 'test-skill', 'latest', approveInstallPlan(plan1));
+
+    // Uninstall
+    await uninstallMarketplaceSkill(deps, result1.skillId as UUIDv7);
+
+    // Reinstall should succeed
+    const plan2 = await createRepositoryInstallPlan(deps, 'reinstall-source', 'test-skill');
+    const result2 = await installFromRepository(deps, 'reinstall-source', 'test-skill', 'latest', approveInstallPlan(plan2));
+
+    expect(result2.skillId).toBeDefined();
+    expect(result2.version).toBe('1.0.0');
+    const pkg = await packageRepo.get(result2.skillId);
+    expect(pkg).toBeDefined();
+    expect(pkg!.sourceType).toBe('marketplace');
+  });
+
+  it('throws when skill not found', async () => {
+    const deps = createDeps();
+    await expect(
+      uninstallMarketplaceSkill(deps, '01942e8f-0000-7000-8000-000000000099' as UUIDv7),
+    ).rejects.toThrow(/not found/i);
   });
 });

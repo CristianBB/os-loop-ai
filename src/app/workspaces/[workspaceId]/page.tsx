@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useWorkspaceRunStore } from '@/stores/workspace-run-store-context';
+import { useSkillStore } from '@/stores/skill-store-context';
+import { useWorkspaceSkillResume } from '@/hooks/use-workspace-skill-resume';
 import { getDatabase } from '@/lib/db/database';
 import { WorkspaceHeader } from '@/components/workspace/workspace-header';
 import { WorkspaceRunPanel } from '@/components/workspace/workspace-run-panel';
@@ -27,12 +29,24 @@ export default function WorkspaceDetailPage() {
   const artifacts = useWorkspaceRunStore((s) => s.artifacts);
   const loading = useWorkspaceRunStore((s) => s.loading);
   const loadWorkspaceDetail = useWorkspaceRunStore((s) => s.loadWorkspaceDetail);
-  const answerUserInput = useWorkspaceRunStore((s) => s.answerUserInput);
+  const storeAnswerUserInput = useWorkspaceRunStore((s) => s.answerUserInput);
   const cancelUserInput = useWorkspaceRunStore((s) => s.cancelUserInput);
   const pauseRun = useWorkspaceRunStore((s) => s.pauseRun);
   const cancelRun = useWorkspaceRunStore((s) => s.cancelRun);
-  const continueRun = useWorkspaceRunStore((s) => s.continueRun);
+  const storeContinueRun = useWorkspaceRunStore((s) => s.continueRun);
+  const completeRun = useWorkspaceRunStore((s) => s.completeRun);
   const retryRun = useWorkspaceRunStore((s) => s.retryRun);
+  const executeSkillAction = useSkillStore((s) => s.executeSkillAction);
+
+  const { answerUserInput, continueRun } = useWorkspaceSkillResume({
+    workspace,
+    activeRun,
+    answerUserInput: storeAnswerUserInput,
+    completeRun,
+    continueRun: storeContinueRun,
+    loadWorkspaceDetail,
+    executeSkillAction,
+  });
 
   const [redirecting, setRedirecting] = useState(false);
 
@@ -61,7 +75,7 @@ export default function WorkspaceDetailPage() {
           (ver.manifest?.views?.length ?? 0) > 0 && ver.uiModuleSource != null;
         if (hasViews) {
           setRedirecting(true);
-          router.replace(`/skill/${def.slug}/${workspaceId}`);
+          router.replace(`/skill/${def.id}/${workspaceId}`);
         }
       } catch {
         // If lookup fails, stay on the generic page

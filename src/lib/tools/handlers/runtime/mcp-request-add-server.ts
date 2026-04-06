@@ -16,7 +16,7 @@ export interface McpRequestAddServerDeps {
 }
 
 export const MCP_REQUEST_ADD_SERVER_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000400' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-006000000002' as UUIDv7,
   name: 'mcp_request_add_server',
   description:
     'Request adding a new MCP server connection. This proposes the server to the user for approval — it does not silently add it. Use this when you detect a missing capability that could be provided by an MCP server.\n\nSECURITY: NEVER ask the user to paste tokens, passwords, API keys, or any secret in the chat. If the server requires authentication, instruct the user to: (1) store the credential in Settings > Vault, (2) add the server in Settings > MCP Servers, (3) bind the Vault secret to the server via the Authentication section. The Vault encrypts secrets locally with AES-GCM — chat messages are NOT secure for credentials. You may use the `headers` parameter for non-sensitive headers only (Accept, Content-Type, etc.).',

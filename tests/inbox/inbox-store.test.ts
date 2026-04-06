@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import type { IsoDateString, UUIDv7 } from '@/types';
 import type { UserInputRequest, WorkspaceRun, WorkspaceRunStatus } from '@/types/workspace-run';
 import type { ApprovalRequest } from '@/types/approvals';
-import type { ApprovalRequestRepository, UserInputRequestRepository, WorkspaceRunRepository } from '@/lib/db/repositories/interfaces';
+import type { ApprovalRequestRepository, UserInputRequestRepository, WorkspaceRunRepository, InboxItemStateRepository } from '@/lib/db/repositories/interfaces';
 import { createInboxStore, type InboxStoreState } from '@/stores/inbox-store';
 import type { BridgeStoreState } from '@/stores/bridge-store';
 
@@ -89,12 +89,18 @@ describe('InboxStore', () => {
     approvals?: ApprovalRequest[];
     runs?: WorkspaceRun[];
     bridgeConnected?: boolean;
-    skillSummaries?: Array<{ id: string; slug: string; hasViews: boolean }>;
+    skillSummaries?: Array<{ id: string; definitionId: string; slug: string; hasViews: boolean }>;
   } = {}) {
     store = createInboxStore({
       approvalRequestRepo: makeMockRepo(opts.approvals ?? []) as unknown as ApprovalRequestRepository,
       userInputRequestRepo: makeMockRepo(opts.inputs ?? []) as unknown as UserInputRequestRepository,
       workspaceRunRepo: makeMockRepo(opts.runs ?? []) as unknown as WorkspaceRunRepository,
+      inboxItemStateRepo: {
+        getAll: async () => [],
+        put: async () => {},
+        delete: async () => {},
+        pruneExcept: async () => {},
+      } as unknown as InboxItemStateRepository,
       bridgeStore: makeBridgeStore(opts.bridgeConnected ?? true),
       skillSummaries: () => opts.skillSummaries ?? [],
     });
@@ -161,6 +167,12 @@ describe('InboxStore', () => {
       } as unknown as ApprovalRequestRepository,
       userInputRequestRepo: makeMockRepo([]) as unknown as UserInputRequestRepository,
       workspaceRunRepo: makeMockRepo([]) as unknown as WorkspaceRunRepository,
+      inboxItemStateRepo: {
+        getAll: async () => [],
+        put: async () => {},
+        delete: async () => {},
+        pruneExcept: async () => {},
+      } as unknown as InboxItemStateRepository,
       bridgeStore: makeBridgeStore(true),
       skillSummaries: () => [],
     });
@@ -175,7 +187,7 @@ describe('InboxStore', () => {
     const input = makeUserInputRequest({ skillId: makeId(30) });
     setup({
       inputs: [input],
-      skillSummaries: [{ id: makeId(30), slug: 'startup-product-studio', hasViews: true }],
+      skillSummaries: [{ id: makeId(30), definitionId: makeId(30), slug: 'startup-product-studio', hasViews: true }],
     });
 
     await store.getState().loadInbox();

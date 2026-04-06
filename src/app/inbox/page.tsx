@@ -13,6 +13,8 @@ export default function InboxPage() {
   const pendingCount = useInboxStore((s) => s.pendingCount);
   const loadInbox = useInboxStore((s) => s.loadInbox);
   const dismissItem = useInboxStore((s) => s.dismissItem);
+  const markAsRead = useInboxStore((s) => s.markAsRead);
+  const deleteItem = useInboxStore((s) => s.deleteItem);
   const router = useRouter();
 
   useEffect(() => {
@@ -26,21 +28,29 @@ export default function InboxPage() {
       case 'retry':
       case 'continue':
         if (item.workspaceId) {
-          if (item.skillHasViews && item.skillSlug) {
-            router.push(`/skill/${item.skillSlug}/${item.workspaceId}`);
+          if (item.skillHasViews && item.skillDefinitionId) {
+            router.push(`/skill/${item.skillDefinitionId}/${item.workspaceId}`);
           } else {
             router.push(`/workspaces/${item.workspaceId}`);
           }
         }
         break;
       case 'review':
-        router.push('/approvals');
+        if (item.sessionId) {
+          router.push(`/chat/${item.sessionId}`);
+        }
         break;
       case 'connect_bridge':
         router.push('/settings');
         break;
       case 'dismiss':
         dismissItem(item.id);
+        break;
+      case 'mark_read':
+        void markAsRead(item.id);
+        break;
+      case 'delete':
+        void deleteItem(item.id);
         break;
     }
   }

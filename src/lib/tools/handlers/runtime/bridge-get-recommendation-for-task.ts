@@ -12,7 +12,7 @@ export interface BridgeGetRecommendationForTaskDeps {
 }
 
 export const BRIDGE_GET_RECOMMENDATION_FOR_TASK_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000404' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-007000000005' as UUIDv7,
   name: 'bridge_get_recommendation_for_task',
   description:
     'Assess whether the OS Loop bridge is needed for a specific task. Returns a recommendation level (optional, recommended, or required) and a reason explaining why.',

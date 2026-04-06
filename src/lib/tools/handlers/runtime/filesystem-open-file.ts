@@ -7,7 +7,7 @@ export interface FilesystemOpenFileDeps {
 }
 
 export const FILESYSTEM_OPEN_FILE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000301' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-005000000001' as UUIDv7,
   name: 'filesystem_open_file',
   description:
     'Open a file picker dialog for the user to select a file. Returns a handle ID that can be used with filesystem_read_file and filesystem_write_file. Must be called before reading or writing a file.',

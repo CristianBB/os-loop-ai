@@ -116,13 +116,22 @@ describe('run_manage tool handler', () => {
     expect(result.run.status).toBe('running');
   });
 
-  it('retry returns error for terminal runs', async () => {
+  it('retry returns error for completed runs', async () => {
     const run = await service.startRun(workspaceId, skillId);
     await service.transitionTo(run.id, 'running');
     await service.markCompleted(run.id);
     const result = await handler.execute({ action: 'retry', runId: run.id }, ctx) as { success: boolean; error: string };
     expect(result.success).toBe(false);
-    expect(result.error).toContain('terminal');
+    expect(result.error).toContain('completed');
+  });
+
+  it('retry succeeds for failed runs by starting a fresh run', async () => {
+    const run = await service.startRun(workspaceId, skillId);
+    await service.transitionTo(run.id, 'running');
+    await service.markFailed(run.id, 'something broke');
+    const result = await handler.execute({ action: 'retry', runId: run.id }, ctx) as { success: boolean; run: { status: string } };
+    expect(result.success).toBe(true);
+    expect(result.run.status).toBe('queued');
   });
 
   it('returns error for unknown action', async () => {

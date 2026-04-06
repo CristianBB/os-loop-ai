@@ -77,6 +77,7 @@ function defaultParams(overrides: Partial<DeriveInboxItemsParams> = {}): DeriveI
     recentlyCompletedRuns: [],
     bridgeConnected: true,
     skillLookup: new Map(),
+    itemStates: new Map(),
     now: NOW,
     ...overrides,
   };
@@ -99,8 +100,11 @@ describe('deriveInboxItems', () => {
     expect(items[0].workspaceId).toBe(input.workspaceId);
     expect(items[0].runId).toBe(input.runId);
     expect(items[0].title).toBe(input.title);
+    expect(items[0].read).toBe(false);
     expect(items[0].actions).toContain('answer');
     expect(items[0].actions).toContain('open_workspace');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('derives approval items from pending ApprovalRequests', () => {
@@ -113,7 +117,10 @@ describe('deriveInboxItems', () => {
     expect(items[0].id).toBe(`inbox:approval:${approval.id}`);
     expect(items[0].runId).toBe(approval.runId);
     expect(items[0].title).toContain(approval.action);
+    expect(items[0].read).toBe(false);
     expect(items[0].actions).toContain('review');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('derives recoverable_failure from failed runs with recoverable flag', () => {
@@ -126,8 +133,11 @@ describe('deriveInboxItems', () => {
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe('recoverable_failure');
     expect(items[0].priority).toBe('high');
+    expect(items[0].read).toBe(false);
     expect(items[0].actions).toContain('retry');
     expect(items[0].actions).toContain('open_workspace');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('derives bridge_rejection from failed runs with bridge rejection error', () => {
@@ -144,8 +154,11 @@ describe('deriveInboxItems', () => {
 
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe('bridge_rejection');
+    expect(items[0].read).toBe(false);
     expect(items[0].priority).toBe('medium');
     expect(items[0].actions).toContain('open_workspace');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('derives bridge_unavailable when run is waiting_bridge_job and bridge is disconnected', () => {
@@ -157,8 +170,11 @@ describe('deriveInboxItems', () => {
 
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe('bridge_unavailable');
+    expect(items[0].read).toBe(false);
     expect(items[0].priority).toBe('medium');
     expect(items[0].actions).toContain('connect_bridge');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('does NOT derive bridge_unavailable when bridge is connected', () => {
@@ -183,8 +199,11 @@ describe('deriveInboxItems', () => {
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe('phase_completed');
     expect(items[0].priority).toBe('low');
+    expect(items[0].read).toBe(false);
     expect(items[0].actions).toContain('open_workspace');
     expect(items[0].actions).toContain('dismiss');
+    expect(items[0].actions).toContain('mark_read');
+    expect(items[0].actions).toContain('delete');
   });
 
   it('sorts by priority (high first) then by createdAt descending', () => {
@@ -243,7 +262,7 @@ describe('deriveInboxItems', () => {
 
   it('populates skillSlug and skillHasViews when skillLookup has a matching entry', () => {
     const input = makeUserInputRequest({ skillId: makeId(30) });
-    const skillLookup = new Map([[makeId(30), { slug: 'startup-product-studio', hasViews: true }]]);
+    const skillLookup = new Map([[makeId(30), { definitionId: makeId(30), slug: 'startup-product-studio', hasViews: true }]]);
     const items = deriveInboxItems(defaultParams({ pendingInputs: [input], skillLookup }));
 
     expect(items).toHaveLength(1);
@@ -261,9 +280,34 @@ describe('deriveInboxItems', () => {
     expect(items[0].skillHasViews).toBe(false);
   });
 
+  it('filters out recently completed runs with currentPhase "agentic:init"', () => {
+    const run = makeWorkspaceRun({
+      id: makeId(8),
+      status: 'completed',
+      completedAt: RECENT,
+      currentPhase: 'agentic:init',
+    });
+    const items = deriveInboxItems(defaultParams({ recentlyCompletedRuns: [run] }));
+
+    expect(items).toHaveLength(0);
+  });
+
+  it('keeps recently completed runs with meaningful phase names', () => {
+    const run = makeWorkspaceRun({
+      id: makeId(9),
+      status: 'completed',
+      completedAt: RECENT,
+      currentPhase: 'roadmap-definition',
+    });
+    const items = deriveInboxItems(defaultParams({ recentlyCompletedRuns: [run] }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].title).toBe('Phase completed: roadmap-definition');
+  });
+
   it('sets skillSlug to null for items with no skillId (e.g. approvals)', () => {
     const approval = makeApprovalRequest();
-    const skillLookup = new Map([[makeId(99), { slug: 'some-skill', hasViews: true }]]);
+    const skillLookup = new Map([[makeId(99), { definitionId: makeId(99), slug: 'some-skill', hasViews: true }]]);
     const items = deriveInboxItems(defaultParams({ pendingApprovals: [approval], skillLookup }));
 
     expect(items).toHaveLength(1);
@@ -277,7 +321,7 @@ describe('deriveInboxItems', () => {
       skillId: makeId(30),
       recovery: { checkpointId: makeId(99), recoverable: true, dirty: false, lastRecoveryError: 'timeout' },
     });
-    const skillLookup = new Map([[makeId(30), { slug: 'startup-product-studio', hasViews: true }]]);
+    const skillLookup = new Map([[makeId(30), { definitionId: makeId(30), slug: 'startup-product-studio', hasViews: true }]]);
     const items = deriveInboxItems(defaultParams({ activeRuns: [run], skillLookup }));
 
     expect(items).toHaveLength(1);

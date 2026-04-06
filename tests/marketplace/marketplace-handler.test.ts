@@ -17,6 +17,11 @@ import {
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
+import {
+  createInMemoryDefinitionRepo,
+  createInMemoryVersionRepo,
+  createInMemoryInstanceRepo,
+} from '../skills/skill-store-test-helpers';
 
 let idCounter = 0;
 const mockIdGen = (): UUIDv7 =>
@@ -118,6 +123,9 @@ function createStubRepositoryAdapter(
     async getRepositoryMetadata(_repoUrl: string): Promise<RepositoryMetadata> {
       return config.metadataResult ?? { stars: 42, lastCommitAt: mpTs };
     },
+    async getSkillVersion(): Promise<string> {
+      return config.fetchArtifactsResult?.version ?? '1.0.0';
+    },
   };
 }
 
@@ -133,6 +141,9 @@ function createDeps(
     packageRepo: createInMemorySkillPackageRepo(),
     skillRegistry: createSkillRegistry(),
     toolRegistry: createToolRegistry(),
+    definitionRepo: createInMemoryDefinitionRepo(),
+    versionRepo: createInMemoryVersionRepo(),
+    instanceRepo: createInMemoryInstanceRepo(),
     idGen: mockIdGen,
     tsGen: mockTsGen,
     ...overrides,
@@ -250,6 +261,7 @@ describe('marketplace handler', () => {
       const artifacts: RepositorySkillArtifacts = {
         manifest: makeSkillManifest(),
         moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+        uiModuleSource: null,
         docs: null,
         configSchema: null,
         version: '1.0.0',
@@ -274,6 +286,46 @@ describe('marketplace handler', () => {
       expect(result.skillId).toBeDefined();
       expect(result.sourceRepositoryId).toBe('repo-handler-install-001');
       expect(result.sourceRepositoryUrl).toBe(source.remoteUrl);
+      expect(result.slug).toBe('installed-skill');
+      expect(result.name).toBe('installed-skill');
+      expect(result.hasViews).toBe(false);
+      expect(result.workspaceSupport).toBe('none');
+      expect(result.executionMode).toBe('declarative');
+    });
+
+    it('returns hasViews true and workspaceSupport when skill has views and uiModuleSource', async () => {
+      const source = makeRepositorySource({ id: 'repo-handler-install-views-001' });
+      const artifacts: RepositorySkillArtifacts = {
+        manifest: makeSkillManifest({
+          views: [{ viewId: 'workspace-list', entryComponent: 'WorkspaceList' }],
+          workspaceSupport: 'required',
+          executionMode: 'agentic',
+        }),
+        moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+        uiModuleSource: 'export function WorkspaceList() { return null; }',
+        docs: null,
+        configSchema: null,
+        version: '2.0.0',
+        author: 'test-author',
+        name: 'studio-skill',
+        description: 'A skill with views',
+      };
+
+      const deps = createDeps({
+        repositoryAdapter: createStubRepositoryAdapter({
+          fetchArtifactsResult: artifacts,
+        }),
+        repositorySourceRepo: createInMemoryRepositorySourceRepo([source]),
+      });
+
+      const handler = createMarketplaceHandler({ marketplaceServiceDeps: deps });
+      const result = await handler.handleSkillInstall('repo-handler-install-views-001', 'studio-skill');
+
+      expect(result.hasViews).toBe(true);
+      expect(result.workspaceSupport).toBe('required');
+      expect(result.executionMode).toBe('agentic');
+      expect(result.slug).toBe('studio-skill');
+      expect(result.name).toBe('studio-skill');
     });
   });
 });

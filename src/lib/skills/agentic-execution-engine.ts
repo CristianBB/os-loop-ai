@@ -29,21 +29,30 @@ export async function executeAgenticSkill(
 ): Promise<SkillModuleExecutionResult> {
   const start = performance.now();
 
-  const agenticConfig: SkillAgenticConfig | undefined =
-    pkg.manifest.agenticConfig ?? definition.agenticConfig;
+  console.info(`[agentic-engine] executeAgenticSkill called for "${pkg.skillName}"`, {
+    skillId: definition.skillId,
+    executionId: definition.executionId,
+    hasLifecycleService: !!deps.lifecycleService,
+    hasWorkspaceId: !!deps.workspaceId,
+    workspaceId: deps.workspaceId,
+    hasWorkspaceService: !!deps.workspaceService,
+    manifestExecutionMode: pkg.manifest.executionMode,
+    manifestAgenticEnabled: pkg.manifest.agenticConfig?.enabled,
+  });
 
-  if (!agenticConfig || !agenticConfig.enabled) {
-    return {
-      executionId: definition.executionId,
-      skillId: definition.skillId,
-      status: 'failed',
-      result: null,
-      error: `Agentic skill "${pkg.skillName}" requires agenticConfig with enabled=true.`,
-      totalDuration: performance.now() - start,
-      llmCallCount: 0,
-      toolCallCount: 0,
+  // The execution router already confirmed executionMode === 'agentic', so we only
+  // need the config for budget/step parameters.  Fall back to sensible defaults if
+  // the manifest omitted agenticConfig entirely.
+  const agenticConfig: SkillAgenticConfig = pkg.manifest.agenticConfig
+    ?? definition.agenticConfig
+    ?? {
+      enabled: true,
+      requiresWorkspace: true,
+      supportsBackgroundExecution: false,
+      supportsRoleBasedExecution: false,
+      maxStepsPerRun: null,
+      defaultStepBudget: null,
     };
-  }
 
   if (!deps.lifecycleService) {
     return {
@@ -88,10 +97,16 @@ export async function executeAgenticSkill(
     };
   }
 
-  // Start a workspace run
+  // Start a workspace run — or adopt an existing queued run (e.g. created by retryRun)
   let run;
   try {
-    run = await lifecycle.startRun(workspaceId, definition.skillId, 'agentic:init');
+    const existing = await lifecycle.getActiveRun(workspaceId);
+    if (existing && existing.status === 'queued') {
+      run = existing;
+      console.info(`[agentic-engine] Adopting existing queued run ${run.id} for workspace ${workspaceId}`);
+    } else {
+      run = await lifecycle.startRun(workspaceId, definition.skillId, 'agentic:init');
+    }
   } catch (err) {
     return {
       executionId: definition.executionId,
@@ -145,7 +160,14 @@ export async function executeAgenticSkill(
   };
 
   try {
+    console.info(`[agentic-engine] Calling executeSkillModule for "${pkg.skillName}"...`);
     const result = await executeSkillModule(enrichedDeps, definition, pkg);
+    console.info(`[agentic-engine] executeSkillModule returned for "${pkg.skillName}":`, {
+      status: result.status,
+      error: result.error,
+      duration: result.totalDuration,
+      steps: stepState.count,
+    });
 
     // Update final step count on the run
     await lifecycle.updateProgress(runId, {
@@ -155,6 +177,8 @@ export async function executeAgenticSkill(
     if (result.status === 'completed') {
       await lifecycle.markCompleted(runId);
     } else if (result.status === 'failed' || result.status === 'timeout') {
+      // Cancel any pending user input requests left over from before the failure
+      await lifecycle.cancelPendingInputsForRun(runId).catch(() => {});
       // Create a checkpoint on failure if steps were executed
       if (stepState.count > 0) {
         await lifecycle.createCheckpoint(runId).catch(() => {});
@@ -219,6 +243,8 @@ export async function executeAgenticSkill(
 
     const errorMsg = err instanceof Error ? err.message : String(err);
 
+    // Cancel any pending user input requests left over from before the failure
+    await lifecycle.cancelPendingInputsForRun(runId).catch(() => {});
     // Checkpoint if steps were taken, then mark failed
     if (stepState.count > 0) {
       await lifecycle.createCheckpoint(runId).catch(() => {});

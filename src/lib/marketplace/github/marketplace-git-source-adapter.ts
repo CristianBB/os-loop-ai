@@ -26,23 +26,23 @@ interface GitHubRepoApiResponse {
 
 export function createGitSourceAdapter(deps: GitSourceAdapterDeps): MarketplaceRepositoryAdapter {
   return {
-    async listSkills(repoUrl: string): Promise<RepositorySkillEntry[]> {
-      const coords = parseGitHubRepoUrl(repoUrl);
+    async listSkills(repoUrl: string, branchOverride?: string | null): Promise<RepositorySkillEntry[]> {
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
       return resolveRepositoryIndex({ httpClient: deps.httpClient }, coords);
     },
 
-    async getSkillManifest(repoUrl: string, skillSlug: string): Promise<SkillManifest> {
-      const coords = parseGitHubRepoUrl(repoUrl);
+    async getSkillManifest(repoUrl: string, skillSlug: string, branchOverride?: string | null): Promise<SkillManifest> {
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
       return resolveSkillManifest({ httpClient: deps.httpClient }, coords, skillSlug);
     },
 
-    async getSkillExecution(repoUrl: string, skillSlug: string): Promise<string> {
-      const coords = parseGitHubRepoUrl(repoUrl);
+    async getSkillExecution(repoUrl: string, skillSlug: string, branchOverride?: string | null): Promise<string> {
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
       return resolveSkillModuleSource({ httpClient: deps.httpClient }, coords, skillSlug);
     },
 
-    async getSkillDocs(repoUrl: string, skillSlug: string): Promise<string | null> {
-      const coords = parseGitHubRepoUrl(repoUrl);
+    async getSkillDocs(repoUrl: string, skillSlug: string, branchOverride?: string | null): Promise<string | null> {
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
       return resolveSkillDocs({ httpClient: deps.httpClient }, coords, skillSlug);
     },
 
@@ -50,9 +50,17 @@ export function createGitSourceAdapter(deps: GitSourceAdapterDeps): MarketplaceR
       repoUrl: string,
       skillSlug: string,
       version: string,
+      branchOverride?: string | null,
     ): Promise<RepositorySkillArtifacts> {
-      const coords = parseGitHubRepoUrl(repoUrl);
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
       return resolveSkillArtifacts({ httpClient: deps.httpClient }, coords, skillSlug, version);
+    },
+
+    async getSkillVersion(repoUrl: string, skillSlug: string, branchOverride?: string | null): Promise<string> {
+      const coords = parseGitHubRepoUrl(repoUrl, branchOverride);
+      const url = `https://raw.githubusercontent.com/${coords.owner}/${coords.repo}/${coords.branch}/${coords.skillsDirectory}/${skillSlug}/manifest.json`;
+      const data = await deps.httpClient.fetchJson<{ version?: string }>(url);
+      return data.version ?? 'unknown';
     },
 
     async getRepositoryMetadata(repoUrl: string): Promise<RepositoryMetadata> {

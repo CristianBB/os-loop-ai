@@ -4,6 +4,7 @@ import type { SkillExecutionDeps } from '@/lib/skills/skill-execution-service';
 import { evaluateExpression } from '@/lib/skills/skill-execution-service';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { buildFromLegacyPackage } from './skill-test-helpers';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { SkillRegistry } from '@/lib/skills/skill-registry';
@@ -168,7 +169,8 @@ describe('SkillExecutionService', () => {
         lifecycleState: 'installed',
         moduleSource: 'exports.execute = async function(ctx) { return "from-nested"; };',
       });
-      skillRegistry.registerLegacy(nestedPkg);
+      const { definition, version, instance } = buildFromLegacyPackage(nestedPkg);
+      skillRegistry.register(definition, version, instance);
       const deps = makeDeps({ skillRegistry });
 
       const moduleSource = `

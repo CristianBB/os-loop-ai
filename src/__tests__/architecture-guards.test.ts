@@ -85,13 +85,13 @@ describe('Architecture guards', () => {
     expect(content).not.toMatch(/['"]\/skill\//);
   });
 
-  it('generic skill routes exist at src/app/skill/[skillSlug]/', () => {
-    const listRoute = path.join(SRC_DIR, 'app', 'skill', '[skillSlug]', 'page.tsx');
+  it('generic skill routes exist at src/app/skill/[skillId]/', () => {
+    const listRoute = path.join(SRC_DIR, 'app', 'skill', '[skillId]', 'page.tsx');
     const detailRoute = path.join(
       SRC_DIR,
       'app',
       'skill',
-      '[skillSlug]',
+      '[skillId]',
       '[workspaceId]',
       'page.tsx',
     );

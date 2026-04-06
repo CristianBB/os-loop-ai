@@ -132,10 +132,10 @@ describe('WorkspaceRunControls', () => {
     expect(screen.getByTestId('btn-retry')).toBeTruthy();
   });
 
-  it('does not show Retry when failed but not recoverable', () => {
+  it('shows Retry for any failed run regardless of recoverable flag', () => {
     const run = makeRun({ status: 'failed' });
     render(<WorkspaceRunControls run={run} onPause={noop} onCancel={noop} onContinue={noop} onRetry={noop} />);
-    expect(screen.queryByTestId('btn-retry')).toBeNull();
+    expect(screen.getByTestId('btn-retry')).toBeTruthy();
   });
 
   it('calls onPause when Pause clicked', async () => {

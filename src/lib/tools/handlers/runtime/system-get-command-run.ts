@@ -11,7 +11,7 @@ export interface SystemGetCommandRunDeps {
 }
 
 export const SYSTEM_GET_COMMAND_RUN_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000506' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000007' as UUIDv7,
   name: 'system_get_command_run',
   description:
     'Get detailed information about a specific command or install run, including stdout, stderr, exit code, and status.',

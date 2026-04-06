@@ -72,6 +72,7 @@ function createMockLifecycle(): WorkspaceRunLifecycleService {
     requestUserInput: vi.fn(),
     answerUserInput: vi.fn(),
     cancelUserInput: vi.fn(),
+    cancelPendingInputsForRun: vi.fn().mockResolvedValue(undefined),
     expireUserInput: vi.fn(),
     trackBridgeJob: vi.fn().mockResolvedValue({
       id: 'bjr-001',

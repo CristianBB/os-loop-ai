@@ -78,6 +78,16 @@ export interface SkillSetupReferenceBlock {
   }>;
 }
 
+export interface ApprovalReferenceBlock {
+  readonly type: 'approval_reference';
+  requestId: string;
+  runId: string;
+  action: string;
+  reason: string;
+  options: string[];
+  gatedAction?: Record<string, unknown>;
+}
+
 export type ConversationMessageContentBlock =
   | TextContentBlock
   | ToolActivityReferenceBlock
@@ -85,7 +95,8 @@ export type ConversationMessageContentBlock =
   | MarketplaceActivityReferenceBlock
   | SystemNoteBlock
   | VoiceTranscriptReferenceBlock
-  | SkillSetupReferenceBlock;
+  | SkillSetupReferenceBlock
+  | ApprovalReferenceBlock;
 
 export type ContentBlockType = ConversationMessageContentBlock['type'];
 

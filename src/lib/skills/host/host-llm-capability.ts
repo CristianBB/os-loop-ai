@@ -10,6 +10,7 @@ import type {
 } from '@/types';
 import type { SkillLlmUsageDeclaration } from '@/types/skill-manifest';
 import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
+import { jsonSchemaToZod } from './json-schema-to-zod';
 
 export interface HostLlmDeps {
   llmProvider: LlmProvider;
@@ -55,6 +56,37 @@ export function createHostLlm(deps: HostLlmDeps): SkillHostLlm {
         content: m.content,
       }));
 
+      // Structured output path: convert JSON Schema → Zod, call generateStructuredResponse
+      if (request.outputSchema) {
+        const zodSchema = jsonSchemaToZod(request.outputSchema.schema);
+        const structured = await deps.llmProvider.generateStructuredResponse(
+          request.systemPrompt,
+          messages,
+          {
+            name: request.outputSchema.name,
+            description: request.outputSchema.description,
+            zodSchema,
+          },
+        );
+
+        const text = JSON.stringify(structured);
+        const tokensUsed = {
+          prompt: request.messages.reduce((sum, m) => sum + m.content.length, 0),
+          completion: text.length,
+        };
+
+        deps.eventBus.emit(
+          makeEvent(deps, 'skill.llm.called', {
+            skillId: deps.skillId,
+            purposeId: request.purposeId,
+            tokensUsed,
+          }),
+        );
+
+        return { text, tokensUsed, structured };
+      }
+
+      // Standard text path
       const response = await deps.llmProvider.generateResponse(
         request.systemPrompt,
         messages,

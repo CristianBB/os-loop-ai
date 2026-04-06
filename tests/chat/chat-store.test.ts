@@ -3,6 +3,7 @@ import { createChatStore } from '@/stores/chat-store';
 import type { ChatStoreDeps, InterruptedRunInfo } from '@/stores/chat-store';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { UUIDv7, IsoDateString } from '@/types';
+import type { RunRuntimeManager } from '@/lib/runtime/run-runtime-manager';
 import {
   makeSession,
   makeMessage,
@@ -278,6 +279,50 @@ describe('ChatStore', () => {
 
     expect(store.getState().interruptedRunInfo).toBeNull();
     expect(store.getState().interruptedRunsBySession[sessionA]).toBeUndefined();
+    expect(store.getState().runStatus).toBe('idle');
+  });
+
+  // ─── cancelActiveRun ───
+
+  it('cancelActiveRun calls runRuntimeManager.cancelRun and resets to idle', async () => {
+    const cancelRun = vi.fn(async () => undefined);
+    const mockRunRuntimeManager: RunRuntimeManager = {
+      startRun: vi.fn(async () => 'run-001' as UUIDv7),
+      resumeRun: vi.fn(async () => 'run-001' as UUIDv7),
+      retryRun: vi.fn(async () => 'run-001' as UUIDv7),
+      getActiveRun: vi.fn(() => null),
+      getActiveRunById: vi.fn(() => null),
+      getAllActiveRuns: vi.fn(() => []),
+      cancelRun,
+      subscribeToRunChanges: vi.fn(() => () => {}),
+      replayBufferedEvents: vi.fn(() => []),
+      dispose: vi.fn(),
+    };
+
+    const store = createChatStore(createDeps({ runRuntimeManager: mockRunRuntimeManager }));
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+    await store.getState().sendMessage('Test');
+
+    expect(store.getState().runStatus).toBe('running');
+
+    // Simulate the run manager having assigned a run ID
+    store.setState({ activeRunId: 'run-001' as UUIDv7 });
+
+    await store.getState().cancelActiveRun();
+
+    expect(cancelRun).toHaveBeenCalledWith('run-001');
+    expect(store.getState().runStatus).toBe('idle');
+    expect(store.getState().activeRunId).toBeNull();
+    expect(store.getState().runError).toBeNull();
+    expect(store.getState().pendingAssistantText).toBe('');
+  });
+
+  it('cancelActiveRun does nothing when no active run', async () => {
+    const store = createChatStore(deps);
+    await store.getState().createChat();
+
+    await store.getState().cancelActiveRun();
     expect(store.getState().runStatus).toBe('idle');
   });
 });

@@ -8,7 +8,7 @@ export interface SystemListInstallRecipesDeps {
 }
 
 export const SYSTEM_LIST_INSTALL_RECIPES_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000510' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000009' as UUIDv7,
   name: 'system_list_install_recipes',
   description:
     'List available tool install recipes from the OS Loop Bridge. Recipes provide curated, platform-aware installation methods for known tools. Only available when bridge is active with tool_install_recipes capability.',

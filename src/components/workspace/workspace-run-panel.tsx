@@ -35,9 +35,15 @@ export function WorkspaceRunPanel({ run }: { run: WorkspaceRun }) {
       )}
 
       {run.waitingFor.kind !== 'none' && (
-        <div className="rounded-md bg-amber-50 dark:bg-amber-950 p-2 text-xs text-amber-800 dark:text-amber-200">
+        <div className="rounded-md border border-amber-300 bg-amber-100 dark:border-amber-700 dark:bg-amber-900 p-2 text-xs text-amber-900 dark:text-amber-100">
           Waiting for: {run.waitingFor.kind.replace(/_/g, ' ')}
           {run.waitingFor.prompt && <span className="block mt-1">{run.waitingFor.prompt}</span>}
+        </div>
+      )}
+
+      {run.status === 'failed' && (
+        <div className="rounded-md border border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/50 p-2 text-xs text-red-800 dark:text-red-200">
+          <span className="font-medium">Error:</span> {run.recovery.lastRecoveryError ?? 'The run failed unexpectedly. You can retry or start a new run.'}
         </div>
       )}
     </div>

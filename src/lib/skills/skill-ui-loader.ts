@@ -10,6 +10,74 @@ export interface SkillUIModule {
 const moduleCache = new Map<string, SkillUIModule>();
 
 /**
+ * Maps bare module specifiers to the global variable that provides the module.
+ * When a bundled skill UI module uses `import * as X from "react"`, we rewrite
+ * it to pull from the global scope instead — Blob URLs cannot resolve bare specifiers.
+ */
+const EXTERNAL_GLOBALS: Record<string, string> = {
+  react: 'window.__SKILL_EXTERNALS__.react',
+  'react-dom': 'window.__SKILL_EXTERNALS__["react-dom"]',
+  'react/jsx-runtime': 'window.__SKILL_EXTERNALS__["react/jsx-runtime"]',
+  'react/jsx-dev-runtime': 'window.__SKILL_EXTERNALS__["react/jsx-dev-runtime"]',
+  'react-dom/client': 'window.__SKILL_EXTERNALS__["react-dom/client"]',
+  'react-markdown': 'window.__SKILL_EXTERNALS__["react-markdown"]',
+  'remark-gfm': 'window.__SKILL_EXTERNALS__["remark-gfm"]',
+};
+
+/**
+ * Ensures that React/ReactDOM are available on the global scope
+ * so that skill UI modules loaded via Blob URL can access them.
+ */
+let shimInstalled = false;
+
+async function ensureGlobalShim(): Promise<void> {
+  if (shimInstalled) return;
+
+  const [React, ReactDOM, jsxRuntime, reactMarkdown, remarkGfm] = await Promise.all([
+    import('react'),
+    import('react-dom'),
+    import('react/jsx-runtime'),
+    import('react-markdown'),
+    import('remark-gfm'),
+  ]);
+
+  const externals: Record<string, unknown> = {
+    react: React,
+    'react-dom': ReactDOM,
+    'react/jsx-runtime': jsxRuntime,
+    'react/jsx-dev-runtime': jsxRuntime,
+    'react-dom/client': ReactDOM,
+    'react-markdown': reactMarkdown,
+    'remark-gfm': remarkGfm,
+  };
+
+  (window as any).__SKILL_EXTERNALS__ = externals;
+  shimInstalled = true;
+}
+
+/**
+ * Rewrites ESM import statements for external modules to use global references.
+ *
+ * Transforms:
+ *   import * as __ext_react from "react";
+ * Into:
+ *   const __ext_react = window.__SKILL_EXTERNALS__.react;
+ */
+export function rewriteExternalImports(source: string): string {
+  return source.replace(
+    /^import\s+\*\s+as\s+(\w+)\s+from\s+["']([^"']+)["']\s*;?\s*$/gm,
+    (_match, alias: string, specifier: string) => {
+      const globalRef = EXTERNAL_GLOBALS[specifier];
+      if (globalRef) {
+        return `const ${alias} = ${globalRef};`;
+      }
+      // Unknown external — keep original (will fail at runtime, but that's intentional)
+      return _match;
+    },
+  );
+}
+
+/**
  * Evaluates a pre-bundled skill UI module source string and returns the exported components.
  *
  * The module is evaluated via a Blob URL + dynamic import. React and ReactDOM are provided
@@ -30,7 +98,10 @@ export async function loadSkillUIModule(
   const cached = moduleCache.get(cacheKey);
   if (cached) return cached;
 
-  const blob = new Blob([uiModuleSource], { type: 'application/javascript' });
+  await ensureGlobalShim();
+
+  const rewritten = rewriteExternalImports(uiModuleSource);
+  const blob = new Blob([rewritten], { type: 'application/javascript' });
   const url = URL.createObjectURL(blob);
 
   try {

@@ -7,7 +7,7 @@ export interface McpServerListExposedDeps {
 }
 
 export const MCP_SERVER_LIST_EXPOSED_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000406' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-006000000004' as UUIDv7,
   name: 'mcp_server_list_exposed',
   description:
     'List the tools and resources that the local MCP server currently exposes to external clients.',

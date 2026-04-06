@@ -8,7 +8,7 @@ export interface SystemListCommandRunsDeps {
 }
 
 export const SYSTEM_LIST_COMMAND_RUNS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000505' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000006' as UUIDv7,
   name: 'system_list_command_runs',
   description:
     'List all command and install runs tracked by the OS Loop Bridge. Returns run IDs, status, and command summaries.',

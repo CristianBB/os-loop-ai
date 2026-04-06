@@ -65,6 +65,24 @@ export function useRuntimeEvents(): void {
           });
           return;
 
+        case 'approval.requested':
+          // Push to activity panel
+          store.getState().pushEvent(event);
+          // Queue inline approval card for the chat message flow
+          store.getState().queueApprovalReferenceBlock({
+            type: 'approval_reference',
+            requestId: (event.payload as { requestId: string }).requestId,
+            runId: event.runId,
+            action: (event.payload as { action: string }).action,
+            reason: (event.payload as { reason: string }).reason,
+            options: (event.payload as { options: string[] }).options,
+            gatedAction: (event.payload as { gatedAction?: Record<string, unknown> }).gatedAction,
+          });
+          // Drain the queued block onto the latest assistant message
+          void store.getState().reloadActiveSessionHistory();
+          void approvalStore.getState().loadPendingApprovals();
+          return;
+
         case 'approval.created':
         case 'approval.resolved':
         case 'approval.consumed':

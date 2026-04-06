@@ -214,7 +214,6 @@ export async function activateSkill(
   };
 
   await deps.packageRepo.put(activated);
-  deps.skillRegistry.registerLegacy(activated);
 
   return activated;
 }
@@ -258,7 +257,6 @@ export async function enableSkill(
   };
 
   await deps.packageRepo.put(updated);
-  deps.skillRegistry.registerLegacy(updated);
 
   return updated;
 }

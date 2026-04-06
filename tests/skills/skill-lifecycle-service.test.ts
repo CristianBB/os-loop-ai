@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { activateSkill, disableSkill, enableSkill } from '@/lib/skills/skill-lifecycle-service';
 import type { SkillLifecycleDeps } from '@/lib/skills/skill-lifecycle-service';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { buildFromLegacyPackage } from './skill-test-helpers';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import type { SkillPackage, UUIDv7, IsoDateString } from '@/types';
 import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
@@ -87,12 +88,12 @@ describe('SkillLifecycleService', () => {
       expect(stored).toBeDefined();
     });
 
-    it('registers package in SkillRegistry', async () => {
+    it('does not register package in SkillRegistry (registration removed)', async () => {
       const draft = makeSkillDraft({ manifest: makeSkillManifest() });
       await packageRepo.put(draft);
       const pkg = await activateSkill(deps, draft.id);
       const resolved = deps.skillRegistry.resolve(pkg.id);
-      expect(resolved).toBeDefined();
+      expect(resolved).toBeUndefined();
     });
 
     it('throws when draft not found', async () => {
@@ -104,7 +105,8 @@ describe('SkillLifecycleService', () => {
     it('sets lifecycleState to disabled', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'installed' });
       await packageRepo.put(pkg);
-      deps.skillRegistry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      deps.skillRegistry.register(definition, version, instance);
       const disabled = await disableSkill(deps, pkg.id);
       expect(disabled.lifecycleState).toBe('disabled');
     });
@@ -112,7 +114,8 @@ describe('SkillLifecycleService', () => {
     it('persists updated package', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'installed' });
       await packageRepo.put(pkg);
-      deps.skillRegistry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      deps.skillRegistry.register(definition, version, instance);
       await disableSkill(deps, pkg.id);
       const stored = await packageRepo.get(pkg.id);
       expect(stored!.lifecycleState).toBe('disabled');
@@ -121,7 +124,8 @@ describe('SkillLifecycleService', () => {
     it('unregisters from SkillRegistry', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'installed' });
       await packageRepo.put(pkg);
-      deps.skillRegistry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      deps.skillRegistry.register(definition, version, instance);
       await disableSkill(deps, pkg.id);
       expect(deps.skillRegistry.resolve(pkg.id)).toBeUndefined();
     });
@@ -132,12 +136,11 @@ describe('SkillLifecycleService', () => {
   });
 
   describe('enableSkill', () => {
-    it('sets lifecycleState to installed and registers', async () => {
+    it('sets lifecycleState to installed (no longer registers)', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'disabled' });
       await packageRepo.put(pkg);
       const enabled = await enableSkill(deps, pkg.id);
       expect(enabled.lifecycleState).toBe('installed');
-      expect(deps.skillRegistry.resolve(pkg.id)).toBeDefined();
     });
   });
 });

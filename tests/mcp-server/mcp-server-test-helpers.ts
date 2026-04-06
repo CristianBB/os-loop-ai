@@ -195,21 +195,18 @@ export function makeMockSkillRegistration(overrides?: Partial<{
 export function makeMockSkillRegistry(registrations?: SkillRegistration[]): SkillRegistry {
   const regs = registrations ?? [makeMockSkillRegistration()];
   const byId = new Map(regs.map(r => [r.instance.id, r]));
-  const bySlug = new Map(regs.map(r => [r.definition.slug, r]));
 
   return {
     register: vi.fn(),
-    registerLegacy: vi.fn(),
     unregister: vi.fn(),
     resolve: vi.fn((id: string) => byId.get(id)),
-    resolveFlexible: vi.fn((idOrName: string) => byId.get(idOrName) ?? bySlug.get(idOrName)),
-    resolveBySlug: vi.fn((slug: string) => bySlug.get(slug)),
-    resolveByName: vi.fn((name: string) => bySlug.get(name)),
     resolveByCapability: vi.fn(() => []),
     list: vi.fn(() => regs),
     summaries: vi.fn(() => regs.map(r => ({
-      id: r.definition.id,
+      id: r.instance.id,
+      definitionId: r.definition.id,
       name: r.definition.slug,
+      slug: r.definition.slug,
       description: r.definition.description,
       capabilities: r.version.manifest.capabilities ?? [],
       inputSchema: r.version.manifest.inputSchema,

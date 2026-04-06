@@ -20,7 +20,7 @@ export interface McpListToolsDeps {
 }
 
 export const MCP_LIST_TOOLS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000300' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-006000000001' as UUIDv7,
   name: 'mcp_list_tools',
   description:
     'List all available MCP servers and their tools. Use this to discover what external tools are available via MCP connections.',

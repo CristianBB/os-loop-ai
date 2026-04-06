@@ -117,6 +117,7 @@ describe('MarketplaceGitSourceAdapter', () => {
       expect(typeof adapter.getSkillDocs).toBe('function');
       expect(typeof adapter.fetchSkillArtifacts).toBe('function');
       expect(typeof adapter.getRepositoryMetadata).toBe('function');
+      expect(typeof adapter.getSkillVersion).toBe('function');
     });
   });
 });

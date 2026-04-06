@@ -39,6 +39,7 @@ export type {
   SystemNoteBlock,
   VoiceTranscriptReferenceBlock,
   SkillSetupReferenceBlock,
+  ApprovalReferenceBlock,
   ConversationMessageContentBlock,
   ContentBlockType,
   ToolCall,
@@ -236,6 +237,7 @@ export type {
 
 // Skill module
 export type {
+  SkillLlmOutputSchema,
   SkillLlmRequest,
   SkillLlmResponse,
   SkillHostLlm,
@@ -359,6 +361,7 @@ export type {
   RepositorySkillEntry,
   RepositorySkillArtifacts,
   RepositoryMetadata,
+  MarketplaceSkillEmbeddingCache,
 } from './marketplace-repository';
 
 // Voice

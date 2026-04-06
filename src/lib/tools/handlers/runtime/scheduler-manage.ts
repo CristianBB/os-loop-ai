@@ -38,7 +38,7 @@ export interface SchedulerManageDeps {
 }
 
 export const SCHEDULER_MANAGE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000300' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-003000000001' as UUIDv7,
   name: 'scheduler_manage',
   description:
     'Manage scheduled tasks. Actions: create (set up a new recurring or one-time task), update (modify an existing task), delete (remove a task), list (get all tasks), get (retrieve a single task by ID).',

@@ -8,7 +8,7 @@ export interface SystemInstallToolDeps {
 }
 
 export const SYSTEM_INSTALL_TOOL_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000503' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000004' as UUIDv7,
   name: 'system_install_tool',
   description:
     'Install a system tool on the host machine via the OS Loop Bridge. Requires specifying the install method (package manager or shell command). Returns a run ID to track progress.',

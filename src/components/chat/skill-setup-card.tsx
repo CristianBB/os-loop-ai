@@ -115,7 +115,7 @@ export function SkillSetupCard({ payload }: SkillSetupCardProps) {
               <button
                 type="button"
                 onClick={() => setConfigureBinding(status)}
-                className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+                className="rounded-md border border-amber-600/40 bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:border-amber-400/40 dark:bg-amber-900 dark:text-amber-200 dark:hover:bg-amber-800"
               >
                 Configure
               </button>

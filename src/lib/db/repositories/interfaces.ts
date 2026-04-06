@@ -27,6 +27,7 @@ import type {
   SkillUpdateRecord,
   MarketplaceRepositorySource,
   MarketplaceRepositorySkillRef,
+  MarketplaceSkillEmbeddingCache,
   RepositorySourceKind,
   SecretRecord,
   CredentialBinding,
@@ -62,6 +63,7 @@ import type {
 import type { SkillVersion, SkillVersionStatus } from '@/types/skill-version';
 import type { SkillInstance, SkillInstanceStatus } from '@/types/skill-instance';
 import type { SecretBinding } from '@/types/secret-binding';
+import type { InboxItemStateRecord } from '@/types/inbox';
 import type { SkillNormalizationAuditRecord, SkillFamilyListItem, SkillFamilyDetailView } from '@/types/skill-read-models';
 
 export interface Repository<T, K = string> {
@@ -148,6 +150,10 @@ export interface SkillUpdateRecordRepository extends Repository<SkillUpdateRecor
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface MarketplaceCachedMetaRepository extends Repository<MarketplaceRepositorySkillRef> {}
+
+export interface MarketplaceSkillEmbeddingCacheRepository extends Repository<MarketplaceSkillEmbeddingCache> {
+  getBySourceRepository(sourceRepositoryId: string): Promise<MarketplaceSkillEmbeddingCache[]>;
+}
 
 export interface SecretRecordRepository extends Repository<SecretRecord> {
   getByName(name: string): Promise<SecretRecord | undefined>;
@@ -371,6 +377,14 @@ export interface McpServerExposureConfig {
   allowedToolNames: string[];
   allowedResourceUris: string[];
   updatedAt: IsoDateString;
+}
+
+export interface InboxItemStateRepository {
+  getAll(): Promise<InboxItemStateRecord[]>;
+  put(record: InboxItemStateRecord): Promise<void>;
+  delete(id: string): Promise<void>;
+  /** Bulk-delete stale records whose IDs are no longer in the active set. */
+  pruneExcept(activeIds: string[]): Promise<void>;
 }
 
 export interface McpServerExposureConfigRepository extends Repository<McpServerExposureConfig> {

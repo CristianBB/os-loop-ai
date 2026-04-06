@@ -23,6 +23,11 @@ import {
   createInMemoryMarketplaceCachedMetaRepo,
   createInMemorySkillPackageRepo,
 } from './marketplace-test-helpers';
+import {
+  createInMemoryDefinitionRepo,
+  createInMemoryVersionRepo,
+  createInMemoryInstanceRepo,
+} from '../skills/skill-store-test-helpers';
 
 const ts = '2025-07-01T12:00:00.000Z' as IsoDateString;
 let idCounter = 0;
@@ -80,6 +85,7 @@ function makeTestArtifacts(overrides: Partial<RepositorySkillArtifacts> = {}): R
   return {
     manifest: makeSkillManifest(),
     moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+    uiModuleSource: null,
     docs: '# Example Skill',
     configSchema: null,
     version: '1.0.0',
@@ -118,6 +124,12 @@ function createStubRepositoryAdapter(config: {
     async getRepositoryMetadata(_repoUrl: string): Promise<RepositoryMetadata> {
       return config.metadata ?? { stars: 42, lastCommitAt: ts };
     },
+    async getSkillVersion(repoUrl: string, skillSlug: string): Promise<string> {
+      if (config.errors?.[repoUrl]) throw config.errors[repoUrl];
+      const key = `${repoUrl}/${skillSlug}`;
+      if (config.artifacts?.[key]) return config.artifacts[key].version;
+      return '1.0.0';
+    },
   };
 }
 
@@ -136,7 +148,6 @@ function createStubToolRegistry() {
 function createStubSkillRegistry() {
   return {
     register: () => {},
-    registerLegacy: () => {},
     unregister: () => {},
     get: () => undefined,
     getAll: () => [],
@@ -183,6 +194,9 @@ describe('repository-based marketplace service', () => {
       packageRepo: createInMemorySkillPackageRepo(),
       skillRegistry: createStubSkillRegistry() as never,
       toolRegistry: createStubToolRegistry() as never,
+      definitionRepo: createInMemoryDefinitionRepo(),
+      versionRepo: createInMemoryVersionRepo(),
+      instanceRepo: createInMemoryInstanceRepo(),
       idGen: makeId,
       tsGen: () => ts,
     };

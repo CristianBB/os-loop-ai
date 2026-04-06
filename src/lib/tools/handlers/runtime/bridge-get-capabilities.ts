@@ -7,7 +7,7 @@ export interface BridgeGetCapabilitiesDeps {
 }
 
 export const BRIDGE_GET_CAPABILITIES_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000401' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-007000000002' as UUIDv7,
   name: 'bridge_get_capabilities',
   description:
     'List the capabilities currently available through the OS Loop bridge companion app.',

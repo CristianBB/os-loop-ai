@@ -72,7 +72,7 @@ describe('Composer', () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
-  it('input stays enabled during run but send button is disabled', async () => {
+  it('shows stop button instead of send button during run', async () => {
     const sessionId = await store.getState().createChat();
     await store.getState().switchChat(sessionId);
     await store.getState().sendMessage('Test');
@@ -80,7 +80,8 @@ describe('Composer', () => {
     renderWithStore(<Composer />, store);
 
     expect(screen.getByLabelText('Message input')).toBeEnabled();
-    expect(screen.getByLabelText('Send message')).toBeDisabled();
+    expect(screen.queryByLabelText('Send message')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Stop run')).toBeInTheDocument();
   });
 
   it('send via Enter is blocked during run', async () => {
@@ -98,5 +99,20 @@ describe('Composer', () => {
     await user.keyboard('{Enter}');
 
     expect(sendSpy).not.toHaveBeenCalled();
+  });
+
+  it('clicking stop button calls cancelActiveRun', async () => {
+    const sessionId = await store.getState().createChat();
+    await store.getState().switchChat(sessionId);
+    await store.getState().sendMessage('Test');
+
+    const cancelSpy = vi.spyOn(store.getState(), 'cancelActiveRun');
+
+    renderWithStore(<Composer />, store);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Stop run'));
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 });

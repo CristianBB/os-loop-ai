@@ -38,7 +38,7 @@ describe('createRunSkillTool', () => {
     expect(tool.name).toBe('osloop.run_skill');
   });
 
-  it('resolves skill by slug and executes it', async () => {
+  it('resolves skill by instance UUID and executes it', async () => {
     const reg = makeMockSkillRegistration({ slug: 'my-skill' });
     const skillRegistry = makeMockSkillRegistry([reg]);
 
@@ -49,9 +49,9 @@ describe('createRunSkillTool', () => {
       tsGen: makeTimestamp,
     });
 
-    const result = await tool.handler({ skillId: 'my-skill', args: { input: 'test' } });
+    const result = await tool.handler({ skillId: reg.instance.id, args: { input: 'test' } });
 
-    expect(skillRegistry.resolveFlexible).toHaveBeenCalledWith('my-skill');
+    expect(skillRegistry.resolve).toHaveBeenCalledWith(reg.instance.id);
     expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
 
     const parsed = JSON.parse(result.content[0].text!);
@@ -59,7 +59,7 @@ describe('createRunSkillTool', () => {
     expect(parsed.result).toEqual({ ok: true });
   });
 
-  it('returns error when skill not found', async () => {
+  it('returns error when skill not found by UUID', async () => {
     const skillRegistry = makeMockSkillRegistry([]);
 
     const tool = createRunSkillTool({
@@ -73,7 +73,25 @@ describe('createRunSkillTool', () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('not found');
+    expect(result.content[0].text).toContain('UUID');
     expect(mockExecuteSkill).not.toHaveBeenCalled();
+  });
+
+  it('does not resolve by slug — only UUID works', async () => {
+    const reg = makeMockSkillRegistration({ slug: 'my-skill' });
+    const skillRegistry = makeMockSkillRegistry([reg]);
+
+    const tool = createRunSkillTool({
+      skillRegistry,
+      executeSkill: mockExecuteSkill,
+      idGen: makeMcpServerId,
+      tsGen: makeTimestamp,
+    });
+
+    // Passing slug instead of UUID should fail
+    const result = await tool.handler({ skillId: 'my-skill' });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('not found');
   });
 
   it('passes args and timeout to execution definition', async () => {
@@ -87,7 +105,7 @@ describe('createRunSkillTool', () => {
       tsGen: makeTimestamp,
     });
 
-    await tool.handler({ skillId: 'calc', args: { x: 42 }, timeout: 60000 });
+    await tool.handler({ skillId: reg.instance.id, args: { x: 42 }, timeout: 60000 });
 
     const [_deps, definition] = mockExecuteSkill.mock.calls[0];
     expect(definition.args).toEqual({ x: 42 });
@@ -105,7 +123,7 @@ describe('createRunSkillTool', () => {
       tsGen: makeTimestamp,
     });
 
-    await tool.handler({ skillId: 'calc' });
+    await tool.handler({ skillId: reg.instance.id });
 
     const [_deps, definition] = mockExecuteSkill.mock.calls[0];
     expect(definition.timeout).toBe(30000);
@@ -133,7 +151,7 @@ describe('createRunSkillTool', () => {
       tsGen: makeTimestamp,
     });
 
-    const result = await tool.handler({ skillId: 'fail-skill' });
+    const result = await tool.handler({ skillId: reg.instance.id });
     const parsed = JSON.parse(result.content[0].text!);
 
     expect(parsed.status).toBe('failed');
@@ -153,7 +171,7 @@ describe('createRunSkillTool', () => {
       tsGen: makeTimestamp,
     });
 
-    const result = await tool.handler({ skillId: 'crash-skill' });
+    const result = await tool.handler({ skillId: reg.instance.id });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('Unexpected crash');

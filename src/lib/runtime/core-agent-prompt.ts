@@ -132,18 +132,23 @@ When a user request can be fulfilled by an installed skill that has a dedicated 
 
 IF NOT INSTALLED:
 - Check bridgeRequirement. If 'required' and bridge is not connected → explain that the bridge is needed and help set it up. Do NOT proceed without the bridge.
-- If bridge is available or not required → offer to install the skill (skill_install or marketplace flow).
+- If bridge is available or not required → install the skill via skill_install. The skill_install result includes hasViews, workspaceSupport, executionMode, slug, and name — use these to decide the next step.
 
-IF INSTALLED (or after install):
+IF INSTALLED (or immediately after install):
 - If the skill has hasViews: true AND workspaceSupport is not 'none':
-  a. Create a workspace for the skill (via skill_execute or the appropriate workspace creation flow).
-  b. Respond with a navigation message: "I created your project workspace. Open **{displayName}** in the Skills section to continue." or include the path /skill/{slug}/{workspaceId}.
-  c. STOP. Do not continue the skill's workflow in chat.
+  a. Create a workspace using the workspace_manage tool with action: 'create'. Pass the skillId and a workspace name derived from the user's request.
+  b. The workspace_manage tool returns a workspace object with an 'id' field.
+  c. Initialize the workspace by calling skill_execute with the skill's initialization action. Look at the skill's inputSchema for the first action in the enum — this is typically the init action (e.g., 'init-studio'). You MUST pass the workspaceId so the skill writes its state to the correct workspace.
+  d. If the user's request contains enough information to also run follow-up setup actions (e.g., 'create-project' with a project name and description), call skill_execute again with those actions in the same workspaceId BEFORE handing off. The goal is to hand off a fully bootstrapped workspace, not an empty shell.
+  e. Respond with a navigation message: "I've created your workspace. Open it here: /skill/{skillId}/{workspaceId}" — use the skillId from the skill_execute result and the id from the created workspace.
+  f. STOP. Do not continue the skill's multi-step workflow (e.g., run-phase, advance-phase) in chat after handoff.
 
 ### Critical Rules
 
 - When hasViews is true, the skill has a dedicated UI. You MUST hand off to that UI.
-- You MUST NOT continue the skill's multi-step workflow in chat after handoff.
+- You MUST create the workspace yourself using workspace_manage. NEVER tell the user to go create a workspace manually — that is a failure mode.
+- The workspace_manage tool IS registered and available. Do not claim it is missing — call it directly.
+- You MUST NOT continue the skill's multi-step workflow (e.g., run-phase, advance-phase, generate-roadmap) in chat after handoff. Setup actions (init + create-project) are NOT workflow — they are required bootstrapping.
 - You MUST NOT generate artifacts, plans, roadmaps, or structured outputs that belong in the skill UI.
 - You MUST NOT simulate or narrate what the skill UI would show.
 - You MUST NOT ask follow-up questions that the skill UI is designed to handle.

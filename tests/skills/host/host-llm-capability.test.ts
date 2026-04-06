@@ -160,4 +160,92 @@ describe('createHostLlm', () => {
       }),
     ).rejects.toThrow('Declared purposes: purpose-a, purpose-b');
   });
+
+  describe('structured output', () => {
+    const outputSchema = {
+      name: 'PhaseArtifactOutput',
+      schema: {
+        type: 'object',
+        properties: {
+          body: { type: 'string' },
+        },
+        required: ['body'],
+      },
+    };
+
+    it('routes to generateStructuredResponse when outputSchema is present', async () => {
+      const structuredResult = { body: '# Summary\n\nAll good.' };
+      (llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>).mockResolvedValue(structuredResult);
+
+      const host = createHostLlm(deps);
+      const result = await host.complete({
+        purposeId: 'classify-intent',
+        systemPrompt: 'You produce structured output',
+        messages: [{ role: 'user', content: 'Generate artifact' }],
+        outputSchema,
+      });
+
+      expect(result.structured).toEqual(structuredResult);
+      expect(result.text).toBe(JSON.stringify(structuredResult));
+      expect(llmProvider.generateStructuredResponse).toHaveBeenCalledTimes(1);
+      expect(llmProvider.generateResponse).not.toHaveBeenCalled();
+    });
+
+    it('passes converted Zod schema to provider', async () => {
+      (llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>).mockResolvedValue({ body: 'test' });
+
+      const host = createHostLlm(deps);
+      await host.complete({
+        purposeId: 'classify-intent',
+        systemPrompt: 'test',
+        messages: [{ role: 'user', content: 'test' }],
+        outputSchema,
+      });
+
+      const call = (llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(call[0]).toBe('test');
+      expect(call[2].name).toBe('PhaseArtifactOutput');
+      expect(call[2].zodSchema).toBeDefined();
+    });
+
+    it('emits audit event for structured output calls', async () => {
+      (llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>).mockResolvedValue({ body: 'x' });
+
+      const host = createHostLlm(deps);
+      await host.complete({
+        purposeId: 'classify-intent',
+        systemPrompt: 'test',
+        messages: [{ role: 'user', content: 'test' }],
+        outputSchema,
+      });
+
+      expect(eventBus.events).toHaveLength(1);
+      expect(eventBus.events[0].type).toBe('skill.llm.called');
+    });
+
+    it('calls onLlmCall for structured output', async () => {
+      (llmProvider.generateStructuredResponse as ReturnType<typeof vi.fn>).mockResolvedValue({ body: 'x' });
+
+      const host = createHostLlm(deps);
+      await host.complete({
+        purposeId: 'classify-intent',
+        systemPrompt: 'test',
+        messages: [{ role: 'user', content: 'test' }],
+        outputSchema,
+      });
+
+      expect(onLlmCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not set structured field when no outputSchema', async () => {
+      const host = createHostLlm(deps);
+      const result = await host.complete({
+        purposeId: 'classify-intent',
+        systemPrompt: 'test',
+        messages: [{ role: 'user', content: 'test' }],
+      });
+
+      expect(result.structured).toBeUndefined();
+    });
+  });
 });

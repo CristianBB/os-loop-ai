@@ -28,6 +28,10 @@ export function createToolRegistry(): ToolRegistry {
       );
     }
 
+    if (byId.has(manifest.id)) {
+      throw new Error(`Tool ID "${manifest.id}" is already registered (by "${byId.get(manifest.id)!.manifest.name}"). Cannot register "${manifest.name}".`);
+    }
+
     if (nameToId.has(manifest.name)) {
       throw new Error(`Tool name "${manifest.name}" is already registered`);
     }

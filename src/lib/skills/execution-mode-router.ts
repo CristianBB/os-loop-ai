@@ -22,6 +22,10 @@ export async function routeSkillExecution(
   pkg: SkillModulePackage,
 ): Promise<SkillModuleExecutionResult> {
   const mode = pkg.manifest.executionMode ?? definition.executionMode ?? 'declarative';
+  console.info(`[execution-router] Routing "${pkg.skillName}" via mode="${mode}"`, {
+    manifestMode: pkg.manifest.executionMode,
+    definitionMode: definition.executionMode,
+  });
 
   switch (mode) {
     case 'declarative':
@@ -30,16 +34,8 @@ export async function routeSkillExecution(
     case 'flow':
       return executeFlowSkill(deps, definition, pkg);
 
-    case 'agentic': {
-      const agenticConfig = pkg.manifest.agenticConfig ?? definition.agenticConfig;
-      if (!agenticConfig) {
-        return makeFailedResult(
-          definition,
-          `Agentic skill "${pkg.skillName}" requires agenticConfig in manifest but none was found.`,
-        );
-      }
+    case 'agentic':
       return executeAgenticSkill(deps, definition, pkg);
-    }
 
     default:
       return makeFailedResult(

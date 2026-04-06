@@ -8,7 +8,7 @@ export interface SystemResolveInstallRecipeDeps {
 }
 
 export const SYSTEM_RESOLVE_INSTALL_RECIPE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000511' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000010' as UUIDv7,
   name: 'system_resolve_install_recipe',
   description:
     'Resolve the best install recipe for a tool given the current platform, architecture, and available package managers. Returns a concrete install command or a failure reason. Only available when bridge is active with tool_install_recipes capability.',

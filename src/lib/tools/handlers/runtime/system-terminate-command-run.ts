@@ -8,7 +8,7 @@ export interface SystemTerminateCommandRunDeps {
 }
 
 export const SYSTEM_TERMINATE_COMMAND_RUN_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000507' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000008' as UUIDv7,
   name: 'system_terminate_command_run',
   description:
     'Terminate a running command or install process on the host machine via the OS Loop Bridge.',

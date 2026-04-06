@@ -511,6 +511,7 @@ describe('Marketplace type contracts', () => {
           sandbox: { isolation: 'standard' as const, maxExecutionMs: 30000, maxMemoryMB: 64, allowedGlobals: [], networkRules: [] },
         },
         moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+        uiModuleSource: null,
         docs: null,
         configSchema: null,
         version: '1.0.0',

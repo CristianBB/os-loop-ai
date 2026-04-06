@@ -9,7 +9,7 @@ export interface UserInputManageDeps {
 }
 
 export const USER_INPUT_MANAGE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000501' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-00a000000003' as UUIDv7,
   name: 'user_input_manage',
   description:
     'Manage user input requests from workspace runs. Actions: list, list_pending, answer. User input requests are structured prompts that block a run until the user provides a response. They are NOT freeform chat messages.',

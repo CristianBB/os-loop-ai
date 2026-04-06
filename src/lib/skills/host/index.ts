@@ -145,7 +145,7 @@ export function createHostCapabilities(deps: HostCapabilityFactoryDeps): SkillHo
           }),
         }
       : {}),
-    ...(deps.lifecycleService
+    ...(deps.bridgeClient
       ? {
           bridge: createHostBridge({
             bridgeClient: deps.bridgeClient,

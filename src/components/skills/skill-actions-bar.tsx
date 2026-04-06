@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useSkillStore, useSkillStoreApi } from '@/stores/skill-store-context';
 import { Button } from '@/components/ui/button';
 import { ExportDialog } from './export-dialog';
@@ -164,6 +165,15 @@ export function SkillActionsBar() {
             <Button variant="destructive" size="sm" onClick={handleDeleteSkill}>
               Delete
             </Button>
+            {(selectedPackage.manifest.views?.length ?? 0) > 0 &&
+              selectedPackage.uiModuleSource != null &&
+              (selectedPackage.manifest.workspaceSupport ?? 'none') !== 'none' && (
+              <Link href={`/skill/${selectedPackage.id}`} className="ml-auto">
+                <Button variant="default" size="sm">
+                  Open
+                </Button>
+              </Link>
+            )}
           </>
         )}
       </div>

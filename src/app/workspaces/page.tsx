@@ -6,7 +6,7 @@ import { getDatabase } from '@/lib/db/database';
 import type { SkillWorkspace } from '@/types/skill-workspace';
 
 interface SkillViewInfo {
-  slug: string;
+  definitionId: string;
   hasViews: boolean;
 }
 
@@ -55,7 +55,7 @@ export default function WorkspacesPage() {
           const hasViews =
             (latestVer?.manifest?.views?.length ?? 0) > 0 &&
             latestVer?.uiModuleSource != null;
-          infoMap.set(def.id, { slug: def.slug, hasViews });
+          infoMap.set(def.id, { definitionId: def.id, hasViews });
         }
 
         setWorkspaces(mapped);
@@ -86,7 +86,7 @@ export default function WorkspacesPage() {
           {workspaces.map((ws) => {
             const info = skillInfoMap.get(ws.skillId);
             const href = info?.hasViews
-              ? `/skill/${info.slug}/${ws.id}`
+              ? `/skill/${info.definitionId}/${ws.id}`
               : `/workspaces/${ws.id}`;
 
             return (

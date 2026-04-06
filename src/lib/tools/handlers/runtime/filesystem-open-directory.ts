@@ -7,7 +7,7 @@ export interface FilesystemOpenDirectoryDeps {
 }
 
 export const FILESYSTEM_OPEN_DIRECTORY_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000302' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-005000000002' as UUIDv7,
   name: 'filesystem_open_directory',
   description:
     'Open a directory picker dialog for the user to select a directory. Returns a handle ID for directory access.',

@@ -38,7 +38,14 @@ export function SkillList({
     }
   });
 
+  // Build a set of package IDs that already have a corresponding SkillDefinition (family)
+  // to avoid showing duplicates (marketplace install creates both SkillPackage and SkillDefinition).
+  const familySkillIds = new Set(families.map((f) => f.skillDefinitionId));
+
   const filteredPackages = packages.filter((pkg) => {
+    // Skip packages that already appear as families
+    if (familySkillIds.has(pkg.id)) return false;
+
     switch (filter) {
       case 'drafts':
         return pkg.lifecycleState === 'draft';

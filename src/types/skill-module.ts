@@ -3,17 +3,30 @@ import type { ToolDefinition } from './providers';
 
 // --- Host capabilities injected into sandbox ---
 
+export interface SkillLlmOutputSchema {
+  name: string;
+  description?: string;
+  schema: Record<string, unknown>;
+}
+
 export interface SkillLlmRequest {
   purposeId: string;
   systemPrompt: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   temperature?: number;
   maxTokens?: number;
+  /** When provided, the LLM is called with structured output mode and the
+   *  response is parsed according to this JSON Schema. The parsed object
+   *  is returned in `SkillLlmResponse.structured`. */
+  outputSchema?: SkillLlmOutputSchema;
 }
 
 export interface SkillLlmResponse {
   text: string;
   tokensUsed: { prompt: number; completion: number };
+  /** Present when the request included an `outputSchema`. Contains the
+   *  parsed structured output from the LLM. */
+  structured?: Record<string, unknown>;
 }
 
 export interface SkillHostLlm {

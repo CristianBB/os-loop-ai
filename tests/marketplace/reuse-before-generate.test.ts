@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { UUIDv7, IsoDateString, MarketplaceRepositorySource } from '@/types';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { buildFromLegacyPackage } from '../skills/skill-test-helpers';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import { createMarketplaceHandler } from '@/lib/marketplace/marketplace-handler';
 import type { MarketplaceServiceDeps } from '@/lib/marketplace/marketplace-service';
@@ -17,6 +18,11 @@ import {
   resetMarketplaceIdCounter,
   mpTs,
 } from './marketplace-test-helpers';
+import {
+  createInMemoryDefinitionRepo,
+  createInMemoryVersionRepo,
+  createInMemoryInstanceRepo,
+} from '../skills/skill-store-test-helpers';
 
 let idCounter = 0;
 const mockIdGen = (): UUIDv7 =>
@@ -118,6 +124,9 @@ function createStubRepositoryAdapter(
     async getRepositoryMetadata(_repoUrl: string): Promise<RepositoryMetadata> {
       return config.metadataResult ?? { stars: 42, lastCommitAt: mpTs };
     },
+    async getSkillVersion(): Promise<string> {
+      return config.fetchArtifactsResult?.version ?? '1.0.0';
+    },
   };
 }
 
@@ -135,11 +144,12 @@ describe('reuse-before-generate resolution policy', () => {
       lifecycleState: 'installed',
       manifest: makeSkillManifest({ capabilities: ['weather-lookup'] }),
     });
-    skillRegistry.registerLegacy(pkg);
+    const { definition, version, instance } = buildFromLegacyPackage(pkg);
+    skillRegistry.register(definition, version, instance);
 
     const matches = skillRegistry.resolveByCapability('weather-lookup');
     expect(matches).toHaveLength(1);
-    expect(matches[0].package.name).toBe('local-weather');
+    expect(matches[0].definition.slug).toBe('local-weather');
   });
 
   it('searches repositories when no installed skill matches', async () => {
@@ -171,6 +181,9 @@ describe('reuse-before-generate resolution policy', () => {
 
       skillRegistry,
       toolRegistry: createToolRegistry(),
+      definitionRepo: createInMemoryDefinitionRepo(),
+      versionRepo: createInMemoryVersionRepo(),
+      instanceRepo: createInMemoryInstanceRepo(),
       idGen: mockIdGen,
       tsGen: mockTsGen,
     };
@@ -205,6 +218,9 @@ describe('reuse-before-generate resolution policy', () => {
 
       skillRegistry,
       toolRegistry: createToolRegistry(),
+      definitionRepo: createInMemoryDefinitionRepo(),
+      versionRepo: createInMemoryVersionRepo(),
+      instanceRepo: createInMemoryInstanceRepo(),
       idGen: mockIdGen,
       tsGen: mockTsGen,
     };
@@ -233,6 +249,9 @@ describe('reuse-before-generate resolution policy', () => {
 
       skillRegistry,
       toolRegistry: createToolRegistry(),
+      definitionRepo: createInMemoryDefinitionRepo(),
+      versionRepo: createInMemoryVersionRepo(),
+      instanceRepo: createInMemoryInstanceRepo(),
       idGen: mockIdGen,
       tsGen: mockTsGen,
     };
@@ -253,6 +272,7 @@ describe('reuse-before-generate resolution policy', () => {
     const artifacts: RepositorySkillArtifacts = {
       manifest: makeSkillManifest(),
       moduleSource: 'export async function execute(args, host) { return { result: "ok" }; }',
+      uiModuleSource: null,
       docs: null,
       configSchema: null,
       version: '1.0.0',
@@ -273,6 +293,9 @@ describe('reuse-before-generate resolution policy', () => {
 
       skillRegistry,
       toolRegistry: createToolRegistry(),
+      definitionRepo: createInMemoryDefinitionRepo(),
+      versionRepo: createInMemoryVersionRepo(),
+      instanceRepo: createInMemoryInstanceRepo(),
       idGen: mockIdGen,
       tsGen: mockTsGen,
     };
@@ -283,7 +306,7 @@ describe('reuse-before-generate resolution policy', () => {
     // After install, skill is in the registry and can be reused
     const resolved = skillRegistry.resolve(installResult.skillId);
     expect(resolved).toBeDefined();
-    expect(resolved!.package.name).toBe('installed-via-repository');
-    expect(resolved!.package.sourceType).toBe('marketplace');
+    expect(resolved!.definition.slug).toBe('installed-via-repository');
+    expect(resolved!.definition.sourceType).toBe('marketplace');
   });
 });

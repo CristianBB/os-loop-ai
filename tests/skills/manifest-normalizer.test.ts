@@ -87,18 +87,26 @@ describe('normalizeManifest', () => {
     expect(result).toEqual(full);
   });
 
-  it('fills default (disabled) agenticConfig when executionMode is agentic but agenticConfig is missing', () => {
-    // This tests the normalizer's behavior — validation catches the semantic mismatch later
+  it('infers enabled agenticConfig when executionMode is agentic but agenticConfig is missing', () => {
     const result = normalizeManifest({ ...baseManifestFields, executionMode: 'agentic' });
     expect(result.executionMode).toBe('agentic');
     expect(result.agenticConfig).toEqual({
-      enabled: false,
-      requiresWorkspace: false,
+      enabled: true,
+      requiresWorkspace: true,
       supportsBackgroundExecution: false,
       supportsRoleBasedExecution: false,
       maxStepsPerRun: null,
       defaultStepBudget: null,
     });
+  });
+
+  it('preserves explicit agenticConfig.enabled=false even when executionMode is agentic', () => {
+    const result = normalizeManifest({
+      ...baseManifestFields,
+      executionMode: 'agentic',
+      agenticConfig: { enabled: false, requiresWorkspace: false, supportsBackgroundExecution: false, supportsRoleBasedExecution: false, maxStepsPerRun: null, defaultStepBudget: null },
+    });
+    expect(result.agenticConfig.enabled).toBe(false);
   });
 
   it('does not share agenticConfig reference between calls', () => {

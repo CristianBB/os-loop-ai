@@ -78,7 +78,7 @@ export function RunRecoveryBanner() {
             <button
               type="button"
               onClick={handleDismiss}
-              className="rounded-md border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20 transition-colors"
+              className="rounded-md border border-amber-600/50 px-3 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-300 transition-colors"
             >
               Dismiss
             </button>
@@ -96,7 +96,7 @@ export function RunRecoveryBanner() {
             <button
               type="button"
               onClick={handleDismiss}
-              className="rounded-md border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20 transition-colors"
+              className="rounded-md border border-amber-600/50 px-3 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-300 transition-colors"
             >
               Dismiss
             </button>
@@ -106,7 +106,7 @@ export function RunRecoveryBanner() {
           <button
             type="button"
             onClick={handleDismiss}
-            className="rounded-md border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20 transition-colors"
+            className="rounded-md border border-amber-600/50 px-3 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-300 transition-colors"
           >
             Dismiss
           </button>
@@ -115,7 +115,7 @@ export function RunRecoveryBanner() {
           <button
             type="button"
             onClick={handleDismiss}
-            className="rounded-md border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20 transition-colors"
+            className="rounded-md border border-amber-600/50 px-3 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-300 transition-colors"
           >
             Dismiss
           </button>

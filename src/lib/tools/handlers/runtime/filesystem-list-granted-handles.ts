@@ -7,7 +7,7 @@ export interface FilesystemListGrantedHandlesDeps {
 }
 
 export const FILESYSTEM_LIST_GRANTED_HANDLES_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000402' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-005000000005' as UUIDv7,
   name: 'filesystem_list_granted_handles',
   description:
     'List all filesystem handles that have been granted across all skills. Shows file and directory access grants with their ownership.',

@@ -8,7 +8,7 @@ export interface SystemListToolsDeps {
 }
 
 export const SYSTEM_LIST_TOOLS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000501' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000002' as UUIDv7,
   name: 'system_list_tools',
   description:
     'List system tools discovered on the host machine via the OS Loop Bridge. Returns tool names, versions, paths, and installation status.',

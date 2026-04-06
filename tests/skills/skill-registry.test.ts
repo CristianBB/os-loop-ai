@@ -5,7 +5,7 @@ import type { SkillDefinition } from '@/types/skill-definition';
 import type { SkillVersion } from '@/types/skill-version';
 import type { SkillInstance } from '@/types/skill-instance';
 import type { IsoDateString, UUIDv7, SkillManifest } from '@/types';
-import { makeSkillPackage, makeSkillManifest, resetSkillIdCounter } from './skill-test-helpers';
+import { makeSkillPackage, makeSkillManifest, resetSkillIdCounter, buildFromLegacyPackage } from './skill-test-helpers';
 
 let counter = 0;
 function idGen(): UUIDv7 {
@@ -135,7 +135,7 @@ describe('SkillRegistry', () => {
     registry = createSkillRegistry();
   });
 
-  describe('new API (definition/version/instance)', () => {
+  describe('UUID-only resolution', () => {
     it('registers and resolves by instance ID', () => {
       const { def, ver, inst } = makeTriple('my-skill');
       registry.register(def, ver, inst);
@@ -146,12 +146,26 @@ describe('SkillRegistry', () => {
       expect(resolved!.instance.instanceKey).toBe('my-skill');
     });
 
-    it('resolves by slug', () => {
+    it('returns undefined for unknown ID', () => {
+      expect(registry.resolve('nonexistent')).toBeUndefined();
+    });
+
+    it('does not resolve by slug — slug is display-only', () => {
       const { def, ver, inst } = makeTriple('my-skill');
       registry.register(def, ver, inst);
-      const resolved = registry.resolveBySlug('my-skill');
-      expect(resolved).toBeDefined();
-      expect(resolved!.instance.id).toBe(inst.id);
+      expect(registry.resolve('my-skill')).toBeUndefined();
+    });
+
+    it('allows multiple skills with the same slug', () => {
+      const { def: d1, ver: v1, inst: i1 } = makeTriple('dup');
+      const { def: d2, ver: v2, inst: i2 } = makeTriple('dup');
+      registry.register(d1, v1, i1);
+      registry.register(d2, v2, i2);
+      expect(registry.list()).toHaveLength(2);
+      expect(registry.resolve(i1.id)).toBeDefined();
+      expect(registry.resolve(i2.id)).toBeDefined();
+      expect(registry.resolve(i1.id)!.instance.id).toBe(i1.id);
+      expect(registry.resolve(i2.id)!.instance.id).toBe(i2.id);
     });
 
     it('resolves by capability', () => {
@@ -170,34 +184,6 @@ describe('SkillRegistry', () => {
       expect(registry.resolveByCapability('nonexistent')).toHaveLength(0);
     });
 
-    it('returns undefined for unknown ID', () => {
-      expect(registry.resolve('nonexistent')).toBeUndefined();
-    });
-
-    it('returns undefined for unknown slug', () => {
-      expect(registry.resolveBySlug('nonexistent')).toBeUndefined();
-    });
-
-    it('resolveFlexible finds by ID', () => {
-      const { def, ver, inst } = makeTriple('my-skill');
-      registry.register(def, ver, inst);
-      const resolved = registry.resolveFlexible(inst.id);
-      expect(resolved).toBeDefined();
-      expect(resolved!.definition.slug).toBe('my-skill');
-    });
-
-    it('resolveFlexible finds by slug when ID does not match', () => {
-      const { def, ver, inst } = makeTriple('my-skill');
-      registry.register(def, ver, inst);
-      const resolved = registry.resolveFlexible('my-skill');
-      expect(resolved).toBeDefined();
-      expect(resolved!.instance.id).toBe(inst.id);
-    });
-
-    it('resolveFlexible returns undefined for unknown input', () => {
-      expect(registry.resolveFlexible('nonexistent')).toBeUndefined();
-    });
-
     it('lists all registered skills', () => {
       const { def: d1, ver: v1, inst: i1 } = makeTriple('skill-a');
       const { def: d2, ver: v2, inst: i2 } = makeTriple('skill-b');
@@ -206,13 +192,14 @@ describe('SkillRegistry', () => {
       expect(registry.list()).toHaveLength(2);
     });
 
-    it('returns summaries', () => {
+    it('returns summaries with instance ID as primary id', () => {
       const { def, ver, inst } = makeTriple('my-skill');
       registry.register(def, ver, inst);
       const sums = registry.summaries();
       expect(sums).toHaveLength(1);
       expect(sums[0]).toEqual({
-        id: def.id,
+        id: inst.id,
+        definitionId: def.id,
         name: 'my-skill',
         slug: 'my-skill',
         description: def.description,
@@ -296,13 +283,6 @@ describe('SkillRegistry', () => {
       expect(sums[0].workspaceSupport).toBe('none');
     });
 
-    it('throws on duplicate slug', () => {
-      const { def: d1, ver: v1, inst: i1 } = makeTriple('dup');
-      const { def: d2, ver: v2, inst: i2 } = makeTriple('dup');
-      registry.register(d1, v1, i1);
-      expect(() => registry.register(d2, v2, i2)).toThrow(/already registered/i);
-    });
-
     it('rejects non-ready instance', () => {
       const def = makeDefinition({ slug: 'draft-skill' });
       const ver = makeVersion(def.id);
@@ -315,48 +295,46 @@ describe('SkillRegistry', () => {
       registry.register(def, ver, inst);
       registry.unregister(inst.id);
       expect(registry.resolve(inst.id)).toBeUndefined();
-      expect(registry.resolveBySlug('removable')).toBeUndefined();
       expect(registry.resolveByCapability('test-capability')).toHaveLength(0);
     });
   });
 
-  describe('legacy API (backward compatibility)', () => {
-    it('registers and resolves by ID via registerLegacy', () => {
+  describe('legacy API (via buildFromLegacyPackage)', () => {
+    it('registers and resolves by ID via buildFromLegacyPackage', () => {
       const pkg = makeSkillPackage({ lifecycleState: 'ready' });
-      registry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      registry.register(definition, version, instance);
       const resolved = registry.resolve(pkg.id);
       expect(resolved).toBeDefined();
-      expect(resolved!.package.name).toBe(pkg.name);
+      expect(resolved!.definition.slug).toBe(pkg.name);
     });
 
-    it('resolves by name via registerLegacy', () => {
-      const pkg = makeSkillPackage({ name: 'my_skill', lifecycleState: 'ready' });
-      registry.registerLegacy(pkg);
-      const resolved = registry.resolveByName('my_skill');
-      expect(resolved).toBeDefined();
-      expect(resolved!.package.id).toBe(pkg.id);
-    });
-
-    it('rejects draft via registerLegacy', () => {
+    it('rejects draft via buildFromLegacyPackage', () => {
       const pkg = makeSkillPackage({ lifecycleState: 'draft' });
-      expect(() => registry.registerLegacy(pkg)).toThrow(/cannot register/i);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      expect(() => registry.register(definition, version, instance)).toThrow(/cannot register/i);
     });
 
-    it('rejects disabled via registerLegacy', () => {
+    it('rejects disabled via buildFromLegacyPackage', () => {
       const pkg = makeSkillPackage({ lifecycleState: 'disabled' });
-      expect(() => registry.registerLegacy(pkg)).toThrow(/cannot register/i);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      expect(() => registry.register(definition, version, instance)).toThrow(/cannot register/i);
     });
 
-    it('throws on duplicate name via registerLegacy', () => {
+    it('allows duplicate names via buildFromLegacyPackage', () => {
       const pkg1 = makeSkillPackage({ name: 'dup', lifecycleState: 'ready' });
       const pkg2 = makeSkillPackage({ name: 'dup', lifecycleState: 'ready' });
-      registry.registerLegacy(pkg1);
-      expect(() => registry.registerLegacy(pkg2)).toThrow(/already registered/i);
+      const t1 = buildFromLegacyPackage(pkg1);
+      registry.register(t1.definition, t1.version, t1.instance);
+      const t2 = buildFromLegacyPackage(pkg2);
+      registry.register(t2.definition, t2.version, t2.instance);
+      expect(registry.list()).toHaveLength(2);
     });
 
     it('unregisters legacy-registered skill', () => {
       const pkg = makeSkillPackage({ lifecycleState: 'ready' });
-      registry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      registry.register(definition, version, instance);
       registry.unregister(pkg.id);
       expect(registry.resolve(pkg.id)).toBeUndefined();
     });

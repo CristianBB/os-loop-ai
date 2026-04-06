@@ -7,7 +7,7 @@ export interface FilesystemReadFileDeps {
 }
 
 export const FILESYSTEM_READ_FILE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000303' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-005000000003' as UUIDv7,
   name: 'filesystem_read_file',
   description:
     'Read the contents of a previously opened file. Requires a handle ID obtained from filesystem_open_file.',

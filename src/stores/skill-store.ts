@@ -50,6 +50,10 @@ import {
   enableSkill as lifecycleEnableSkill,
 } from '@/lib/skills/skill-lifecycle-service';
 import { executeSkillModule } from '@/lib/skills/skill-module-executor';
+import { routeSkillExecution, type ExecutionModeRouterDeps } from '@/lib/skills/execution-mode-router';
+import type { WorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace-run-lifecycle.service';
+import type { SkillWorkspaceOperations } from '@/types/skill-workspace-operations';
+import type { BridgeHttpClient } from '@/lib/bridge/client/bridge-http-client';
 import {
   createInMemorySkillStorage,
   createPersistentOAuthTokenStore,
@@ -89,6 +93,8 @@ import {
   createRepositoryInstallPlan as marketplaceCreateInstallPlan,
   approveInstallPlan as marketplaceApproveInstallPlan,
   installFromRepository as marketplaceInstallSkill,
+  updateFromRepository as marketplaceUpdateSkill,
+  checkForRepositoryUpdates as marketplaceCheckForUpdates,
   forkSkill as marketplaceForkSkill,
 } from '@/lib/marketplace/marketplace-service';
 import {
@@ -97,6 +103,7 @@ import {
   removeRepositorySource as mgrRemoveSource,
   enableRepositorySource as mgrEnableSource,
   disableRepositorySource as mgrDisableSource,
+  updateRepositorySourceBranch as mgrUpdateBranch,
   getDefaultOfficialSource,
   OFFICIAL_REPOSITORY_URL,
 } from '@/lib/marketplace/repository-source-manager';
@@ -124,6 +131,16 @@ export interface SkillStoreDeps {
   idGen: () => UUIDv7;
   tsGen: () => IsoDateString;
   transactionRunner: TransactionRunner;
+}
+
+/**
+ * Runtime deps that are not available at store creation time and are injected
+ * later by providers.tsx once all stores/services have been initialised.
+ */
+export interface SkillStoreRuntimeDeps {
+  lifecycleService: WorkspaceRunLifecycleService;
+  workspaceService: SkillWorkspaceOperations | undefined;
+  getBridgeClient: () => BridgeHttpClient | undefined;
 }
 
 export interface SkillStoreState {
@@ -166,6 +183,7 @@ export interface SkillStoreState {
   removeRepositorySource: (id: string) => Promise<void>;
   enableRepositorySource: (id: string) => Promise<void>;
   disableRepositorySource: (id: string) => Promise<void>;
+  updateRepositorySourceBranch: (id: string, branch: string) => Promise<void>;
 
   createDraft: (input: CreateDraftInput) => Promise<SkillPackage>;
   updateDraft: (draftId: UUIDv7, changes: UpdateDraftInput) => Promise<void>;
@@ -189,6 +207,8 @@ export interface SkillStoreState {
   searchMarketplace: (query: string, page?: number) => Promise<void>;
   loadMarketplaceSkillDetails: (sourceRepositoryId: string, skillSlug: string) => Promise<void>;
   installMarketplaceSkill: (sourceRepositoryId: string, skillSlug: string) => Promise<void>;
+  updateMarketplaceSkill: (skillId: UUIDv7) => Promise<void>;
+  checkForUpdates: () => Promise<void>;
   forkSkill: (skillId: UUIDv7) => Promise<void>;
   savePackageConfig: (skillId: UUIDv7, config: Record<string, unknown>) => Promise<void>;
   authorizeOAuth: (skillId: UUIDv7, oauthDef: import('@/types/events').SkillSetupOAuthProvider) => Promise<void>;
@@ -205,6 +225,12 @@ export interface SkillStoreState {
   updateInstanceConfig: (instanceId: UUIDv7, configValues: Record<string, unknown>, secretBindings?: Array<{ requirementKey: string; vaultSecretRef: string }>) => Promise<void>;
   exportSkillV2: (definitionId: UUIDv7, versionId?: UUIDv7) => Promise<string>;
   importSkillV2: (json: string) => Promise<void>;
+
+  // --- Runtime deps injection (called by providers.tsx after all services are ready) ---
+  _injectRuntimeDeps: (runtimeDeps: SkillStoreRuntimeDeps) => void;
+
+  // --- Direct skill action execution (used by skill UI components) ---
+  executeSkillAction: (skillInstanceId: string, args: Record<string, unknown>, workspaceId?: UUIDv7) => Promise<void>;
 }
 
 export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState> {
@@ -228,6 +254,8 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     transactionRunner,
   } = deps;
 
+  let injectedRuntimeDeps: SkillStoreRuntimeDeps | null = null;
+
   const authoringDeps = { packageRepo, idGen, tsGen };
   const lifecycleDeps = { packageRepo, skillRegistry, toolRegistry, idGen, tsGen };
   const importExportDeps = { packageRepo, idGen, tsGen };
@@ -248,6 +276,9 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     toolRegistry,
     platformDeps: deps.platformDeps,
     embeddingProvider: deps.embeddingProvider,
+    definitionRepo,
+    versionRepo,
+    instanceRepo,
     idGen,
     tsGen,
   };
@@ -297,10 +328,14 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     async loadRepositorySources() {
       set({ repositorySourcesLoading: true });
       try {
-        const existing = await repositorySourceRepo.getByUrl(OFFICIAL_REPOSITORY_URL);
+        // Check by ID (not URL) so that branch changes to the official source persist
+        const existing = await repositorySourceRepo.get('official');
         if (!existing) {
           const official = getDefaultOfficialSource();
           await repositorySourceRepo.put(official);
+        } else if (existing.remoteUrl !== OFFICIAL_REPOSITORY_URL) {
+          // Self-heal: fix stale URLs that may have been modified by earlier code versions
+          await repositorySourceRepo.put({ ...existing, remoteUrl: OFFICIAL_REPOSITORY_URL });
         }
         const repositorySources = await mgrGetSources(repoSourceDeps);
         set({ repositorySources, repositorySourcesLoading: false, error: null });
@@ -346,6 +381,17 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
     async disableRepositorySource(id: string) {
       try {
         await mgrDisableSource(repoSourceDeps, id);
+        const repositorySources = await mgrGetSources(repoSourceDeps);
+        set({ repositorySources, error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ error: msg });
+      }
+    },
+
+    async updateRepositorySourceBranch(id: string, branch: string) {
+      try {
+        await mgrUpdateBranch(repoSourceDeps, id, branch);
         const repositorySources = await mgrGetSources(repoSourceDeps);
         set({ repositorySources, error: null });
       } catch (err) {
@@ -492,7 +538,7 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
             executionId,
             runId,
             args,
-            timeout: 30000,
+            timeout: pkg.manifest.sandbox?.maxExecutionMs ?? 30_000,
           },
           {
             manifest: pkg.manifest,
@@ -654,6 +700,40 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       }
     },
 
+    async updateMarketplaceSkill(skillId: UUIDv7) {
+      set({ marketplaceInstallLoading: true, error: null });
+      try {
+        await marketplaceUpdateSkill(marketplaceDeps, skillId);
+        const packages = await packageRepo.getAll();
+        const installedRecords = await installedSkillRepo.getAll();
+        set({
+          packages,
+          installedRecords,
+          marketplaceInstallLoading: false,
+          error: null,
+        });
+        // Refresh family detail if this skill is currently selected
+        const activeDefId = get().activeDefinitionId;
+        if (activeDefId) {
+          await get().loadFamilyDetail(activeDefId);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ marketplaceInstallLoading: false, error: msg });
+      }
+    },
+
+    async checkForUpdates() {
+      try {
+        await marketplaceCheckForUpdates(marketplaceDeps);
+        const installedRecords = await installedSkillRepo.getAll();
+        const packages = await packageRepo.getAll();
+        set({ installedRecords, packages });
+      } catch {
+        // Graceful degradation: don't break the UI if update check fails
+      }
+    },
+
     async forkSkill(skillId: UUIDv7) {
       try {
         const draft = await marketplaceForkSkill(marketplaceDeps, skillId);
@@ -737,6 +817,8 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
       try {
         const families = await getSkillFamilyList(queryDeps, workspaceId);
         set({ families, familiesLoading: false, error: null });
+        // Check for updates in the background after loading families
+        get().checkForUpdates();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ familiesLoading: false, error: msg });
@@ -900,6 +982,94 @@ export function createSkillStore(deps: SkillStoreDeps): StoreApi<SkillStoreState
         set({ error: msg });
         throw err;
       }
+    },
+
+    // --- Runtime deps injection ---
+
+    _injectRuntimeDeps(runtimeDeps: SkillStoreRuntimeDeps) {
+      injectedRuntimeDeps = runtimeDeps;
+    },
+
+    // --- Direct skill action execution ---
+
+    async executeSkillAction(skillInstanceId: string, args: Record<string, unknown>, workspaceId?: UUIDv7) {
+      if (!injectedRuntimeDeps) {
+        throw new Error('Cannot executeSkillAction: runtime deps not yet injected. Call _injectRuntimeDeps first.');
+      }
+
+      let resolved = skillRegistry.resolve(skillInstanceId);
+
+      if (!resolved) {
+        // On-demand DB fallback: the skill may exist in the database but not
+        // yet be registered in the in-memory registry (e.g. user navigated
+        // to skill UI before any chat run populated the registry).
+        const instance = await instanceRepo.get(skillInstanceId);
+        if (instance && instance.status === 'ready') {
+          const definition = await definitionRepo.get(instance.skillDefinitionId);
+          if (definition && definition.lifecycleStatus !== 'archived') {
+            const version = await versionRepo.get(instance.selectedVersionId);
+            if (version) {
+              if (!skillRegistry.resolve(skillInstanceId)) {
+                try { skillRegistry.register(definition, version, instance); } catch { /* concurrent registration */ }
+              }
+              resolved = skillRegistry.resolve(skillInstanceId);
+            }
+          }
+        }
+      }
+
+      if (!resolved) throw new Error(`Skill not found: ${skillInstanceId}. Use the skill instance UUID, not a slug or name.`);
+
+      const skillId = resolved.instance.id;
+      const manifest = resolved.version.manifest;
+
+      const llmProvider = await llmProviderResolver();
+      const resolveBindingFn = async (bindingName: string) =>
+        resolveBinding(
+          'skill', skillId, bindingName,
+          deps.bindingRepo, deps.secretRepo,
+          { targetType: 'skill', targetId: skillId },
+          tsGen,
+        );
+
+      const executorDeps: ExecutionModeRouterDeps = {
+        toolRegistry,
+        eventBus,
+        llmProvider,
+        idGen,
+        tsGen,
+        resolveBindingFn,
+        storageFns: createInMemorySkillStorage(),
+        oauthTokenStore: createPersistentOAuthTokenStore(deps.oauthTokenRepo, skillId, tsGen),
+        oauthFlowInitiator: createBrowserOAuthFlowInitiator({
+          resolveBindingFn,
+          fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a),
+        }),
+        wasmModuleCache: createInMemoryWasmCache(),
+        wasmFetchFn: (...a: Parameters<typeof fetch>) => fetch(...a),
+        fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a),
+        workspaceService: injectedRuntimeDeps.workspaceService,
+        workspaceId,
+        bridgeClient: injectedRuntimeDeps.getBridgeClient(),
+        lifecycleService: injectedRuntimeDeps.lifecycleService,
+      };
+
+      await routeSkillExecution(
+        executorDeps,
+        {
+          skillId,
+          executionId: idGen(),
+          runId: idGen(),
+          args,
+          timeout: manifest.sandbox?.maxExecutionMs ?? 30_000,
+        },
+        {
+          manifest: resolved.version.manifest,
+          moduleSource: resolved.version.moduleSource,
+          compiledModule: resolved.version.compiledModule,
+          skillName: resolved.definition.slug,
+        },
+      );
     },
   }));
 }

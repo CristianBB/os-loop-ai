@@ -22,7 +22,7 @@ import {
   archiveSession,
 } from '@/lib/conversations/session-service';
 import { persistUserMessage, appendContentBlock } from '@/lib/conversations/message-service';
-import type { SkillSetupReferenceBlock } from '@/types';
+import type { SkillSetupReferenceBlock, ApprovalReferenceBlock } from '@/types';
 import { maybeGenerateTitle } from '@/lib/conversations/title-service';
 import type { ChatRuntimeRunner } from '@/lib/runtime/chat-runtime-runner';
 import type { RunRuntimeManager, ActiveRunHandle } from '@/lib/runtime/run-runtime-manager';
@@ -61,6 +61,7 @@ export interface ChatStoreState {
   runSessionById: Record<string, UUIDv7>;
   activeEvents: RuntimeEvent[];
   pendingSetupBlocks: SkillSetupReferenceBlock[];
+  pendingApprovalBlocks: ApprovalReferenceBlock[];
   interruptedRunInfo: InterruptedRunInfo | null;
   interruptedRunsBySession: Record<string, InterruptedRunInfo>;
 
@@ -80,9 +81,11 @@ export interface ChatStoreState {
   pushEvent: (event: RuntimeEvent) => void;
   clearEvents: () => void;
   queueSetupReferenceBlock: (block: SkillSetupReferenceBlock) => void;
+  queueApprovalReferenceBlock: (block: ApprovalReferenceBlock) => void;
   setInterruptedRunInfo: (info: InterruptedRunInfo | null) => void;
   setAllInterruptedRuns: (runs: InterruptedRunInfo[]) => void;
   dismissInterruptedRun: () => void;
+  cancelActiveRun: () => Promise<void>;
 }
 
 export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
@@ -100,6 +103,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
     runSessionById: {},
     activeEvents: [],
     pendingSetupBlocks: [],
+    pendingApprovalBlocks: [],
     interruptedRunInfo: null,
     interruptedRunsBySession: {},
 
@@ -120,6 +124,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         activeRunId: null,
         runSessionById: {},
         activeEvents: [],
+        pendingApprovalBlocks: [],
       }));
       return session.id;
     },
@@ -146,6 +151,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
           activeRunId: null,
           runSessionById: {},
           activeEvents: [],
+          pendingApprovalBlocks: [],
           interruptedRunInfo: null,
         });
         // Reattach to the active run
@@ -165,6 +171,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         activeRunId: null,
         runSessionById: {},
         activeEvents: [],
+        pendingApprovalBlocks: [],
         interruptedRunInfo: sessionInterruptedRun,
       });
     },
@@ -190,6 +197,7 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         newState.activeRunId = null;
         newState.runSessionById = {};
         newState.activeEvents = [];
+        newState.pendingApprovalBlocks = [];
       }
       set(newState);
     },
@@ -249,12 +257,13 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
     },
 
     async reloadActiveSessionHistory() {
-      const { activeSessionId, pendingSetupBlocks } = get();
+      const { activeSessionId, pendingSetupBlocks, pendingApprovalBlocks } = get();
       if (!activeSessionId) return;
 
-      // Drain pending setup blocks by appending them to the latest assistant message
-      if (pendingSetupBlocks.length > 0) {
-        set({ pendingSetupBlocks: [] });
+      // Drain pending blocks by appending them to the latest assistant message
+      const hasPendingBlocks = pendingSetupBlocks.length > 0 || pendingApprovalBlocks.length > 0;
+      if (hasPendingBlocks) {
+        set({ pendingSetupBlocks: [], pendingApprovalBlocks: [] });
         const details = await getSessionWithDetails(
           sessionRepo, messageRepo, checkpointRepo, activeSessionId,
         );
@@ -264,6 +273,9 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
           const latestAssistant = assistantMessages[assistantMessages.length - 1];
           if (latestAssistant) {
             for (const block of pendingSetupBlocks) {
+              await appendContentBlock(messageRepo, latestAssistant.id, block, tsGen);
+            }
+            for (const block of pendingApprovalBlocks) {
               await appendContentBlock(messageRepo, latestAssistant.id, block, tsGen);
             }
           }
@@ -339,6 +351,12 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
       }));
     },
 
+    queueApprovalReferenceBlock(block: ApprovalReferenceBlock) {
+      set((state) => ({
+        pendingApprovalBlocks: [...state.pendingApprovalBlocks, block],
+      }));
+    },
+
     setInterruptedRunInfo(info: InterruptedRunInfo | null) {
       set({ interruptedRunInfo: info });
     },
@@ -365,6 +383,13 @@ export function createChatStore(deps: ChatStoreDeps): StoreApi<ChatStoreState> {
         }
       }
       set({ interruptedRunInfo: null, interruptedRunsBySession: newBySession, runStatus: 'idle', runError: null });
+    },
+
+    async cancelActiveRun() {
+      const { activeRunId, runStatus } = get();
+      if (runStatus !== 'running' || !activeRunId || !runRuntimeManager) return;
+      await runRuntimeManager.cancelRun(activeRunId);
+      set({ runStatus: 'idle', activeRunId: null, runError: null, pendingAssistantText: '' });
     },
   }));
 }

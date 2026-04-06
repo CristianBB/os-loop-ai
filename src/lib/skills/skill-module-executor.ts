@@ -14,11 +14,30 @@ import type { RuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import type { ToolRegistry } from '@/lib/tools/tool-registry';
 import type { OAuthTokenStore, OAuthFlowInitiator } from './host/host-oauth-capability';
 import type { WasmModuleCache } from './host/host-wasm-capability';
+import type { BridgeHttpClient } from '@/lib/bridge/client/bridge-http-client';
+import type { WorkspaceRunLifecycleService } from '@/lib/workspace-run/workspace-run-lifecycle.service';
 import { compileSkillModule } from './sandbox/skill-compiler';
 import { createSkillSandbox } from './sandbox/skill-sandbox';
 import { createHostCapabilities } from './host';
 import { normalizeArgsToSchema } from './skill-args-normalizer';
 import { isSkillSignal } from './execution-signals';
+
+/**
+ * Default SkillHostRun for skills executed outside flow/agentic workspace-run
+ * context (e.g. via skill_execute from chat). Provides functional no-op
+ * implementations so that skills calling host.run.reportStep() etc. don't crash.
+ */
+function createDefaultHostRun(): SkillHostRun {
+  let stepCount = 0;
+  return {
+    async pause() { /* no-op outside workspace run */ },
+    async requestInput() { return {}; },
+    async checkpoint() { /* no-op outside workspace run */ },
+    reportStep(_label: string, _role?: string) { stepCount++; },
+    getStepCount() { return stepCount; },
+    getStepBudget() { return null; },
+  };
+}
 
 export interface SkillModuleExecutorDeps {
   toolRegistry: ToolRegistry;
@@ -40,6 +59,10 @@ export interface SkillModuleExecutorDeps {
   fetchFn: typeof fetch;
   workspaceService?: SkillWorkspaceOperations;
   workspaceId?: UUIDv7;
+  /** Bridge HTTP client — present when bridge is connected. */
+  bridgeClient?: BridgeHttpClient;
+  /** Workspace run lifecycle service — enables bridge job tracking for executeCommand/installTool. */
+  lifecycleService?: WorkspaceRunLifecycleService;
   /** Run lifecycle API injected by flow/agentic engines — passed through to host capabilities. */
   _hostRunOverride?: SkillHostRun;
 }
@@ -172,9 +195,11 @@ export async function executeSkillModule(
       fetchFn: deps.fetchFn,
       workspaceService: deps.workspaceService,
       workspaceId: deps.workspaceId,
+      bridgeClient: deps.bridgeClient,
+      lifecycleService: deps.lifecycleService,
       onLlmCall: () => { llmCallCount++; },
       onToolCall: () => { toolCallCount++; },
-      hostRun: deps._hostRunOverride,
+      hostRun: deps._hostRunOverride ?? createDefaultHostRun(),
     });
 
     // Step 3: Create sandbox

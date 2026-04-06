@@ -7,7 +7,7 @@ export interface BridgeJobManageDeps {
 }
 
 export const BRIDGE_JOB_MANAGE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000502' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-00a000000004' as UUIDv7,
   name: 'bridge_job_manage',
   description:
     'Inspect bridge jobs associated with workspace runs. Actions: list, get. Bridge jobs track command executions, tool installations, and tool runs delegated to the OS Loop Bridge. This tool is read-only; bridge job status is updated by the reconciler.',

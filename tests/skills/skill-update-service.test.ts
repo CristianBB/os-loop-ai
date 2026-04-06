@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { updateSkillWithLlm } from '@/lib/skills/skill-update-service';
 import type { SkillUpdateDeps } from '@/lib/skills/skill-update-service';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
+import { buildFromLegacyPackage } from './skill-test-helpers';
 import { createToolRegistry } from '@/lib/tools/tool-registry';
 import type { SkillPackage, UUIDv7, IsoDateString, LlmProvider, LlmResponse } from '@/types';
 import type { SkillPackageRepository } from '@/lib/db/repositories/interfaces';
@@ -94,7 +95,8 @@ describe('SkillUpdateService', () => {
     await packageRepo.put(existingPkg);
 
     const skillRegistry = createSkillRegistry();
-    skillRegistry.registerLegacy(existingPkg);
+    const { definition, version, instance } = buildFromLegacyPackage(existingPkg);
+    skillRegistry.register(definition, version, instance);
 
     deps = {
       llmProvider: mockLlm,

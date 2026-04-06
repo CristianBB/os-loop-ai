@@ -93,12 +93,14 @@ function makeMockLifecycle() {
     markRecoverable: vi.fn().mockResolvedValue(undefined),
     answerUserInput: vi.fn(),
     cancelUserInput: vi.fn(),
+    cancelPendingInputsForRun: vi.fn().mockResolvedValue(undefined),
     expireUserInput: vi.fn(),
     trackBridgeJob: vi.fn(),
     updateBridgeJobStatus: vi.fn(),
     acknowledgeReviewRequired: vi.fn(),
     retryFromCheckpoint: vi.fn(),
     discardDirtyState: vi.fn(),
+    getActiveRun: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -123,24 +125,26 @@ function makeMinimalDeps(overrides: Partial<ExecutionModeRouterDeps> = {}): Exec
 
 describe('executeAgenticSkill', () => {
   describe('precondition validation', () => {
-    it('fails when agenticConfig is missing', async () => {
+    it('uses default agenticConfig when missing from manifest', async () => {
       const def = makeDefinition({ agenticConfig: undefined });
       const pkg = makeAgenticPkg();
       delete (pkg.manifest as Record<string, unknown>).agenticConfig;
-      const deps = makeMinimalDeps();
+      const lifecycle = makeMockLifecycle();
+      const deps = makeMinimalDeps({ lifecycleService: lifecycle });
       const result = await executeAgenticSkill(deps, def, pkg);
-      expect(result.status).toBe('failed');
-      expect(result.error).toContain('agenticConfig');
+      // Should not fail with agenticConfig error — proceeds with defaults
+      expect(result.error ?? '').not.toContain('agenticConfig');
     });
 
-    it('fails when agenticConfig.enabled is false', async () => {
+    it('proceeds when agenticConfig.enabled is false (router already validated mode)', async () => {
       const config = { ...defaultAgenticConfig, enabled: false };
       const def = makeDefinition({ agenticConfig: config });
       const pkg = makeAgenticPkg(config);
-      const deps = makeMinimalDeps();
+      const lifecycle = makeMockLifecycle();
+      const deps = makeMinimalDeps({ lifecycleService: lifecycle });
       const result = await executeAgenticSkill(deps, def, pkg);
-      expect(result.status).toBe('failed');
-      expect(result.error).toContain('enabled');
+      // Should not fail with enabled error — the router already chose agentic mode
+      expect(result.error ?? '').not.toContain('enabled');
     });
 
     it('fails when no lifecycle service is provided', async () => {
@@ -163,6 +167,23 @@ describe('executeAgenticSkill', () => {
   });
 
   describe('run lifecycle', () => {
+    it('adopts an existing queued run instead of creating a new one', async () => {
+      const existingRun = makeRunRecord();
+      const lifecycle = makeMockLifecycle();
+      lifecycle.getActiveRun.mockResolvedValue(existingRun);
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      await executeAgenticSkill(deps, makeDefinition(), makeAgenticPkg());
+      expect(lifecycle.getActiveRun).toHaveBeenCalled();
+      expect(lifecycle.startRun).not.toHaveBeenCalled();
+      expect(lifecycle.transitionTo).toHaveBeenCalledWith(
+        existingRun.id,
+        'running',
+        'agentic execution started',
+      );
+    });
+
     it('starts a workspace run and transitions to running', async () => {
       const lifecycle = makeMockLifecycle();
       const deps = makeMinimalDeps({
@@ -442,6 +463,25 @@ describe('executeAgenticSkill', () => {
       const result = await executeAgenticSkill(deps, def, makeAgenticPkg());
       expect(result.executionId).toBe(def.executionId);
       expect(result.skillId).toBe(def.skillId);
+    });
+  });
+
+  describe('pending input cleanup on failure', () => {
+    it('cancels pending user inputs when execution fails', async () => {
+      const lifecycle = makeMockLifecycle();
+      const deps = makeMinimalDeps({
+        lifecycleService: lifecycle as unknown as ExecutionModeRouterDeps['lifecycleService'],
+      });
+      const pkg = makeAgenticPkg();
+      pkg.moduleSource = `
+        exports.execute = async (args, host) => {
+          if (host.run) host.run.reportStep('step-1');
+          throw new Error('execution_failed');
+        };
+      `;
+      const result = await executeAgenticSkill(deps, makeDefinition(), pkg);
+      expect(result.status).toBe('failed');
+      expect(lifecycle.cancelPendingInputsForRun).toHaveBeenCalled();
     });
   });
 });

@@ -9,7 +9,7 @@ export interface SystemGetOsInfoDeps {
 }
 
 export const SYSTEM_GET_OS_INFO_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000500' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000001' as UUIDv7,
   name: 'system_get_os_info',
   description:
     'Get operating system information. When the OS Loop Bridge is connected, returns full system info including platform, arch, version, shell, and package managers. Without the bridge, returns limited browser-derived info.',

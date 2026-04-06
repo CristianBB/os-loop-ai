@@ -38,6 +38,7 @@ export {
   makeSkillPackage,
   makeSkillManifest,
   makeCreateDraftInput,
+  buildFromLegacyPackage,
   DEFAULT_MODULE_SOURCE,
   skillTs,
   skillTs2,

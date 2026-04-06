@@ -4,15 +4,14 @@ import { useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useSkillWorkspaceStore } from '@/stores/skill-workspace-store-context';
-import { useSkillResolution } from '@/components/skill-host/use-skill-resolution';
+import { useSkillResolutionById } from '@/components/skill-host/use-skill-resolution';
 import { SkillUIContextProvider } from '@/components/skill-host/skill-ui-context-provider';
 import { SkillViewHost } from '@/components/skill-host/skill-view-host';
-import { WorkspaceHeader } from '@/components/workspace/workspace-header';
 
 export default function SkillWorkspaceListPage() {
-  const params = useParams<{ skillSlug: string }>();
-  const skillSlug = params.skillSlug;
-  const { skill, loading: resolving, error: resolveError } = useSkillResolution(skillSlug);
+  const params = useParams<{ skillId: string }>();
+  const skillId = params.skillId;
+  const { skill, loading: resolving, error: resolveError } = useSkillResolutionById(skillId);
 
   const workspaces = useSkillWorkspaceStore((s) => s.workspaces);
   const loading = useSkillWorkspaceStore((s) => s.loading);
@@ -35,7 +34,7 @@ export default function SkillWorkspaceListPage() {
   if (resolveError || !skill) {
     return (
       <div className="flex-1 p-6">
-        <h1 className="text-lg font-semibold mb-4">{skillSlug}</h1>
+        <h1 className="text-lg font-semibold mb-4">Skill not found</h1>
         <p className="text-sm text-muted-foreground">{resolveError ?? 'Skill not found.'}</p>
         <Link href="/skills" className="mt-2 inline-block text-sm text-primary hover:underline">
           Go to Skills
@@ -52,7 +51,11 @@ export default function SkillWorkspaceListPage() {
   // If the skill provides its own workspace-list view, use it
   if (hasSkillViews && hasListView) {
     return (
-      <SkillUIContextProvider skillId={skill.definition.id} skillSlug={skillSlug}>
+      <SkillUIContextProvider
+        skillId={skill.definition.id}
+        skillDefinitionId={skill.definition.id}
+        defaultInstanceId={skill.definition.defaultInstanceId ?? skill.definition.id}
+      >
         <SkillViewHost
           uiModuleSource={version.uiModuleSource}
           views={version.manifest.views}
@@ -83,7 +86,7 @@ export default function SkillWorkspaceListPage() {
           {workspaces.map((ws) => (
             <Link
               key={ws.id}
-              href={`/skill/${skillSlug}/${ws.id}`}
+              href={`/skill/${skillId}/${ws.id}`}
               className="flex items-center justify-between rounded-lg border bg-card px-4 py-3 hover:bg-accent transition-colors"
             >
               <div className="min-w-0">

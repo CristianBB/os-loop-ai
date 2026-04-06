@@ -12,7 +12,7 @@ type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 type WakeLockRecommendation = 'acquire' | 'skip' | 'ask_user';
 
 export const RUNTIME_ASSESS_LONG_RUNNING_RISK_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000501' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-008000000003' as UUIDv7,
   name: 'runtime_assess_long_running_risk',
   description:
     'Assess the risk of a long-running task and get a wake lock recommendation. This is advisory only — it does not acquire wake lock automatically.',

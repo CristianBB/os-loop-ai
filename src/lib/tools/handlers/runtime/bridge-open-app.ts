@@ -6,7 +6,7 @@ export interface BridgeOpenAppDeps {
 }
 
 export const BRIDGE_OPEN_APP_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000402' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-007000000003' as UUIDv7,
   name: 'bridge_open_app',
   description:
     'Launch the OS Loop bridge desktop companion app via custom protocol.',

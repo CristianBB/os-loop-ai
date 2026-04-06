@@ -3,6 +3,7 @@ import {
   resolveSkillManifest,
   resolveSkillModuleSource,
   resolveSkillDocs,
+  resolveSkillUiModuleSource,
   resolveSkillArtifacts,
 } from '@/lib/marketplace/github/marketplace-skill-manifest-resolver';
 import type { GitHubRepoCoordinates } from '@/lib/marketplace/github/github-url-parser';
@@ -13,6 +14,9 @@ import {
   MOCK_DOCS_MD,
   MOCK_CONFIG_SCHEMA_JSON,
   MOCK_MANIFEST,
+  MOCK_UI_MODULE_SOURCE,
+  MOCK_MANIFEST_WITH_VIEWS,
+  MOCK_MANIFEST_WITH_VIEWS_JSON,
 } from './github-test-helpers';
 
 const coords: GitHubRepoCoordinates = {
@@ -156,5 +160,180 @@ describe('resolveSkillArtifacts', () => {
     expect(artifacts.manifest.requiredBindings).toEqual(MOCK_MANIFEST.requiredBindings);
     expect(artifacts.manifest.inputSchema).toEqual(MOCK_MANIFEST.inputSchema);
     expect(artifacts.manifest.outputSchema).toEqual(MOCK_MANIFEST.outputSchema);
+  });
+
+  it('includes uiModuleSource when ui-module.js exists', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([
+        [`${baseRaw}/manifest.json`, MOCK_MANIFEST_WITH_VIEWS_JSON],
+        [`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE],
+        [`${baseRaw}/ui-module.js`, MOCK_UI_MODULE_SOURCE],
+      ]),
+    );
+
+    const artifacts = await resolveSkillArtifacts({ httpClient }, coords, 'summarize-text', '1.0.0');
+
+    expect(artifacts.uiModuleSource).toBe(MOCK_UI_MODULE_SOURCE);
+  });
+
+  it('bundles uiModuleSource from raw ui/ source when ui-module.js is missing', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([
+        [`${baseRaw}/manifest.json`, MOCK_MANIFEST_WITH_VIEWS_JSON],
+        [`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE],
+        [`${baseRaw}/ui/index.ts`, `export { WorkspaceListView } from './views/workspace-list-view';\nexport { WorkspaceDetailView } from './views/workspace-detail-view';`],
+        [`${baseRaw}/ui/views/workspace-list-view.tsx`, `export function WorkspaceListView() { return null; }`],
+        [`${baseRaw}/ui/views/workspace-detail-view.tsx`, `export function WorkspaceDetailView() { return null; }`],
+      ]),
+    );
+
+    const artifacts = await resolveSkillArtifacts({ httpClient }, coords, 'summarize-text', '1.0.0');
+
+    expect(artifacts.uiModuleSource).not.toBeNull();
+    expect(artifacts.uiModuleSource).toContain('WorkspaceListView');
+    expect(artifacts.uiModuleSource).toContain('WorkspaceDetailView');
+  });
+
+  it('returns null uiModuleSource when neither ui-module.js nor ui/index.ts exist', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([
+        [`${baseRaw}/manifest.json`, MOCK_MANIFEST_WITH_VIEWS_JSON],
+        [`${baseRaw}/module.ts`, MOCK_MODULE_SOURCE],
+      ]),
+    );
+
+    const artifacts = await resolveSkillArtifacts({ httpClient }, coords, 'summarize-text', '1.0.0');
+
+    expect(artifacts.uiModuleSource).toBeNull();
+  });
+});
+
+const baseRawViews = 'https://raw.githubusercontent.com/CristianBB/os-loop-skills/main/skills/skill-with-views';
+
+describe('resolveSkillUiModuleSource', () => {
+  it('returns content when ui-module.js exists', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([[`${baseRawViews}/ui-module.js`, MOCK_UI_MODULE_SOURCE]]),
+    );
+
+    const result = await resolveSkillUiModuleSource({ httpClient }, coords, 'skill-with-views');
+
+    expect(result).toBe(MOCK_UI_MODULE_SOURCE);
+  });
+
+  it('falls back to ui-module.mjs when .js is missing', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([[`${baseRawViews}/ui-module.mjs`, MOCK_UI_MODULE_SOURCE]]),
+    );
+
+    const result = await resolveSkillUiModuleSource({ httpClient }, coords, 'skill-with-views');
+
+    expect(result).toBe(MOCK_UI_MODULE_SOURCE);
+  });
+
+  it('returns null when no pre-built module or source exists', async () => {
+    const httpClient = createStubGitHubHttpClient(new Map());
+
+    const result = await resolveSkillUiModuleSource({ httpClient }, coords, 'skill-with-views');
+
+    expect(result).toBeNull();
+  });
+
+  it('bundles from ui/index.ts when no pre-built module exists and manifest has views', async () => {
+    const httpClient = createStubGitHubHttpClient(
+      new Map([
+        [`${baseRawViews}/ui/index.ts`, `export { Comp } from './comp';`],
+        [`${baseRawViews}/ui/comp.tsx`, `export function Comp() { return null; }`],
+      ]),
+    );
+
+    const result = await resolveSkillUiModuleSource(
+      { httpClient },
+      coords,
+      'skill-with-views',
+      { views: [{ entryComponent: 'Comp' }] },
+    );
+
+    expect(result).not.toBeNull();
+    expect(result).toContain('export const Comp');
+  });
+
+  it('skips fetch entirely when manifest declares no views', async () => {
+    let fetchCount = 0;
+    const httpClient = createStubGitHubHttpClient(new Map());
+    const trackingClient = {
+      ...httpClient,
+      async fetchOptionalText(url: string) {
+        fetchCount++;
+        return httpClient.fetchOptionalText(url);
+      },
+    };
+
+    const result = await resolveSkillUiModuleSource(
+      { httpClient: trackingClient },
+      coords,
+      'skill-with-views',
+      { views: [] },
+    );
+
+    expect(result).toBeNull();
+    expect(fetchCount).toBe(0);
+  });
+
+  it('skips fetch when manifest has undefined views', async () => {
+    let fetchCount = 0;
+    const httpClient = createStubGitHubHttpClient(new Map());
+    const trackingClient = {
+      ...httpClient,
+      async fetchOptionalText(url: string) {
+        fetchCount++;
+        return httpClient.fetchOptionalText(url);
+      },
+    };
+
+    const result = await resolveSkillUiModuleSource(
+      { httpClient: trackingClient },
+      coords,
+      'skill-with-views',
+      { views: undefined },
+    );
+
+    expect(result).toBeNull();
+    expect(fetchCount).toBe(0);
+  });
+
+  it('uses knownFiles to skip extension probing (no 404s)', async () => {
+    const fetchedUrls: string[] = [];
+    const httpClient = createStubGitHubHttpClient(
+      new Map([
+        [`${baseRawViews}/ui/index.ts`, `export { Comp } from './comp';`],
+        [`${baseRawViews}/ui/comp.tsx`, `export function Comp() { return null; }`],
+      ]),
+    );
+    const trackingClient = {
+      ...httpClient,
+      async fetchOptionalText(url: string) {
+        fetchedUrls.push(url);
+        return httpClient.fetchOptionalText(url);
+      },
+    };
+
+    const knownFiles = new Set(['ui/index.ts', 'ui/comp.tsx']);
+    const result = await resolveSkillUiModuleSource(
+      { httpClient: trackingClient },
+      coords,
+      'skill-with-views',
+      { views: [{ entryComponent: 'Comp' }] },
+      knownFiles,
+    );
+
+    expect(result).not.toBeNull();
+    expect(result).toContain('export const Comp');
+    // Only files that exist should be fetched — no extension probing 404s
+    for (const url of fetchedUrls) {
+      expect(url).toMatch(/\.(ts|tsx)$/);
+    }
+    // No 404-causing URLs like ui/comp (without extension), ui/comp.ts, etc.
+    expect(fetchedUrls.some(u => u.endsWith('/ui/comp') || u.endsWith('/ui/comp.ts'))).toBe(false);
   });
 });

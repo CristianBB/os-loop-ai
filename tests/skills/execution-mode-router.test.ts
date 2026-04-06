@@ -183,14 +183,30 @@ describe('routeSkillExecution', () => {
       expect(result.error).toContain('lifecycle');
     });
 
-    it('fails when agentic mode but agenticConfig missing', async () => {
+    it('proceeds with defaults when agentic mode but agenticConfig missing', async () => {
       const def = makeDefinition({ executionMode: 'agentic' });
       const pkg = makeMinimalPkg('agentic');
-      // No agenticConfig on manifest
-      const deps = makeMinimalDeps();
+      // No agenticConfig on manifest — engine should use defaults
+      const deps = makeMinimalDeps({
+        workspaceId: makeId(),
+        lifecycleService: {
+          transitionTo: vi.fn(),
+          markCancelled: vi.fn(),
+          startRun: vi.fn().mockResolvedValue({ id: makeId(), executionMode: null, stepCount: 0, stepBudget: null, supportsBackgroundExecution: false }),
+          retryFromCheckpoint: vi.fn(),
+          answerUserInput: vi.fn(),
+          cancelUserInput: vi.fn(),
+          cancelPendingInputsForRun: vi.fn().mockResolvedValue(undefined),
+          updateProgress: vi.fn().mockResolvedValue(undefined),
+          createCheckpoint: vi.fn().mockResolvedValue(undefined),
+          markCompleted: vi.fn().mockResolvedValue(undefined),
+          markFailed: vi.fn().mockResolvedValue(undefined),
+          markRecoverable: vi.fn().mockResolvedValue(undefined),
+        } as any,
+      });
       const result = await routeSkillExecution(deps, def, pkg);
-      expect(result.status).toBe('failed');
-      expect(result.error).toContain('agenticConfig');
+      // Should attempt execution, not fail with config error
+      expect(result.error ?? '').not.toContain('agenticConfig');
     });
   });
 

@@ -88,14 +88,22 @@ function makeInstance(): SkillInstance {
 }
 
 describe('Skill binding resolution uses resolved instance ID, not raw slug', () => {
-  it('resolveFlexible returns the UUID-based instance.id even when looked up by slug', () => {
+  it('resolve returns the registration when looked up by instance UUID', () => {
     const registry = createSkillRegistry();
     registry.register(makeDefinition(), makeVersion(), makeInstance());
 
-    const resolved = registry.resolveFlexible(SKILL_SLUG);
+    const resolved = registry.resolve(SKILL_UUID);
     expect(resolved).toBeDefined();
     expect(resolved!.instance.id).toBe(SKILL_UUID);
     expect(resolved!.instance.id).not.toBe(SKILL_SLUG);
+  });
+
+  it('does not resolve by slug — only UUID works', () => {
+    const registry = createSkillRegistry();
+    registry.register(makeDefinition(), makeVersion(), makeInstance());
+
+    const resolved = registry.resolve(SKILL_SLUG);
+    expect(resolved).toBeUndefined();
   });
 
   it('binding repo only returns results when queried with the correct targetId (UUID)', async () => {
@@ -138,21 +146,19 @@ describe('Skill binding resolution uses resolved instance ID, not raw slug', () 
     expect(withSlug).toHaveLength(0);
   });
 
-  it('end-to-end: skill resolved by slug uses UUID for binding lookup', () => {
+  it('end-to-end: skill resolved by UUID returns correct instance for binding lookup', () => {
     const registry = createSkillRegistry();
     registry.register(makeDefinition(), makeVersion(), makeInstance());
 
-    // This simulates the runtime flow:
-    const skillId = SKILL_SLUG; // LLM passes the slug
-    const skill = registry.resolveFlexible(skillId);
+    // Runtime flow: agent passes UUID (not slug)
+    const skill = registry.resolve(SKILL_UUID);
     expect(skill).toBeDefined();
 
-    // The fix: use skill.instance.id instead of raw skillId
     const resolvedSkillId = skill!.instance.id;
 
-    // Verify this is the UUID, not the slug
+    // Verify this is the UUID
     expect(resolvedSkillId).toBe(SKILL_UUID);
-    expect(resolvedSkillId).not.toBe(skillId);
+    expect(resolvedSkillId).not.toBe(SKILL_SLUG);
 
     // This is what gets passed to resolveBinding - must be the UUID
     // so it matches the binding's targetId stored during setup

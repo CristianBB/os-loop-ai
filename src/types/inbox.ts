@@ -17,7 +17,9 @@ export type InboxAction =
   | 'retry'
   | 'continue'
   | 'connect_bridge'
-  | 'dismiss';
+  | 'dismiss'
+  | 'mark_read'
+  | 'delete';
 
 export interface InboxItem {
   readonly id: string;
@@ -26,12 +28,25 @@ export interface InboxItem {
   readonly createdAt: IsoDateString;
   readonly workspaceId: UUIDv7 | null;
   readonly runId: UUIDv7 | null;
+  readonly sessionId: UUIDv7 | null;
   readonly skillId: UUIDv7 | null;
-  /** Slug of the source skill, resolved at derivation time. Null when unknown or no skill. */
+  /** Definition ID of the source skill, used for URL routing. Null when unknown or no skill. */
+  readonly skillDefinitionId: string | null;
+  /** Slug of the source skill, for display only. Null when unknown or no skill. */
   readonly skillSlug: string | null;
   /** Whether the source skill provides custom UI views. */
   readonly skillHasViews: boolean;
   readonly title: string;
   readonly summary: string;
   readonly actions: readonly InboxAction[];
+  /** Whether the user has read this item. */
+  readonly read: boolean;
+}
+
+export type InboxItemState = 'read' | 'deleted';
+
+export interface InboxItemStateRecord {
+  readonly id: string;
+  state: InboxItemState;
+  updatedAt: IsoDateString;
 }

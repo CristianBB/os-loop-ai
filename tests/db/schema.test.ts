@@ -7,8 +7,24 @@ describe('SCHEMA_VERSIONS', () => {
     expect(typeof SCHEMA_VERSIONS).toBe('object');
   });
 
-  it('has twelve versions', () => {
-    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
+  it('has fourteen versions', () => {
+    expect(Object.keys(SCHEMA_VERSIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14']);
+  });
+
+  it('version 14 adds inboxItemStates table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[14]);
+    expect(tables).toContain('inboxItemStates');
+    expect(SCHEMA_VERSIONS[14].inboxItemStates).toContain('&id');
+    expect(SCHEMA_VERSIONS[14].inboxItemStates).toContain('state');
+    expect(SCHEMA_VERSIONS[14].inboxItemStates).toContain('updatedAt');
+  });
+
+  it('version 13 adds marketplaceSkillEmbeddings table', () => {
+    const tables = Object.keys(SCHEMA_VERSIONS[13]);
+    expect(tables).toContain('marketplaceSkillEmbeddings');
+    expect(SCHEMA_VERSIONS[13].marketplaceSkillEmbeddings).toContain('&id');
+    expect(SCHEMA_VERSIONS[13].marketplaceSkillEmbeddings).toContain('sourceRepositoryId');
+    expect(SCHEMA_VERSIONS[13].marketplaceSkillEmbeddings).toContain('model');
   });
 
   it('version 10 adds skill workspace tables', () => {

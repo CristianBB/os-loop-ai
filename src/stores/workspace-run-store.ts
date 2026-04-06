@@ -48,6 +48,7 @@ export interface WorkspaceRunStoreState {
   cancelUserInput(requestId: UUIDv7): Promise<void>;
   pauseRun(runId: UUIDv7): Promise<void>;
   cancelRun(runId: UUIDv7): Promise<void>;
+  completeRun(runId: UUIDv7): Promise<void>;
   continueRun(runId: UUIDv7): Promise<void>;
   retryRun(runId: UUIDv7): Promise<void>;
 }
@@ -70,6 +71,11 @@ export function createWorkspaceRunStore(deps: WorkspaceRunStoreDeps) {
       set({ loading: true, error: null });
       try {
         const workspace = await workspaceRepo.get(workspaceId);
+        if (!workspace) {
+          console.warn(`[WorkspaceRunStore] loadWorkspaceDetail: workspace "${workspaceId}" not found in DB`);
+          const all = await workspaceRepo.getAll();
+          console.warn(`[WorkspaceRunStore] Total workspaces in DB: ${all.length}`, all.map(w => ({ id: w.id, skillId: w.skillId, name: w.name })));
+        }
         const runs = await runRepo.listByWorkspace(workspaceId);
         const activeRun = await runRepo.getActiveByWorkspace(workspaceId);
         const inputRequests = await inputRepo.listByWorkspace(workspaceId);
@@ -113,55 +119,60 @@ export function createWorkspaceRunStore(deps: WorkspaceRunStoreDeps) {
     },
 
     async pauseRun(runId: UUIDv7) {
-      try {
-        await lifecycle.transitionTo(runId, 'paused', 'User paused run');
-        const { workspace } = get();
-        if (workspace) await get().loadWorkspaceDetail(workspace.id);
-      } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) });
-      }
+      await lifecycle.transitionTo(runId, 'paused', 'User paused run');
+      const { workspace } = get();
+      if (workspace) await get().loadWorkspaceDetail(workspace.id);
     },
 
     async cancelRun(runId: UUIDv7) {
-      try {
-        await lifecycle.markCancelled(runId);
-        const { workspace } = get();
-        if (workspace) await get().loadWorkspaceDetail(workspace.id);
-      } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) });
-      }
+      await lifecycle.markCancelled(runId);
+      const { workspace } = get();
+      if (workspace) await get().loadWorkspaceDetail(workspace.id);
+    },
+
+    async completeRun(runId: UUIDv7) {
+      await lifecycle.markCompleted(runId);
+      const { workspace } = get();
+      if (workspace) await get().loadWorkspaceDetail(workspace.id);
     },
 
     async continueRun(runId: UUIDv7) {
-      try {
-        await lifecycle.transitionTo(runId, 'running', 'User continued run');
-        const { workspace } = get();
-        if (workspace) await get().loadWorkspaceDetail(workspace.id);
-      } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) });
-      }
+      await lifecycle.transitionTo(runId, 'running', 'User continued run');
+      const { workspace } = get();
+      if (workspace) await get().loadWorkspaceDetail(workspace.id);
     },
 
     async retryRun(runId: UUIDv7) {
-      try {
-        const failedRun = await runRepo.get(runId);
-        if (!failedRun) throw new Error(`Run not found: ${runId}`);
+      const oldRun = await runRepo.get(runId);
+      if (!oldRun) throw new Error(`Run not found: ${runId}`);
 
-        // Use checkpoint-based retry when a checkpoint exists
-        const latestCheckpoint = await deps.checkpointRepo.getLatestByRun(runId);
-        if (latestCheckpoint) {
-          await lifecycle.retryFromCheckpoint(runId);
-        } else {
-          // No checkpoint — cancel old run and start fresh
+      const isTerminal = oldRun.status === 'failed' || oldRun.status === 'cancelled' || oldRun.status === 'completed';
+
+      // Use checkpoint-based retry when a checkpoint exists and run isn't already terminal
+      const latestCheckpoint = await deps.checkpointRepo.getLatestByRun(runId);
+      if (latestCheckpoint && !isTerminal) {
+        await lifecycle.retryFromCheckpoint(runId);
+      } else {
+        // Cancel the target run if still active
+        if (!isTerminal) {
           await lifecycle.markCancelled(runId);
-          await lifecycle.startRun(failedRun.workspaceId, failedRun.skillId, failedRun.currentPhase ?? undefined);
         }
-
-        const { workspace } = get();
-        if (workspace) await get().loadWorkspaceDetail(workspace.id);
-      } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) });
+        // Cancel any lingering active run in the workspace
+        // (e.g. orphaned queued runs from previous failed retry attempts)
+        const lingering = await lifecycle.getActiveRun(oldRun.workspaceId);
+        if (lingering) {
+          await lifecycle.markCancelled(lingering.id);
+        }
+        // Discard any unresolved dirty state that blocks new runs
+        const dirty = await runRepo.getUnresolvedDirtyByWorkspace(oldRun.workspaceId);
+        if (dirty) {
+          await lifecycle.discardDirtyState(dirty.id);
+        }
+        await lifecycle.startRun(oldRun.workspaceId, oldRun.skillId, oldRun.currentPhase ?? undefined);
       }
+
+      const { workspace } = get();
+      if (workspace) await get().loadWorkspaceDetail(workspace.id);
     },
   }));
 }

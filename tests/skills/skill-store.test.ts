@@ -9,6 +9,7 @@ import {
   makeSkillManifest,
   makeSkillExportPackage,
 } from './skill-store-test-helpers';
+import { buildFromLegacyPackage } from './skill-test-helpers';
 import { serializeExportPackage } from '@/lib/skills/skill-import-export-service';
 
 let deps: SkillStoreDeps;
@@ -217,7 +218,8 @@ describe('skill-store', () => {
     it('changes lifecycleState to disabled', async () => {
       const pkg = makeSkillPackage({ lifecycleState: 'installed' });
       await deps.packageRepo.put(pkg);
-      deps.skillRegistry.registerLegacy(pkg);
+      const { definition, version, instance } = buildFromLegacyPackage(pkg);
+      deps.skillRegistry.register(definition, version, instance);
       await store.getState().loadPackages();
 
       await store.getState().disableSkill(pkg.id);

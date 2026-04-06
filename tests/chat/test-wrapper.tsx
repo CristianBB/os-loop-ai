@@ -4,6 +4,8 @@ import { createChatStore } from '@/stores/chat-store';
 import { ChatStoreContext, EventBusContext } from '@/stores/chat-store-context';
 import { OnboardingStoreContext } from '@/stores/onboarding-store-context';
 import { ApprovalStoreContext } from '@/stores/approval-store-context';
+import { InboxStoreContext } from '@/stores/inbox-store-context';
+import type { InboxStoreState } from '@/stores/inbox-store';
 import { VaultStoreContext } from '@/stores/vault-store-context';
 import { createVaultStore } from '@/stores/vault-store';
 import type { VaultStoreDeps } from '@/stores/vault-store';
@@ -74,6 +76,17 @@ export function TestProviders({ children }: { children: React.ReactNode }) {
   );
   const onboardingStore = React.useMemo(() => createStubOnboardingStore(), []);
   const approvalStore = React.useMemo(() => createStubApprovalStore(), []);
+  const inboxStore = React.useMemo(() => createStore<InboxStoreState>(() => ({
+    items: [],
+    loading: false,
+    error: null,
+    pendingCount: 0,
+    unreadCount: 0,
+    loadInbox: async () => {},
+    dismissItem: () => {},
+    markAsRead: async () => {},
+    deleteItem: async () => {},
+  })), []);
   const vaultStore = React.useMemo(() => {
     const noopRepo = { get: async () => undefined, getAll: async () => [], put: async (x: { id: string }) => x.id, bulkPut: async (items: Array<{ id: string }>) => items.map((i) => i.id), delete: async () => {}, count: async () => 0, clear: async () => {} };
     const deps: VaultStoreDeps = {
@@ -88,11 +101,13 @@ export function TestProviders({ children }: { children: React.ReactNode }) {
   return (
     <OnboardingStoreContext.Provider value={onboardingStore}>
       <ApprovalStoreContext.Provider value={approvalStore}>
-        <VaultStoreContext.Provider value={vaultStore}>
-          <ChatStoreContext.Provider value={store}>
-            <EventBusContext.Provider value={bus}>{children}</EventBusContext.Provider>
-          </ChatStoreContext.Provider>
-        </VaultStoreContext.Provider>
+        <InboxStoreContext.Provider value={inboxStore}>
+          <VaultStoreContext.Provider value={vaultStore}>
+            <ChatStoreContext.Provider value={store}>
+              <EventBusContext.Provider value={bus}>{children}</EventBusContext.Provider>
+            </ChatStoreContext.Provider>
+          </VaultStoreContext.Provider>
+        </InboxStoreContext.Provider>
       </ApprovalStoreContext.Provider>
     </OnboardingStoreContext.Provider>
   );

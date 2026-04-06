@@ -11,6 +11,7 @@ import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  MarketplaceSkillEmbeddingCacheRepository,
   RepositorySourceRepository,
   SecretRecordRepository,
   CredentialBindingRepository,
@@ -84,6 +85,7 @@ import { buildRuntimeCapabilitySnapshot, resolveOnboardingStage } from '@/lib/ru
 import { applySelfModification } from '@/lib/runtime/self-modification-service';
 import type { AgentChangeLogRepository } from '@/lib/db/repositories/interfaces';
 import { executeSkillModule } from '@/lib/skills/skill-module-executor';
+import { routeSkillExecution, type ExecutionModeRouterDeps } from '@/lib/skills/execution-mode-router';
 import { generateSkill, generateSkillWithContext } from '@/lib/skills/skill-generation-service';
 import { updateSkillWithLlm, updateSkillWithLlmV2 } from '@/lib/skills/skill-update-service';
 import {
@@ -173,6 +175,7 @@ export interface ChatRuntimeRunnerDeps {
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
+  embeddingCacheRepo?: MarketplaceSkillEmbeddingCacheRepository;
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
   embeddingProvider: EmbeddingProvider;
@@ -252,7 +255,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       const toolRegistry = createToolRegistry();
       const skillRegistry = createSkillRegistry();
 
-      await registerInstalledSkills(skillRegistry, deps.packageRepo, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
+      await registerInstalledSkills(skillRegistry, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
 
       const platformDeps = buildPlatformDepsFromBridgeStore(deps.bridgeStore);
 
@@ -266,7 +269,12 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           packageRepo: deps.packageRepo,
           skillRegistry,
           toolRegistry,
+          embeddingProvider: deps.embeddingProvider,
+          embeddingCacheRepo: deps.embeddingCacheRepo,
           platformDeps,
+          definitionRepo: deps.definitionRepo,
+          versionRepo: deps.versionRepo,
+          instanceRepo: deps.instanceRepo,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
@@ -336,11 +344,38 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       const skillStorageFns = createInMemorySkillStorage();
       const skillWasmCache = createInMemoryWasmCache();
 
+      // Build workspace service for skill execution (if repos available)
+      const skillExecWorkspaceService = (deps.skillWorkspaceRepo && deps.skillWorkspaceArtifactRepo && deps.skillWorkspaceApprovalRefRepo)
+        ? new SkillWorkspaceService(deps.skillWorkspaceRepo, deps.skillWorkspaceArtifactRepo, deps.skillWorkspaceApprovalRefRepo)
+        : undefined;
+
+      // Build lifecycle service for flow/agentic skill execution (hoisted so skill_execute can use it)
+      const skillExecLifecycleService = (deps.workspaceRunRepo && deps.userInputRequestRepo && deps.bridgeJobRefRepo
+          && deps.workspaceRunCheckpointRepo && deps.workspaceRunEventRepo)
+        ? createWorkspaceRunLifecycleService({
+            runRepo: deps.workspaceRunRepo,
+            checkpointRepo: deps.workspaceRunCheckpointRepo,
+            eventRepo: deps.workspaceRunEventRepo,
+            inputRepo: deps.userInputRequestRepo,
+            bridgeJobRepo: deps.bridgeJobRefRepo,
+            generateId: deps.idGen,
+            now: deps.tsGen,
+          })
+        : undefined;
+
       toolRegistry.register(createSkillExecuteHandler({
-        execute: async (skillId, args) => {
-          const skill = skillRegistry.resolveFlexible(skillId);
-          if (!skill) throw new Error(`Skill not found: ${skillId}`);
+        execute: async (skillId, args, workspaceId?) => {
+          console.info(`[skill_execute] Called with:`, { skillId, args, workspaceId });
+          const skill = skillRegistry.resolve(skillId);
+          if (!skill) throw new Error(`Skill not found: ${skillId}. Use the skill instance UUID, not a slug or name.`);
           const resolvedSkillId = skill.instance.id;
+          console.info(`[skill_execute] Resolved skill:`, {
+            slug: skill.definition.slug,
+            executionMode: skill.version.manifest.executionMode,
+            agenticEnabled: skill.version.manifest.agenticConfig?.enabled,
+            hasWorkspaceService: !!skillExecWorkspaceService,
+            hasLifecycleService: !!skillExecLifecycleService,
+          });
 
           const skillResolveBindingFn = async (bindingName: string) =>
             resolveBinding(
@@ -359,27 +394,36 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
           });
 
-          const execResult = await executeSkillModule(
-            {
-              toolRegistry,
-              eventBus: deps.eventBus,
-              llmProvider,
-              idGen: deps.idGen,
-              tsGen: deps.tsGen,
-              resolveBindingFn: skillResolveBindingFn,
-              storageFns: skillStorageFns,
-              oauthTokenStore: skillOAuthTokenStore,
-              oauthFlowInitiator: skillOAuthFlowInitiator,
-              wasmModuleCache: skillWasmCache,
-              wasmFetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
-              fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
-            },
+          // Resolve bridge client at execution time (bridge may connect after registration)
+          const resolvedBridgeClient = deps.bridgeStore?.getState().getHttpClient?.() ?? undefined;
+
+          const routerDeps: ExecutionModeRouterDeps = {
+            toolRegistry,
+            eventBus: deps.eventBus,
+            llmProvider,
+            idGen: deps.idGen,
+            tsGen: deps.tsGen,
+            resolveBindingFn: skillResolveBindingFn,
+            storageFns: skillStorageFns,
+            oauthTokenStore: skillOAuthTokenStore,
+            oauthFlowInitiator: skillOAuthFlowInitiator,
+            wasmModuleCache: skillWasmCache,
+            wasmFetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
+            fetchFn: (...args: Parameters<typeof fetch>) => fetch(...args),
+            workspaceService: skillExecWorkspaceService,
+            workspaceId: workspaceId as UUIDv7 | undefined,
+            bridgeClient: resolvedBridgeClient,
+            lifecycleService: skillExecLifecycleService,
+          };
+
+          const execResult = await routeSkillExecution(
+            routerDeps,
             {
               skillId: resolvedSkillId,
               executionId: deps.idGen(),
               runId: deps.idGen(),
               args,
-              timeout: 30_000,
+              timeout: skill.version.manifest.sandbox?.maxExecutionMs ?? 30_000,
             },
             {
               manifest: skill.version.manifest,
@@ -388,13 +432,21 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
               skillName: skill.definition.slug,
             },
           );
+          console.info(`[skill_execute] Execution result:`, {
+            status: execResult.status,
+            error: execResult.error,
+            duration: execResult.totalDuration,
+            llmCalls: execResult.llmCallCount,
+            toolCalls: execResult.toolCallCount,
+          });
           return {
             result: execResult.result,
             error: execResult.error ?? null,
             duration: execResult.totalDuration,
             hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
             slug: skill.definition.slug,
-            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
+            skillId: skill.definition.id,
+            workspaceId: workspaceId ?? (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
           };
         },
       }));
@@ -409,7 +461,17 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       toolRegistry.register(createSkillInstallHandler({
         install: async (sourceRepositoryId, skillSlug) => {
           const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
-          return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+          return {
+            skillId: result.skillId as UUIDv7,
+            version: result.version,
+            sourceRepositoryId: result.sourceRepositoryId,
+            sourceRepositoryUrl: result.sourceRepositoryUrl,
+            slug: result.slug,
+            name: result.name,
+            hasViews: result.hasViews,
+            workspaceSupport: result.workspaceSupport,
+            executionMode: result.executionMode,
+          };
         },
       }));
 
@@ -504,7 +566,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       toolRegistry.register(createSkillUpdateLocalHandler({
         update: async (skillId, changes) => {
           // Resolve the skill to find the definition ID
-          const reg = skillRegistry.resolveFlexible(skillId);
+          const reg = skillRegistry.resolve(skillId);
 
           // Use V2 (versioning) when the new domain repos are available
           if (reg && deps.definitionRepo && deps.versionRepo && deps.instanceRepo && deps.secretBindingRepo) {
@@ -689,14 +751,13 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         uninstall: async (skillId) => {
           const pkg = await deps.packageRepo.get(skillId);
           if (!pkg) throw new Error(`Skill not found: ${skillId}`);
-          const disabled: typeof pkg = {
-            ...pkg,
-            lifecycleState: 'disabled',
-            updatedAt: deps.tsGen(),
-          };
-          await deps.packageRepo.put(disabled);
           skillRegistry.unregister(skillId);
-          return { skillId: pkg.id, name: pkg.name, status: 'disabled' };
+          const installedRecord = await deps.installedSkillRepo.get(skillId);
+          if (installedRecord) {
+            await deps.installedSkillRepo.delete(skillId);
+          }
+          await deps.packageRepo.delete(skillId);
+          return { skillId: pkg.id, name: pkg.name, status: 'uninstalled' };
         },
       }));
 
@@ -911,6 +972,9 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       }));
 
       const toolSummaries = toolRegistry.summaries();
+      const registeredToolNames = toolSummaries.map(t => t.name);
+      const hasWorkspaceManage = registeredToolNames.includes('workspace_manage');
+      console.info('[run] Registered tools (%d total, workspace_manage=%s):', registeredToolNames.length, hasWorkspaceManage, registeredToolNames);
       const skillSummaries = skillRegistry.summaries();
       const memoryCount = await deps.memoryRepo.count();
       const isProviderConfigured = llmProvider.id !== 'local-fallback';
@@ -920,7 +984,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       if (deps.skillWorkspaceRepo) {
         const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
         for (const ws of allActive) {
-          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          const skill = skillRegistry.resolve(ws.skillId);
           activeWorkspaces.push({
             workspaceId: ws.id,
             skillId: ws.skillId,
@@ -1073,7 +1137,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       const toolRegistry = createToolRegistry();
       const skillRegistry = createSkillRegistry();
 
-      await registerInstalledSkills(skillRegistry, deps.packageRepo, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
+      await registerInstalledSkills(skillRegistry, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
 
       // Register all tools (same as run)
       registerDefaultTools(toolRegistry, deps);
@@ -1143,26 +1207,64 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
           packageRepo: deps.packageRepo,
           skillRegistry,
           toolRegistry,
+          embeddingProvider: deps.embeddingProvider,
+          embeddingCacheRepo: deps.embeddingCacheRepo,
           platformDeps,
+          definitionRepo: deps.definitionRepo,
+          versionRepo: deps.versionRepo,
+          instanceRepo: deps.instanceRepo,
           idGen: deps.idGen,
           tsGen: deps.tsGen,
         },
       });
 
+      // Build workspace service for skill execution in resume path (if repos available)
+      const resumeSkillExecWorkspaceService = (deps.skillWorkspaceRepo && deps.skillWorkspaceArtifactRepo && deps.skillWorkspaceApprovalRefRepo)
+        ? new SkillWorkspaceService(deps.skillWorkspaceRepo, deps.skillWorkspaceArtifactRepo, deps.skillWorkspaceApprovalRefRepo)
+        : undefined;
+
+      // Build lifecycle service for flow/agentic skill execution in resume path
+      const resumeLifecycleService = (deps.workspaceRunRepo && deps.userInputRequestRepo && deps.bridgeJobRefRepo
+          && deps.workspaceRunCheckpointRepo && deps.workspaceRunEventRepo)
+        ? createWorkspaceRunLifecycleService({
+            runRepo: deps.workspaceRunRepo,
+            checkpointRepo: deps.workspaceRunCheckpointRepo,
+            eventRepo: deps.workspaceRunEventRepo,
+            inputRepo: deps.userInputRequestRepo,
+            bridgeJobRepo: deps.bridgeJobRefRepo,
+            generateId: deps.idGen,
+            now: deps.tsGen,
+          })
+        : undefined;
+
       toolRegistry.register(createSkillExecuteHandler({
-        execute: async (skillId, args) => {
-          const skill = skillRegistry.resolveFlexible(skillId);
-          if (!skill) throw new Error(`Skill not found: ${skillId}`);
+        execute: async (skillId, args, workspaceId?) => {
+          const skill = skillRegistry.resolve(skillId);
+          if (!skill) throw new Error(`Skill not found: ${skillId}. Use the skill instance UUID, not a slug or name.`);
           const resolvedSkillId = skill.instance.id;
           const skillResolveBindingFn = async (bindingName: string) =>
             resolveBinding('skill', resolvedSkillId, bindingName, deps.bindingRepo, deps.secretRepo, { targetType: 'skill', targetId: resolvedSkillId }, deps.tsGen);
           const skillOAuthTokenStore = createPersistentOAuthTokenStore(deps.oauthTokenRepo, resolvedSkillId, deps.tsGen);
           const skillOAuthFlowInitiator = createBrowserOAuthFlowInitiator({ resolveBindingFn: skillResolveBindingFn, fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a) });
           const skillWasmCache = createInMemoryWasmCache();
-          const execResult = await executeSkillModule(
-            { toolRegistry, eventBus: deps.eventBus, llmProvider, idGen: deps.idGen, tsGen: deps.tsGen, resolveBindingFn: skillResolveBindingFn, storageFns: skillStorageFns, oauthTokenStore: skillOAuthTokenStore, oauthFlowInitiator: skillOAuthFlowInitiator, wasmModuleCache: skillWasmCache, wasmFetchFn: (...a: Parameters<typeof fetch>) => fetch(...a), fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a) },
-            { skillId: resolvedSkillId, executionId: deps.idGen(), runId: deps.idGen(), args, timeout: 30_000 },
-            { manifest: skill.package.manifest, moduleSource: skill.package.moduleSource, compiledModule: skill.package.compiledModule, skillName: skill.package.name },
+
+          const resumeRouterDeps: ExecutionModeRouterDeps = {
+            toolRegistry, eventBus: deps.eventBus, llmProvider, idGen: deps.idGen, tsGen: deps.tsGen,
+            resolveBindingFn: skillResolveBindingFn, storageFns: skillStorageFns,
+            oauthTokenStore: skillOAuthTokenStore, oauthFlowInitiator: skillOAuthFlowInitiator,
+            wasmModuleCache: skillWasmCache,
+            wasmFetchFn: (...a: Parameters<typeof fetch>) => fetch(...a),
+            fetchFn: (...a: Parameters<typeof fetch>) => fetch(...a),
+            workspaceService: resumeSkillExecWorkspaceService,
+            workspaceId: workspaceId as UUIDv7 | undefined,
+            bridgeClient: deps.bridgeStore?.getState().getHttpClient?.() ?? undefined,
+            lifecycleService: resumeLifecycleService,
+          };
+
+          const execResult = await routeSkillExecution(
+            resumeRouterDeps,
+            { skillId: resolvedSkillId, executionId: deps.idGen(), runId: deps.idGen(), args, timeout: skill.version.manifest.sandbox?.maxExecutionMs ?? 30_000 },
+            { manifest: skill.version.manifest, moduleSource: skill.version.moduleSource, compiledModule: skill.version.compiledModule, skillName: skill.definition.slug },
           );
           return {
             result: execResult.result,
@@ -1170,7 +1272,8 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
             duration: execResult.totalDuration,
             hasViews: (skill.version.manifest.views?.length ?? 0) > 0 && skill.version.uiModuleSource != null,
             slug: skill.definition.slug,
-            workspaceId: (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
+            skillId: skill.definition.id,
+            workspaceId: workspaceId ?? (execResult.result as Record<string, unknown> | null)?.workspaceId as string | null ?? null,
           };
         },
       }));
@@ -1185,7 +1288,17 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       toolRegistry.register(createSkillInstallHandler({
         install: async (sourceRepositoryId, skillSlug) => {
           const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
-          return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+          return {
+            skillId: result.skillId as UUIDv7,
+            version: result.version,
+            sourceRepositoryId: result.sourceRepositoryId,
+            sourceRepositoryUrl: result.sourceRepositoryUrl,
+            slug: result.slug,
+            name: result.name,
+            hasViews: result.hasViews,
+            workspaceSupport: result.workspaceSupport,
+            executionMode: result.executionMode,
+          };
         },
       }));
 
@@ -1242,10 +1355,13 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
         uninstall: async (skillId) => {
           const pkg = await deps.packageRepo.get(skillId);
           if (!pkg) throw new Error(`Skill not found: ${skillId}`);
-          const disabled: typeof pkg = { ...pkg, lifecycleState: 'disabled', updatedAt: deps.tsGen() };
-          await deps.packageRepo.put(disabled);
           skillRegistry.unregister(skillId);
-          return { skillId: pkg.id, name: pkg.name, status: 'disabled' };
+          const installedRecord = await deps.installedSkillRepo.get(skillId);
+          if (installedRecord) {
+            await deps.installedSkillRepo.delete(skillId);
+          }
+          await deps.packageRepo.delete(skillId);
+          return { skillId: pkg.id, name: pkg.name, status: 'uninstalled' };
         },
       }));
 
@@ -1499,7 +1615,7 @@ export function createChatRuntimeRunner(deps: ChatRuntimeRunnerDeps): ChatRuntim
       if (deps.skillWorkspaceRepo) {
         const allActive = await deps.skillWorkspaceRepo.getByStatus('active');
         for (const ws of allActive) {
-          const skill = skillRegistry.resolveFlexible(ws.skillId);
+          const skill = skillRegistry.resolve(ws.skillId);
           resumeActiveWorkspaces.push({
             workspaceId: ws.id,
             skillId: ws.skillId,
@@ -1735,6 +1851,13 @@ function registerDefaultTools(
       deps.skillWorkspaceApprovalRefRepo,
     );
     toolRegistry.register(createWorkspaceManageHandler({ workspaceService }));
+    console.info('[registerDefaultTools] workspace_manage registered successfully');
+  } else {
+    console.warn('[registerDefaultTools] workspace_manage NOT registered — missing deps:', {
+      skillWorkspaceRepo: !!deps.skillWorkspaceRepo,
+      skillWorkspaceArtifactRepo: !!deps.skillWorkspaceArtifactRepo,
+      skillWorkspaceApprovalRefRepo: !!deps.skillWorkspaceApprovalRefRepo,
+    });
   }
 
   // Workspace run management tools
@@ -1796,40 +1919,25 @@ function createDefaultSummarizer(): Summarizer {
 
 async function registerInstalledSkills(
   skillRegistry: ReturnType<typeof createSkillRegistry>,
-  packageRepo: SkillPackageRepository,
-  definitionRepo?: SkillDefinitionRepository,
-  versionRepo?: SkillVersionRepository,
-  instanceRepo?: SkillInstanceRepository,
+  definitionRepo: SkillDefinitionRepository,
+  versionRepo: SkillVersionRepository,
+  instanceRepo: SkillInstanceRepository,
 ): Promise<void> {
-  // New domain model: register from SkillDefinition → SkillVersion → SkillInstance
-  if (definitionRepo && versionRepo && instanceRepo) {
-    const definitions = await definitionRepo.getAll();
-    for (const def of definitions) {
-      if (def.lifecycleStatus === 'archived') continue;
-      try {
-        const instances = await instanceRepo.getByDefinitionId(def.id);
-        // Find default or single ready instance
-        const defaultInst = def.defaultInstanceId
-          ? instances.find((i) => i.id === def.defaultInstanceId && i.status === 'ready')
-          : undefined;
-        const candidate = defaultInst ?? instances.find((i) => i.status === 'ready');
-        if (!candidate) continue;
-
-        const version = await versionRepo.get(candidate.selectedVersionId);
-        if (!version) continue;
-
-        skillRegistry.register(def, version, candidate);
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  // Legacy: register from SkillPackage
-  const packages = await packageRepo.getAll();
-  for (const pkg of packages) {
+  const definitions = await definitionRepo.getAll();
+  for (const def of definitions) {
+    if (def.lifecycleStatus === 'archived') continue;
     try {
-      skillRegistry.registerLegacy(pkg);
+      const instances = await instanceRepo.getByDefinitionId(def.id);
+      const defaultInst = def.defaultInstanceId
+        ? instances.find((i) => i.id === def.defaultInstanceId && i.status === 'ready')
+        : undefined;
+      const candidate = defaultInst ?? instances.find((i) => i.status === 'ready');
+      if (!candidate) continue;
+
+      const version = await versionRepo.get(candidate.selectedVersionId);
+      if (!version) continue;
+
+      skillRegistry.register(def, version, candidate);
     } catch {
       continue;
     }

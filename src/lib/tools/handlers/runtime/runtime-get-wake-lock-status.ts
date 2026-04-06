@@ -7,7 +7,7 @@ export interface RuntimeGetWakeLockStatusDeps {
 }
 
 export const RUNTIME_GET_WAKE_LOCK_STATUS_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000405' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-004000000003' as UUIDv7,
   name: 'runtime_get_wake_lock_status',
   description:
     'Get the current wake lock status: whether a lock is active and which run holds it.',

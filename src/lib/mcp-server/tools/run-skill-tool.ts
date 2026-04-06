@@ -25,13 +25,13 @@ export function createRunSkillTool(deps: RunSkillToolDeps): McpServerToolDefinit
   return {
     name: 'osloop.run_skill',
     description:
-      'Execute an installed OS Loop AI skill by ID, slug, or name. Returns the execution result.',
+      'Execute an installed OS Loop AI skill by its instance UUID. Returns the execution result.',
     inputSchema: {
       type: 'object',
       properties: {
         skillId: {
           type: 'string',
-          description: 'Skill identifier — can be ID, slug, or display name',
+          description: 'The UUID of the skill instance to execute (from osloop.list_skills output)',
         },
         args: {
           type: 'object',
@@ -51,10 +51,10 @@ export function createRunSkillTool(deps: RunSkillToolDeps): McpServerToolDefinit
       const skillArgs = (args.args as Record<string, unknown>) ?? {};
       const timeout = (args.timeout as number) ?? DEFAULT_TIMEOUT;
 
-      const registration = deps.skillRegistry.resolveFlexible(skillId);
+      const registration = deps.skillRegistry.resolve(skillId);
       if (!registration) {
         return {
-          content: [{ type: 'text', text: `Skill "${skillId}" not found` }],
+          content: [{ type: 'text', text: `Skill "${skillId}" not found. Use the skill instance UUID, not a slug or name.` }],
           isError: true,
         };
       }

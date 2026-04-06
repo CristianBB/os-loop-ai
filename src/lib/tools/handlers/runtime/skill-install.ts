@@ -7,6 +7,11 @@ export interface SkillInstallDeps {
     version: string;
     sourceRepositoryId: string;
     sourceRepositoryUrl: string;
+    slug: string;
+    name: string;
+    hasViews: boolean;
+    workspaceSupport: string;
+    executionMode: string;
   }>;
 }
 
@@ -31,8 +36,13 @@ export const SKILL_INSTALL_MANIFEST: ToolManifest = {
       version: { type: 'string' },
       sourceRepositoryId: { type: 'string' },
       sourceRepositoryUrl: { type: 'string' },
+      slug: { type: 'string', description: 'Skill slug for navigation' },
+      name: { type: 'string', description: 'Display name of the installed skill' },
+      hasViews: { type: 'boolean', description: 'Whether the skill provides a dedicated UI' },
+      workspaceSupport: { type: 'string', description: 'Workspace support level: none, optional, or required' },
+      executionMode: { type: 'string', description: 'Execution mode: declarative, flow, or agentic' },
     },
-    required: ['skillId', 'version', 'sourceRepositoryId', 'sourceRepositoryUrl'],
+    required: ['skillId', 'version', 'sourceRepositoryId', 'sourceRepositoryUrl', 'slug', 'name', 'hasViews', 'workspaceSupport', 'executionMode'],
   },
   permissions: [],
   requiredBindings: [],

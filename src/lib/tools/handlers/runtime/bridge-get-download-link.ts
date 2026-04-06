@@ -8,7 +8,7 @@ export interface BridgeGetDownloadLinkDeps {
 }
 
 export const BRIDGE_GET_DOWNLOAD_LINK_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000403' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-007000000004' as UUIDv7,
   name: 'bridge_get_download_link',
   description:
     'Get the download link for the OS Loop bridge desktop companion app for the current platform.',

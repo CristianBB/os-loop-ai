@@ -21,7 +21,7 @@ export interface RuntimeGetCapabilityOverviewDeps {
 }
 
 export const RUNTIME_GET_CAPABILITY_OVERVIEW_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000404' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-008000000002' as UUIDv7,
   name: 'runtime_get_capability_overview',
   description:
     'Get a unified overview of all agent capabilities: registered tools, connected MCP servers, filesystem handles, wake lock status, and scheduled tasks.',

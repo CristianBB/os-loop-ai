@@ -7,7 +7,7 @@ export interface DeviceReleaseWakeLockDeps {
 }
 
 export const DEVICE_RELEASE_WAKE_LOCK_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000302' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-004000000002' as UUIDv7,
   name: 'device_release_wake_lock',
   description:
     'Release a previously acquired screen wake lock. Call this when a long-running operation completes and the device can safely sleep again.',

@@ -30,7 +30,7 @@ export interface RuntimeGetCapabilitySnapshotDeps {
 }
 
 export const RUNTIME_GET_CAPABILITY_SNAPSHOT_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000500' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-008000000001' as UUIDv7,
   name: 'runtime_get_capability_snapshot',
   description:
     'Get a comprehensive snapshot of all agent capabilities: connected MCP servers with their tools/resources/prompts, ' +

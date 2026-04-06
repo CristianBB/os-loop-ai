@@ -5,7 +5,7 @@ export interface GitHubRepoCoordinates {
   skillsDirectory: string;
 }
 
-export function parseGitHubRepoUrl(repoUrl: string): GitHubRepoCoordinates {
+export function parseGitHubRepoUrl(repoUrl: string, branchOverride?: string | null): GitHubRepoCoordinates {
   let url: URL;
   try {
     url = new URL(repoUrl);
@@ -37,6 +37,11 @@ export function parseGitHubRepoUrl(repoUrl: string): GitHubRepoCoordinates {
     if (segments.length > 4) {
       skillsDirectory = segments.slice(4).join('/');
     }
+  }
+
+  // branchOverride takes precedence — supports branches with slashes (e.g. "user/feature")
+  if (branchOverride) {
+    branch = branchOverride;
   }
 
   return { owner, repo, branch, skillsDirectory };

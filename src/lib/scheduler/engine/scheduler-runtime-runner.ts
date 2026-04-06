@@ -16,6 +16,7 @@ import type {
   InstalledSkillRepository,
   SkillUpdateRecordRepository,
   MarketplaceCachedMetaRepository,
+  MarketplaceSkillEmbeddingCacheRepository,
   RepositorySourceRepository,
   ScheduledRunRepository,
   SecretRecordRepository,
@@ -85,6 +86,7 @@ export interface SchedulerRuntimeRunnerDeps {
   installedSkillRepo: InstalledSkillRepository;
   updateRecordRepo: SkillUpdateRecordRepository;
   cachedMetaRepo: MarketplaceCachedMetaRepository;
+  embeddingCacheRepo?: MarketplaceSkillEmbeddingCacheRepository;
   repositorySourceRepo?: RepositorySourceRepository;
   repositoryAdapter?: MarketplaceRepositoryAdapter;
   scheduledRunRepo: ScheduledRunRepository;
@@ -135,7 +137,7 @@ export function createSchedulerRuntimeRunner(
     const toolRegistry = createToolRegistry();
     const skillRegistry = createSkillRegistry();
 
-    await registerInstalledSkills(skillRegistry, deps.packageRepo, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
+    await registerInstalledSkills(skillRegistry, deps.definitionRepo, deps.versionRepo, deps.instanceRepo);
 
     const marketplaceHandler = createMarketplaceHandler({
       marketplaceServiceDeps: {
@@ -147,6 +149,8 @@ export function createSchedulerRuntimeRunner(
         packageRepo: deps.packageRepo,
         skillRegistry,
         toolRegistry,
+        embeddingProvider: deps.embeddingProvider,
+        embeddingCacheRepo: deps.embeddingCacheRepo,
         idGen: deps.idGen,
         tsGen: deps.tsGen,
       },
@@ -217,7 +221,7 @@ export function createSchedulerRuntimeRunner(
             executionId: deps.idGen(),
             runId: deps.idGen(),
             args,
-            timeout: 30_000,
+            timeout: skill.version.manifest.sandbox?.maxExecutionMs ?? 30_000,
           },
           {
             manifest: skill.version.manifest,
@@ -247,7 +251,17 @@ export function createSchedulerRuntimeRunner(
     toolRegistry.register(createSkillInstallHandler({
       install: async (sourceRepositoryId, skillSlug) => {
         const result = await marketplaceHandler.handleSkillInstall(sourceRepositoryId, skillSlug);
-        return { skillId: result.skillId as UUIDv7, version: result.version, sourceRepositoryId: result.sourceRepositoryId, sourceRepositoryUrl: result.sourceRepositoryUrl };
+        return {
+          skillId: result.skillId as UUIDv7,
+          version: result.version,
+          sourceRepositoryId: result.sourceRepositoryId,
+          sourceRepositoryUrl: result.sourceRepositoryUrl,
+          slug: result.slug,
+          name: result.name,
+          hasViews: result.hasViews,
+          workspaceSupport: result.workspaceSupport,
+          executionMode: result.executionMode,
+        };
       },
     }));
 
@@ -530,19 +544,16 @@ function createDefaultSchedulerSummarizer(): Summarizer {
 
 async function registerInstalledSkills(
   skillRegistry: ReturnType<typeof createSkillRegistry>,
-  packageRepo: SkillPackageRepository,
-  definitionRepo?: SkillDefinitionRepository,
-  versionRepo?: SkillVersionRepository,
-  instanceRepo?: SkillInstanceRepository,
+  definitionRepo: SkillDefinitionRepository,
+  versionRepo: SkillVersionRepository,
+  instanceRepo: SkillInstanceRepository,
 ): Promise<void> {
-  // New domain model: register from SkillDefinition → SkillVersion → SkillInstance
-  if (definitionRepo && versionRepo && instanceRepo) {
-    const definitions = await definitionRepo.getAll();
-    for (const def of definitions) {
-      if (def.lifecycleStatus === 'archived') continue;
-      try {
-        const instances = await instanceRepo.getByDefinitionId(def.id);
-        const defaultInst = def.defaultInstanceId
+  const definitions = await definitionRepo.getAll();
+  for (const def of definitions) {
+    if (def.lifecycleStatus === 'archived') continue;
+    try {
+      const instances = await instanceRepo.getByDefinitionId(def.id);
+      const defaultInst = def.defaultInstanceId
           ? instances.find((i) => i.id === def.defaultInstanceId && i.status === 'ready')
           : undefined;
         const candidate = defaultInst ?? instances.find((i) => i.status === 'ready');
@@ -556,15 +567,4 @@ async function registerInstalledSkills(
         continue;
       }
     }
-  }
-
-  // Legacy: register from SkillPackage
-  const packages = await packageRepo.getAll();
-  for (const pkg of packages) {
-    try {
-      skillRegistry.registerLegacy(pkg);
-    } catch {
-      continue;
-    }
-  }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { useSkillStore, useSkillStoreApi } from '@/stores/skill-store-context';
 import { SkillActionsBar } from './skill-actions-bar';
 import { DraftEditor } from './draft-editor';
@@ -56,6 +56,9 @@ export function SkillDetailPanel() {
 
 function FamilyDetailView() {
   const detail = useSkillStore((s) => s.selectedFamilyDetail);
+  const installedRecords = useSkillStore((s) => s.installedRecords);
+  const marketplaceInstallLoading = useSkillStore((s) => s.marketplaceInstallLoading);
+  const storeApi = useSkillStoreApi();
   const bridgeConnected = useBridgeStore((s) => s.activationState === 'connected');
   const [selectedInstanceId, setSelectedInstanceId] = useState<UUIDv7 | null>(null);
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
@@ -105,9 +108,18 @@ function FamilyDetailView() {
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{family.description}</p>
 
+        {family.sourceType === 'marketplace' && (
+          <MarketplaceUpdateSection
+            skillDefinitionId={family.skillDefinitionId}
+            installedRecords={installedRecords}
+            loading={marketplaceInstallLoading}
+            storeApi={storeApi}
+          />
+        )}
+
         {family.hasViews && (
           <div className="mt-3">
-            <Link href={`/skill/${family.slug}`}>
+            <Link href={`/skill/${family.skillDefinitionId}`}>
               <Button size="sm" disabled={bridgeBlocked}>Open</Button>
             </Link>
           </div>
@@ -212,6 +224,7 @@ function PackageDetailView() {
     ? installedRecords.find((record) => record.skillId === selectedPackage.id)
     : null;
 
+  const marketplaceInstallLoading = useSkillStore((s) => s.marketplaceInstallLoading);
   const [configDraft, setConfigDraft] = useState<Record<string, unknown>>({});
 
   if (!selectedPackage) {
@@ -245,7 +258,8 @@ function PackageDetailView() {
             <UpdateIndicator
               currentVersion={selectedPackage.version}
               latestVersion={installedRecord.latestVersion}
-              onUpdate={() => undefined}
+              onUpdate={() => storeApi.getState().updateMarketplaceSkill(selectedPackage.id)}
+              loading={marketplaceInstallLoading}
             />
           )}
 
@@ -573,6 +587,53 @@ function MarketplaceDetailView() {
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MarketplaceUpdateSection({
+  skillDefinitionId,
+  installedRecords,
+  loading,
+  storeApi,
+}: {
+  skillDefinitionId: UUIDv7;
+  installedRecords: import('@/types').InstalledSkillRecord[];
+  loading: boolean;
+  storeApi: ReturnType<typeof useSkillStoreApi>;
+}) {
+  const [checking, setChecking] = useState(false);
+  const installed = installedRecords.find((r) => r.skillId === skillDefinitionId);
+  const hasUpdate = installed && installed.latestVersion && installed.installedVersion !== installed.latestVersion;
+
+  const handleCheckForUpdates = useCallback(async () => {
+    setChecking(true);
+    try {
+      await storeApi.getState().checkForUpdates();
+    } finally {
+      setChecking(false);
+    }
+  }, [storeApi]);
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {hasUpdate ? (
+        <UpdateIndicator
+          currentVersion={installed.installedVersion}
+          latestVersion={installed.latestVersion!}
+          onUpdate={() => storeApi.getState().updateMarketplaceSkill(skillDefinitionId)}
+          loading={loading}
+        />
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={checking || loading}
+          onClick={handleCheckForUpdates}
+        >
+          {checking ? 'Checking...' : 'Check for updates'}
+        </Button>
+      )}
     </div>
   );
 }

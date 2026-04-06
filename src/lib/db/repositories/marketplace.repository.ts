@@ -1,8 +1,9 @@
-import type { InstalledSkillRecord, MarketplaceRepositorySkillRef, MarketplaceRepositorySource, RepositorySourceKind, SkillUpdateRecord, UUIDv7 } from '@/types';
+import type { InstalledSkillRecord, MarketplaceRepositorySkillRef, MarketplaceRepositorySource, MarketplaceSkillEmbeddingCache, RepositorySourceKind, SkillUpdateRecord, UUIDv7 } from '@/types';
 import { DexieRepository } from './base.repository';
 import type {
   InstalledSkillRepository,
   MarketplaceCachedMetaRepository,
+  MarketplaceSkillEmbeddingCacheRepository,
   RepositorySourceRepository,
   SkillUpdateRecordRepository,
 } from './interfaces';
@@ -32,6 +33,15 @@ export class DexieSkillUpdateRecordRepository
 {
   async getBySkillId(skillId: UUIDv7): Promise<SkillUpdateRecord[]> {
     return this.table.where('skillId').equals(skillId).toArray();
+  }
+}
+
+export class DexieMarketplaceSkillEmbeddingCacheRepository
+  extends DexieRepository<MarketplaceSkillEmbeddingCache>
+  implements MarketplaceSkillEmbeddingCacheRepository
+{
+  async getBySourceRepository(sourceRepositoryId: string): Promise<MarketplaceSkillEmbeddingCache[]> {
+    return this.table.where('sourceRepositoryId').equals(sourceRepositoryId).toArray();
   }
 }
 

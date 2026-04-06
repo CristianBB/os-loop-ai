@@ -14,6 +14,7 @@ import type {
   SkillUpdateRecord,
   MarketplaceRepositorySkillRef,
   MarketplaceRepositorySource,
+  MarketplaceSkillEmbeddingCache,
   SecretRecord,
   CredentialBinding,
   ApprovalRequest,
@@ -31,6 +32,7 @@ import type {
   McpCapabilityCacheRecord,
 } from '@/types';
 import type { CommandWhitelistEntry } from '@/types';
+import type { InboxItemStateRecord } from '@/types/inbox';
 import type { McpServerExposureConfig } from './repositories/interfaces';
 import type {
   SkillDefinitionRecord,
@@ -99,6 +101,8 @@ export class AppDatabase extends Dexie {
   bridgeJobRefs!: Table<BridgeJobRefRecord, string>;
   workspaceRunCheckpoints!: Table<WorkspaceRunCheckpointRecord, string>;
   workspaceRunEvents!: Table<WorkspaceRunEventRecord, string>;
+  marketplaceSkillEmbeddings!: Table<MarketplaceSkillEmbeddingCache, string>;
+  inboxItemStates!: Table<InboxItemStateRecord, string>;
 
   constructor(name = 'os-loop-ai') {
     super(name);

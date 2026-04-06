@@ -31,6 +31,13 @@ export interface SkillUIRuntimeContext {
   continueRun: (runId: UUIDv7) => Promise<void>;
   retryRun: (runId: UUIDv7) => Promise<void>;
 
+  /** Last error from a run action (retry, pause, cancel, etc.). Null when no error. */
+  actionError: string | null;
+
+  // --- Skill action execution ---
+  /** Execute a skill action directly (e.g. redirect, run-phase). Invokes the skill's module with the given args bound to the current workspace. */
+  executeSkillAction: (args: Record<string, unknown>) => Promise<void>;
+
   // --- Bridge ---
   bridgeConnected: boolean;
 

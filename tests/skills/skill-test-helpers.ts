@@ -7,6 +7,10 @@ import type {
   SkillSourceType,
   SkillLifecycleState,
 } from '@/types';
+import type { SkillDefinition } from '@/types/skill-definition';
+import type { SkillVersion } from '@/types/skill-version';
+import type { SkillInstance } from '@/types/skill-instance';
+import { normalizeManifest } from '@/lib/skills/manifest-normalizer';
 
 let idCounter = 0;
 
@@ -115,6 +119,75 @@ export function makeSkillPackage(overrides: Partial<SkillPackage> = {}): SkillPa
     updatedAt: skillTs,
     ...overrides,
   };
+}
+
+/**
+ * Converts a legacy SkillPackage into the new domain model triple.
+ * Test-only helper — mirrors the removed production buildFromLegacyPackage.
+ */
+export function buildFromLegacyPackage(pkg: SkillPackage): { definition: SkillDefinition; version: SkillVersion; instance: SkillInstance } {
+  const now = pkg.updatedAt;
+  const definition: SkillDefinition = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    slug: pkg.name,
+    displayName: pkg.name,
+    description: pkg.description,
+    sourceType: pkg.sourceType,
+    lifecycleStatus: pkg.lifecycleState === 'draft' ? 'draft' : 'ready',
+    latestVersionId: pkg.id as any,
+    defaultInstanceId: pkg.id as any,
+    tags: [],
+    archivedAt: null,
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  const version: SkillVersion = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    skillDefinitionId: pkg.id as any,
+    version: pkg.version,
+    status: pkg.lifecycleState === 'draft' ? 'draft' : 'ready',
+    manifest: normalizeManifest(pkg.manifest),
+    moduleSource: pkg.moduleSource,
+    compiledModule: pkg.compiledModule,
+    uiModuleSource: pkg.uiModuleSource ?? null,
+    configSchema: pkg.configSchema,
+    secretRequirements: [],
+    capabilitySummary: pkg.manifest.capabilities ?? [],
+    changelog: null,
+    compatibilityHash: 'empty',
+    runtimeDependencies: pkg.runtimeDependencies,
+    requiredTools: pkg.requiredTools,
+    docs: pkg.docs,
+    createdBy: pkg.authorship.origin === 'agent' ? 'agent' : 'user',
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  const instance: SkillInstance = {
+    id: pkg.id as any,
+    workspaceId: 'default',
+    skillDefinitionId: pkg.id as any,
+    selectedVersionId: pkg.id as any,
+    instanceKey: pkg.name,
+    displayName: pkg.name,
+    purpose: null,
+    status: pkg.lifecycleState === 'ready' || pkg.lifecycleState === 'installed' || pkg.lifecycleState === 'configured' ? 'ready' : 'draft',
+    isDefault: true,
+    configValues: pkg.config ?? {},
+    lastValidationAt: null,
+    lastUsedAt: null,
+    archivedAt: null,
+    metadata: {},
+    createdAt: pkg.createdAt,
+    updatedAt: now,
+  };
+
+  return { definition, version, instance };
 }
 
 export interface CreateDraftInput {

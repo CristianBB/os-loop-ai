@@ -5,8 +5,6 @@ import { getDatabase } from '@/lib/db/database';
 import type { SkillDefinition } from '@/types/skill-definition';
 import type { SkillVersion } from '@/types/skill-version';
 
-const DEFAULT_WORKSPACE_ID = 'default';
-
 export interface ResolvedSkill {
   definition: SkillDefinition;
   version: SkillVersion;
@@ -19,10 +17,10 @@ export interface SkillResolutionState {
 }
 
 /**
- * Resolves a skill definition and its latest version by slug.
- * Used by the generic skill routes to load the manifest and uiModuleSource.
+ * Resolves a skill definition and its latest version by definition ID (UUID).
+ * No slug-based lookup — uses direct ID resolution only.
  */
-export function useSkillResolution(skillSlug: string): SkillResolutionState {
+export function useSkillResolutionById(skillId: string): SkillResolutionState {
   const [state, setState] = useState<SkillResolutionState>({
     skill: null,
     loading: true,
@@ -38,17 +36,14 @@ export function useSkillResolution(skillSlug: string): SkillResolutionState {
       try {
         const db = getDatabase();
 
-        const definition = await db.skillDefinitions
-          .where('[workspaceId+slug]')
-          .equals([DEFAULT_WORKSPACE_ID, skillSlug])
-          .first();
+        const definition = await db.skillDefinitions.get(skillId);
 
         if (!definition) {
           if (!cancelled) {
             setState({
               skill: null,
               loading: false,
-              error: `Skill "${skillSlug}" is not installed.`,
+              error: `Skill "${skillId}" is not installed.`,
             });
           }
           return;
@@ -59,7 +54,7 @@ export function useSkillResolution(skillSlug: string): SkillResolutionState {
             setState({
               skill: null,
               loading: false,
-              error: `Skill "${skillSlug}" has no published version.`,
+              error: `Skill "${definition.displayName}" has no published version.`,
             });
           }
           return;
@@ -72,7 +67,7 @@ export function useSkillResolution(skillSlug: string): SkillResolutionState {
             setState({
               skill: null,
               loading: false,
-              error: `Skill version not found for "${skillSlug}".`,
+              error: `Skill version not found for "${definition.displayName}".`,
             });
           }
           return;
@@ -103,7 +98,7 @@ export function useSkillResolution(skillSlug: string): SkillResolutionState {
     return () => {
       cancelled = true;
     };
-  }, [skillSlug]);
+  }, [skillId]);
 
   return state;
 }

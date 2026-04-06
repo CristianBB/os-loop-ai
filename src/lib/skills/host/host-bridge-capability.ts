@@ -12,7 +12,8 @@ export class BridgeNotAvailableError extends Error {
 
 export interface HostBridgeDeps {
   bridgeClient?: BridgeHttpClient;
-  lifecycleService: WorkspaceRunLifecycleService;
+  /** Optional — only needed for executeCommand/installTool (bridge job tracking). */
+  lifecycleService?: WorkspaceRunLifecycleService;
   runId: UUIDv7;
   skillId: UUIDv7;
   generateRequestId: () => string;
@@ -66,12 +67,14 @@ export function createHostBridge(deps: HostBridgeDeps): SkillHostBridge {
         };
       }
 
-      await lifecycleService.trackBridgeJob(runId, {
-        bridgeRunId: response.runId,
-        kind: 'command',
-        requestId,
-        command: opts.command,
-      });
+      if (lifecycleService) {
+        await lifecycleService.trackBridgeJob(runId, {
+          bridgeRunId: response.runId,
+          kind: 'command',
+          requestId,
+          command: opts.command,
+        });
+      }
 
       return {
         accepted: true,
@@ -131,13 +134,15 @@ export function createHostBridge(deps: HostBridgeDeps): SkillHostBridge {
         };
       }
 
-      await lifecycleService.trackBridgeJob(runId, {
-        bridgeRunId: response.runId,
-        kind: 'install',
-        requestId,
-        command: opts.toolId,
-        toolId: opts.toolId,
-      });
+      if (lifecycleService) {
+        await lifecycleService.trackBridgeJob(runId, {
+          bridgeRunId: response.runId,
+          kind: 'install',
+          requestId,
+          command: opts.toolId,
+          toolId: opts.toolId,
+        });
+      }
 
       return {
         accepted: true,

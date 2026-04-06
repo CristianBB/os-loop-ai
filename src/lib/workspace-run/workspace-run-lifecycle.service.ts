@@ -49,6 +49,8 @@ export interface WorkspaceRunLifecycleService {
   }): Promise<UserInputRequest>;
   answerUserInput(requestId: UUIDv7, response: Record<string, unknown>): Promise<void>;
   cancelUserInput(requestId: UUIDv7): Promise<void>;
+  /** Cancel all pending user input requests for a run (e.g. on failure/timeout). */
+  cancelPendingInputsForRun(runId: UUIDv7): Promise<void>;
   expireUserInput(requestId: UUIDv7): Promise<void>;
   trackBridgeJob(runId: UUIDv7, opts: {
     bridgeRunId: string;
@@ -68,6 +70,8 @@ export interface WorkspaceRunLifecycleService {
   retryFromCheckpoint(runId: UUIDv7): Promise<WorkspaceRun>;
   /** Discard dirty state without review; clears dirty + reviewRequired. */
   discardDirtyState(runId: UUIDv7): Promise<void>;
+  /** Return the active (non-terminal) run for a workspace, if any. */
+  getActiveRun(workspaceId: UUIDv7): Promise<WorkspaceRun | undefined>;
 }
 
 const BRIDGE_JOB_TERMINAL: ReadonlySet<BridgeJobStatus> = new Set([
@@ -119,6 +123,17 @@ export function createWorkspaceRunLifecycleService(
     m.waitingFor = { kind: 'none', refId: null, prompt: null };
     m.updatedAt = now();
     await runRepo.put(m);
+  }
+
+  /** Cancel all pending inputs for a run without touching run.waitingFor (used before terminal transitions). */
+  async function cancelPendingInputsForRunInternal(runId: UUIDv7): Promise<void> {
+    const pending = await inputRepo.listPendingByRun(runId);
+    for (const req of pending) {
+      const mReq = mut(req);
+      mReq.status = 'cancelled';
+      mReq.updatedAt = now();
+      await inputRepo.put(mReq);
+    }
   }
 
   return {
@@ -274,6 +289,20 @@ export function createWorkspaceRunLifecycleService(
       await clearWaitingFor(run);
     },
 
+    async cancelPendingInputsForRun(runId) {
+      const pending = await inputRepo.listPendingByRun(runId);
+      for (const req of pending) {
+        const mReq = mut(req);
+        mReq.status = 'cancelled';
+        mReq.updatedAt = now();
+        await inputRepo.put(mReq);
+      }
+      if (pending.length > 0) {
+        const run = await getRun(runId);
+        await clearWaitingFor(run);
+      }
+    },
+
     async expireUserInput(requestId) {
       const request = await inputRepo.get(requestId);
       if (!request) throw new Error(`UserInputRequest not found: ${requestId}`);
@@ -371,6 +400,8 @@ export function createWorkspaceRunLifecycleService(
     },
 
     async markCompleted(runId) {
+      // Cancel any leftover pending inputs before transitioning to terminal state
+      await cancelPendingInputsForRunInternal(runId);
       const run = await getRun(runId);
       const m = mut(run);
       m.completedAt = now();
@@ -380,6 +411,8 @@ export function createWorkspaceRunLifecycleService(
     },
 
     async markCancelled(runId) {
+      // Cancel any leftover pending inputs before transitioning to terminal state
+      await cancelPendingInputsForRunInternal(runId);
       const run = await getRun(runId);
       const m = mut(run);
       if (m.recovery.dirty) {
@@ -468,6 +501,10 @@ export function createWorkspaceRunLifecycleService(
       m.updatedAt = now();
       await runRepo.put(m);
       await logEvent(runId, m, 'run.dirty_state_discarded', {});
+    },
+
+    async getActiveRun(workspaceId) {
+      return runRepo.getActiveByWorkspace(workspaceId);
     },
   };
 }

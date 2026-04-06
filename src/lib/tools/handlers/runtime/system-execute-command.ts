@@ -17,7 +17,7 @@ export interface SystemExecuteCommandDeps {
 }
 
 export const SYSTEM_EXECUTE_COMMAND_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000504' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-009000000005' as UUIDv7,
   name: 'system_execute_command',
   description:
     'Execute a command on the host machine via the OS Loop Bridge. Returns a run ID to track execution. Use system_get_command_run to retrieve output.',

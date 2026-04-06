@@ -36,6 +36,11 @@ export interface SkillInstallResultEntry {
   version: string;
   sourceRepositoryId: string;
   sourceRepositoryUrl: string;
+  slug: string;
+  name: string;
+  hasViews: boolean;
+  workspaceSupport: string;
+  executionMode: string;
 }
 
 export interface MarketplaceGetDetailsResultEntry {
@@ -87,7 +92,7 @@ export function createMarketplaceHandler(deps: MarketplaceHandlerDeps): {
         sourceRepositoryId,
         skillSlug,
       );
-      const { skillId, version, sourceRepositoryId: srcRepoId, sourceRepositoryUrl } = await installFromRepository(
+      const installResult = await installFromRepository(
         deps.marketplaceServiceDeps,
         sourceRepositoryId,
         skillSlug,
@@ -97,10 +102,15 @@ export function createMarketplaceHandler(deps: MarketplaceHandlerDeps): {
 
       return {
         type: 'skill_install',
-        skillId,
-        version,
-        sourceRepositoryId: srcRepoId,
-        sourceRepositoryUrl,
+        skillId: installResult.skillId,
+        version: installResult.version,
+        sourceRepositoryId: installResult.sourceRepositoryId,
+        sourceRepositoryUrl: installResult.sourceRepositoryUrl,
+        slug: installResult.slug,
+        name: installResult.name,
+        hasViews: installResult.hasViews,
+        workspaceSupport: installResult.workspaceSupport,
+        executionMode: installResult.executionMode,
       };
     },
 

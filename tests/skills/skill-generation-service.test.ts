@@ -711,9 +711,10 @@ export async function execute(args, host) { return {}; }
       expect(packages[0].lifecycleState).toBe('ready');
       expect(packages[0].name).toBe('gmail-reader');
 
-      const resolved = deps.skillRegistry.resolve(result.skillId);
-      expect(resolved).toBeTruthy();
-      expect(resolved!.package.name).toBe('gmail-reader');
+      // activateSkill no longer registers in the skill registry
+      const pkg = await packageRepo.get(result.skillId);
+      expect(pkg).toBeTruthy();
+      expect(pkg!.name).toBe('gmail-reader');
     });
 
     it('creates and activates a skill from structured output', async () => {
@@ -814,8 +815,9 @@ export async function execute(args, host) { return {}; }
       expect(manifest.sandbox!.networkRules).toHaveLength(1);
       expect(manifest.sandbox!.networkRules[0].urlPattern).toBe('https://gmail.googleapis.com/*');
 
-      const resolved = deps.skillRegistry.resolve(result.skillId);
-      expect(resolved).toBeTruthy();
+      // activateSkill no longer registers in the skill registry
+      const resolvedPkg = await packageRepo.get(result.skillId);
+      expect(resolvedPkg).toBeTruthy();
     });
 
     it('preserves permissions through draft to package', async () => {

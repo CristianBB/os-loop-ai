@@ -11,7 +11,7 @@ export interface FilesystemRequestRelinkHandleDeps {
 }
 
 export const FILESYSTEM_REQUEST_RELINK_HANDLE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000403' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-005000000006' as UUIDv7,
   name: 'filesystem_request_relink_handle',
   description:
     'Request relinking a filesystem handle whose permission has expired or been revoked. This triggers the UI to prompt the user to re-grant access.',

@@ -13,7 +13,7 @@ export interface McpInspectServerCapabilitiesDeps {
 }
 
 export const MCP_INSPECT_SERVER_CAPABILITIES_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000401' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-006000000003' as UUIDv7,
   name: 'mcp_inspect_server_capabilities',
   description:
     'Inspect a connected MCP server to see its tools, resources, and prompts in detail.',

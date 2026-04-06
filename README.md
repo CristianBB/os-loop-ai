@@ -317,7 +317,7 @@ import type { AgentRun } from '@/types/runtime';
 | Tools | `tool.ts` | Manifest, execution, permissions |
 | Skills | `skill.ts`, `skill-manifest.ts`, `skill-version.ts` | SkillDefinition, SkillVersion, SkillInstance, SkillPackage (legacy), SkillManifest v2.0 (execution-model fields required-explicit) |
 | Memory | `memory.ts` | Entry, search, extraction |
-| Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs, trust, compatibility, install plans |
+| Marketplace | `marketplace.ts`, `marketplace-repository.ts` | Repository sources, skill refs (incl. `uiModuleSource`), trust, compatibility, install plans |
 | Voice | `voice.ts` | Session, transcript, output chunks |
 | Scheduler | `scheduler.ts` | Tasks, schedules, retry policies |
 | Sync | `sync.ts` | Operations, devices, merge policies |
@@ -340,7 +340,7 @@ import { getDatabase } from '@/lib/db';
 const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 ```
 
-### Schema (v10 — 40 tables)
+### Schema (v13 — 46 tables)
 
 | Table | Primary Key | Purpose |
 |-------|-------------|---------|
@@ -383,6 +383,12 @@ const db = getDatabase(); // singleton, opens 'os-loop-ai' database
 | `skillWorkspaces` | `id` | Persistent stateful workspaces associated with skills |
 | `skillWorkspaceArtifacts` | `id` | Structured artifacts produced within skill workspaces |
 | `skillWorkspaceApprovalRefs` | `id` | Links skill workspaces to approval requests |
+| `workspaceRuns` | `id` | Workspace run execution records |
+| `userInputRequests` | `id` | User input requests during workspace runs |
+| `bridgeJobRefs` | `id` | Bridge job references for workspace runs |
+| `workspaceRunCheckpoints` | `id` | Checkpoint state for workspace runs |
+| `workspaceRunEvents` | `id` | Events emitted during workspace runs |
+| `marketplaceSkillEmbeddings` | `id` | Cached marketplace skill embeddings for semantic search |
 
 ### Repository Pattern
 
@@ -1185,7 +1191,7 @@ The system prompt is assembled from three layers:
    - **User Education** — explains tools, skills, marketplace, local-first, sync, approvals, memory, personalization, and reset/wipe behavior
    - **Tool Usage** — guidance for self_modify_document, memory_write, agent_read_document, memory_search, skill_list_installed, skill_search_installed, skill_uninstall, and marketplace_get_details
    - **Reuse-Before-Generate Policy** — check installed skills → search marketplace → generate locally
-   - **Skill Dispatcher Handoff** — when a matching skill has a dedicated UI (`hasViews: true`), the agent must create a workspace and hand off to the skill UI. The agent must NOT continue the skill's workflow in chat, simulate the UI, or generate artifacts that belong in the skill view. Skills without views (`hasViews: false`) are executed inline as normal tools.
+   - **Skill Dispatcher Handoff** — when a matching skill has a dedicated UI (`hasViews: true`), the agent must create a workspace via `workspace_manage` (passing the user's context as initial state) and hand off to the skill UI with a navigation link. The agent must NEVER tell the user to create a workspace manually. After handoff, the agent must NOT continue the skill's workflow in chat, simulate the UI, or generate artifacts that belong in the skill view. Skills without views (`hasViews: false`) are executed inline as normal tools. The `skill_install` tool now returns `hasViews`, `workspaceSupport`, `slug`, `name`, and `executionMode` so the agent can decide on workspace creation immediately after install.
    - **Self-Modification Rules** — which agent documents can be modified and which require approval
    - **Approvals and Governance** — policy gates, pending state transparency, explicit consent for high-impact actions
    - **Onboarding Behavior** — conditional section included only during onboarding (stage-specific guidance)
@@ -1586,9 +1592,10 @@ The web app provides generic infrastructure to host skill-provided UI. It does n
 ### How Skill UI Works
 
 1. Skills declare views in their `manifest.json` via the `views` array (`SkillViewDeclaration[]`)
-2. Skills ship a pre-bundled ESM module (`uiModuleSource`) containing React components
-3. Seoul evaluates the module at runtime and renders the declared entry components
-4. Skill UI receives all data and actions through `SkillUIRuntimeContext` — never via direct store imports
+2. Skills provide UI either as a pre-bundled ESM module (`ui-module.js`) or raw source files in a `ui/` directory
+3. During installation, the resolver first looks for `ui-module.js` / `ui-module.mjs`. If not found but the manifest declares views and `ui/index.ts` exists, the runtime bundles the TSX/TS source on-the-fly using sucrase (pure JS, no WASM) into a self-contained ESM module stored as `uiModuleSource`
+4. Seoul evaluates the module at runtime via Blob URL + dynamic `import()` and renders the declared entry components
+5. Skill UI receives all data and actions through `SkillUIRuntimeContext` — never via direct store imports
 
 ### Generic Skill Routes
 
@@ -1604,6 +1611,7 @@ The web app provides generic infrastructure to host skill-provided UI. It does n
 | `src/types/skill-ui-context.ts` | `SkillUIRuntimeContext` — the only interface between host app and skill UI |
 | `src/types/skill-manifest.ts` | `SkillViewDeclaration` — view contract (viewId, kind, entryComponent) |
 | `src/lib/skills/skill-ui-loader.ts` | Evaluates skill UI modules via Blob URL + dynamic import |
+| `src/lib/skills/skill-ui-bundler.ts` | On-the-fly bundler: transforms raw TSX/TS skill UI source into a self-contained ESM module using sucrase |
 | `src/components/skill-host/skill-view-host.tsx` | Generic view host with error boundary |
 | `src/components/skill-host/skill-ui-context-provider.tsx` | Wires Seoul stores into `SkillUIRuntimeContext` |
 | `src/components/skill-host/use-skill-resolution.ts` | Resolves skill definition + version by slug |
@@ -1706,14 +1714,14 @@ These tools are registered per-run and provide the model with its full capabilit
 | `agent_read_document` | Read current contents of any modifiable agent document | Never |
 | `memory_write` | Write episodic, semantic, user, or checkpoint memory | Never |
 | `memory_search` | Search stored memories using semantic similarity with category/tag filters | Never |
-| `skill_execute` | Execute an installed skill by ID | Never |
+| `skill_execute` | Execute an installed skill by ID, with optional workspaceId for workspace-bound skills | Never |
 | `skill_list_installed` | List all installed and active skills with their inputSchema | Never |
 | `skill_search_installed` | Search installed skills by name/capability/description with hybrid semantic+lexical ranking | Never |
-| `skill_install` | Install a skill from a marketplace repository | Per policy |
+| `skill_install` | Install a skill from a marketplace repository. Returns `slug`, `name`, `hasViews`, `workspaceSupport`, and `executionMode` alongside install metadata so the agent can decide whether to create a workspace and hand off to the skill UI. | Per policy |
 | `skill_uninstall` | Disable and remove an installed skill | Always |
 | `skill_generate_local` | Generate a new local skill from description | Never |
 | `skill_update_local` | Update an existing local skill | Never |
-| `marketplace_search` | Search marketplace repositories for skills with hybrid semantic+lexical ranking | Never |
+| `marketplace_search` | Search marketplace repositories for skills with hybrid semantic+lexical ranking; embeddings cached in IndexedDB | Never |
 | `marketplace_get_details` | Get detailed info about a specific marketplace skill before installing | Never |
 | `request_approval` | Explicitly request user approval for an action | Never |
 | `conversation_compact` | Compact conversation history into checkpoint summary | Never |
@@ -1796,7 +1804,7 @@ const result = await executeTool(
 | `src/lib/tools/validate-manifest.ts` | Structural validation of `ToolManifest` objects |
 | `src/lib/tools/validate-schema.ts` | JSON Schema subset validator (type, properties, required, enum, min/max, pattern, items, additionalProperties) |
 | `src/lib/tools/network-policy.ts` | Standalone URL/domain allowlist checker |
-| `src/lib/tools/tool-registry.ts` | Tool registration, resolution by ID/name, planner summaries |
+| `src/lib/tools/tool-registry.ts` | Tool registration (with duplicate ID/name guards), resolution by ID/name, planner summaries |
 | `src/lib/tools/tool-executor.ts` | Orchestrates validation, policy, execution, output check, and event emission |
 | `src/lib/tools/handlers/local-datetime.ts` | `local_datetime` built-in tool |
 | `src/lib/tools/handlers/controlled-http-fetch.ts` | `controlled_http_fetch` built-in tool |

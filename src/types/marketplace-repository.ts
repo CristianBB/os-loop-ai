@@ -10,6 +10,8 @@ export interface MarketplaceRepositorySource {
   label: string;
   kind: RepositorySourceKind;
   remoteUrl: string;
+  /** When set, overrides the branch parsed from remoteUrl. Supports branches with slashes (e.g. "user/feature"). */
+  branchOverride?: string | null;
   enabled: boolean;
   priority: number;
   trustMode: RepositoryTrustMode;
@@ -89,6 +91,7 @@ export interface RepositorySkillEntry {
 export interface RepositorySkillArtifacts {
   manifest: SkillManifest;
   moduleSource: string;
+  uiModuleSource: string | null;
   docs: string | null;
   configSchema: Record<string, unknown> | null;
   version: string;
@@ -100,4 +103,18 @@ export interface RepositorySkillArtifacts {
 export interface RepositoryMetadata {
   stars: number | null;
   lastCommitAt: IsoDateString | null;
+}
+
+export interface MarketplaceSkillEmbeddingCache {
+  /** Composite key: `${sourceRepositoryId}::${skillSlug}` */
+  readonly id: string;
+  sourceRepositoryId: string;
+  skillSlug: string;
+  /** Hash of the search text (name + description + tags) used to detect content changes */
+  contentHash: string;
+  /** The embedding vector stored as a plain number array (Float32Array not IndexedDB-friendly) */
+  embedding: number[];
+  dimensions: number;
+  model: string;
+  cachedAt: IsoDateString;
 }

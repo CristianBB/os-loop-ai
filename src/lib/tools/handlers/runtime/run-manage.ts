@@ -10,7 +10,7 @@ export interface RunManageDeps {
 }
 
 export const RUN_MANAGE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000500' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-00a000000002' as UUIDv7,
   name: 'run_manage',
   description:
     'Manage workspace runs. Actions: list_by_workspace, get, pause, resume, cancel, retry. Workspace runs represent long-running skill execution contexts with distinct waiting states (waiting_user_input, waiting_approval, waiting_bridge_job), recovery semantics, and checkpoints. These are NOT periodic/scheduled tasks.',
@@ -129,10 +129,15 @@ export function createRunManageHandler(deps: RunManageDeps): ToolHandler {
           if (!existing) {
             return { success: false, error: `Run not found: ${runId}` };
           }
-          if (isTerminalStatus(existing.status)) {
-            return { success: false, error: `Cannot retry a terminal run (status: ${existing.status}). Terminal runs cannot be resumed.` };
+          if (existing.status === 'completed' || existing.status === 'cancelled') {
+            return { success: false, error: `Cannot retry a ${existing.status} run.` };
           }
           try {
+            if (existing.status === 'failed') {
+              // Failed runs are terminal — start a fresh run for the same workspace/skill/phase
+              const run = await lifecycleService.startRun(existing.workspaceId, existing.skillId, existing.currentPhase ?? undefined);
+              return { success: true, run };
+            }
             const run = await lifecycleService.transitionTo(runId as UUIDv7, 'running', 'agent requested retry');
             return { success: true, run };
           } catch (err) {

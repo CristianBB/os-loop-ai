@@ -17,7 +17,7 @@ describe('Core agent prompt — dispatcher handoff rules', () => {
   });
 
   it('contains navigation path pattern /skill/ for handoff', () => {
-    expect(prompt).toContain('/skill/{slug}');
+    expect(prompt).toContain('/skill/{skillId}');
   });
 
   it('forbids simulating skill workflow after handoff', () => {

@@ -21,6 +21,7 @@ import {
   DexieInstalledSkillRepository,
   DexieSkillUpdateRecordRepository,
   DexieMarketplaceCachedMetaRepository,
+  DexieMarketplaceSkillEmbeddingCacheRepository,
 } from '@/lib/db/repositories/marketplace.repository';
 import { createRuntimeEventBus } from '@/lib/events/runtime-event-bus';
 import { createSkillRegistry } from '@/lib/skills/skill-registry';
@@ -124,6 +125,7 @@ import { BridgeStoreContext } from '@/stores/bridge-store-context';
 import { createCommandWhitelistStore } from '@/stores/command-whitelist-store';
 import { CommandWhitelistStoreContext } from '@/stores/command-whitelist-store-context';
 import { DexieCommandWhitelistRepository } from '@/lib/db/repositories/command-whitelist.repository';
+import { DexieInboxItemStateRepository } from '@/lib/db/repositories/inbox-item-state.repository';
 import { DexieSkillWorkspaceRepository } from '@/lib/db/repositories/skill-workspace.repository';
 import { DexieSkillWorkspaceArtifactRepository } from '@/lib/db/repositories/skill-workspace-artifact.repository';
 import { DexieSkillWorkspaceApprovalRefRepository } from '@/lib/db/repositories/skill-workspace-approval-ref.repository';
@@ -218,6 +220,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const installedSkillRepo = new DexieInstalledSkillRepository(db.installedSkillRecords);
     const updateRecordRepo = new DexieSkillUpdateRecordRepository(db.skillUpdateRecords);
     const cachedMetaRepo = new DexieMarketplaceCachedMetaRepository(db.marketplaceCachedMeta);
+    const embeddingCacheRepo = new DexieMarketplaceSkillEmbeddingCacheRepository(db.marketplaceSkillEmbeddings);
 
     const secretRepo = new DexieSecretRecordRepository(db.secretRecords);
     const bindingRepo = new DexieCredentialBindingRepository(db.credentialBindings);
@@ -384,6 +387,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       ensureServer: () => ensureBridgeServer(crypto.randomUUID()),
     });
 
+    const inboxItemStateRepo = new DexieInboxItemStateRepository(db.inboxItemStates);
     const commandWhitelistRepo = new DexieCommandWhitelistRepository(db.commandWhitelistEntries);
     const commandWhitelistStore = createCommandWhitelistStore({
       commandWhitelistRepo,
@@ -405,6 +409,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
+      embeddingCacheRepo,
       repositorySourceRepo,
       repositoryAdapter,
       embeddingProvider,
@@ -428,6 +433,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       skillWorkspaceRepo,
       skillWorkspaceArtifactRepo,
       skillWorkspaceApprovalRefRepo,
+      workspaceRunRepo,
+      userInputRequestRepo,
+      bridgeJobRefRepo,
+      workspaceRunCheckpointRepo,
+      workspaceRunEventRepo,
       bridgeStore,
       idGen: generateId,
       tsGen: generateTimestamp,
@@ -526,6 +536,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       installedSkillRepo,
       updateRecordRepo,
       cachedMetaRepo,
+      embeddingCacheRepo,
       repositorySourceRepo,
       repositoryAdapter,
       scheduledRunRepo,
@@ -575,6 +586,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       approvalRequestRepo,
       userInputRequestRepo,
       workspaceRunRepo,
+      inboxItemStateRepo,
       bridgeStore,
       skillSummaries: () => skillRegistry.summaries(),
     });
@@ -589,6 +601,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       eventRepo: workspaceRunEventRepo,
       checkpointRepo: workspaceRunCheckpointRepo,
       lifecycle: workspaceRunLifecycle,
+    });
+
+    // Inject runtime deps into skill store for direct UI-driven skill execution
+    skill.getState()._injectRuntimeDeps({
+      lifecycleService: workspaceRunLifecycle,
+      workspaceService: skillWorkspaceServiceInstance,
+      getBridgeClient: () => bridgeStore.getState().getHttpClient?.() ?? undefined,
     });
 
     // Workspace run reconciler — adapts bridgeStore into BridgeJobClient

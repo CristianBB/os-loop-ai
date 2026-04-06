@@ -25,6 +25,7 @@ const KNOWN_CAPABILITIES: Record<string, () => boolean> = {
 const BRIDGE_CAPABILITY_REQUIREMENTS = new Set([
   'system_tools', 'system_info', 'filesystem', 'mcp_proxy',
   'awake', 'tool_install_recipes', 'command_permissions',
+  'health', 'version', 'tray_mode',
 ]);
 
 export function checkSkillCompatibility(

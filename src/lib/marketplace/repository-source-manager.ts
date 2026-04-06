@@ -92,6 +92,27 @@ export async function disableRepositorySource(
   return updated;
 }
 
+export async function updateRepositorySourceBranch(
+  deps: RepositorySourceManagerDeps,
+  id: string,
+  branch: string,
+): Promise<MarketplaceRepositorySource> {
+  const source = await deps.repositorySourceRepo.get(id);
+  if (!source) {
+    throw new Error(`Repository source not found: ${id}`);
+  }
+
+  // Use branchOverride to support branches with slashes (e.g. "user/feature")
+  // Setting to null clears the override and falls back to URL-parsed branch (usually "main")
+  const updated: MarketplaceRepositorySource = {
+    ...source,
+    branchOverride: branch === 'main' ? null : branch,
+    updatedAt: deps.tsGen(),
+  };
+  await deps.repositorySourceRepo.put(updated);
+  return updated;
+}
+
 export function getDefaultOfficialSource(): OfficialMarketplaceRepositorySource {
   const now = new Date().toISOString() as IsoDateString;
   return {

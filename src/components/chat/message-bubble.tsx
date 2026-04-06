@@ -4,15 +4,22 @@ import type { ConversationMessage } from '@/types';
 import { cn } from '@/lib/ui/cn';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import Link from 'next/link';
 
 const markdownComponents: Components = {
-  a: ({ children, ...props }) => (
-    <a {...props} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  ),
+  a: ({ children, href, ...props }) => {
+    if (href && href.startsWith('/')) {
+      return <Link href={href} {...props}>{children}</Link>;
+    }
+    return (
+      <a href={href} {...props} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
 };
 import { SkillSetupCard } from './skill-setup-card';
+import { InlineApprovalCard } from './inline-approval-card';
 
 export function MessageBubble({
   message,
@@ -51,7 +58,7 @@ export function MessageBubble({
               return (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 text-xs text-blue-600 dark:text-blue-400"
+                  className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-xs text-blue-800 dark:bg-blue-900 dark:text-blue-200"
                 >
                   Tool: {block.toolId}
                 </span>
@@ -60,7 +67,7 @@ export function MessageBubble({
               return (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-2 py-0.5 text-xs text-purple-600 dark:text-purple-400"
+                  className="inline-flex items-center gap-1 rounded-md bg-purple-100 px-2 py-0.5 text-xs text-purple-800 dark:bg-purple-900 dark:text-purple-200"
                 >
                   Skill: {block.skillId}
                 </span>
@@ -69,7 +76,7 @@ export function MessageBubble({
               return (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400"
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200"
                 >
                   Marketplace search
                 </span>
@@ -92,14 +99,14 @@ export function MessageBubble({
               return (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-md bg-green-500/10 px-2 py-0.5 text-xs text-green-600 dark:text-green-400"
+                  className="inline-flex items-center gap-1 rounded-md bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200"
                 >
                   Voice transcript
                 </span>
               );
             case 'skill_setup_reference':
               return (
-                <div key={i} className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                <div key={i} className="mt-2 rounded-lg border border-border bg-card p-3 text-card-foreground">
                   <SkillSetupCard
                     payload={{
                       skillId: block.skillId,
@@ -107,6 +114,19 @@ export function MessageBubble({
                       requiredBindings: block.requiredBindings,
                       oauthProviders: block.oauthProviders,
                     }}
+                  />
+                </div>
+              );
+            case 'approval_reference':
+              return (
+                <div key={i} className="mt-2 rounded-lg border border-border bg-card p-3 text-card-foreground">
+                  <InlineApprovalCard
+                    requestId={block.requestId}
+                    runId={block.runId}
+                    action={block.action}
+                    reason={block.reason}
+                    options={block.options}
+                    gatedAction={block.gatedAction}
                   />
                 </div>
               );

@@ -83,12 +83,14 @@ function makeMockLifecycle() {
     markRecoverable: vi.fn().mockResolvedValue(undefined),
     answerUserInput: vi.fn(),
     cancelUserInput: vi.fn(),
+    cancelPendingInputsForRun: vi.fn().mockResolvedValue(undefined),
     expireUserInput: vi.fn(),
     trackBridgeJob: vi.fn(),
     updateBridgeJobStatus: vi.fn(),
     acknowledgeReviewRequired: vi.fn(),
     retryFromCheckpoint: vi.fn(),
     discardDirtyState: vi.fn(),
+    getActiveRun: vi.fn().mockResolvedValue(undefined),
   };
 }
 

@@ -11,7 +11,7 @@ export interface WorkspaceManageDeps {
 }
 
 export const WORKSPACE_MANAGE_MANIFEST: ToolManifest = {
-  id: '01942e8f-0000-7000-8000-000000000400' as UUIDv7,
+  id: '01942e8f-0000-7000-8000-00a000000001' as UUIDv7,
   name: 'workspace_manage',
   description:
     'Manage skill workspaces. Actions: create, list, get, update, archive, pause, resume, set_phase, set_role, list_artifacts, create_artifact, update_artifact, list_approval_refs, attach_approval_ref.',

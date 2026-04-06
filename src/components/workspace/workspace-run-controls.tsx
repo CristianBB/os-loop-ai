@@ -15,7 +15,7 @@ export function WorkspaceRunControls({ run, onPause, onCancel, onContinue, onRet
   const canPause = isValidTransition(run.status, 'paused');
   const canCancel = isValidTransition(run.status, 'cancelled');
   const canContinue = isValidTransition(run.status, 'running');
-  const canRetry = run.status === 'failed' && run.recovery.recoverable;
+  const canRetry = run.status === 'failed' || run.status === 'cancelled';
 
   return (
     <div data-testid="workspace-run-controls" className="flex items-center gap-2">
